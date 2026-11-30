@@ -91,10 +91,115 @@ function parseHttpDate(date) {
   return typeof timestamp === "number" ? timestamp : Number.NaN;
 }
 
+/** @typedef {{ start: number, end: number }} Range */
+
+/**
+ * A byte position in a `Range` header: digits only.
+ * @param {string} str str
+ * @returns {number} position, or `NaN` when it is not one
+ */
+function parseRangePosition(str) {
+  return /^\d+$/.test(str) ? Number(str) : Number.NaN;
+}
+
+/**
+ * Parse a `Range` header against a representation of `size` bytes.
+ *
+ * Follows `range-parser` v1: `-2` when the header is malformed, `-1` when no
+ * range in it can be satisfied, otherwise the satisfiable ranges, with
+ * last-byte positions past the end clamped to it.
+ *
+ * With `combine`, overlapping and adjacent ranges are merged and the merged
+ * ranges kept in the order they were asked for: each takes the place of the
+ * first requested range it holds.
+ * @param {number} size size of the representation
+ * @param {string} str value of the `Range` header
+ * @param {{ combine?: boolean }=} options options
+ * @returns {-1 | -2 | Range[]} ranges, or an error code
+ */
+function parseRange(size, str, options) {
+  const index = str.indexOf("=");
+
+  if (index === -1) {
+    return -2;
+  }
+
+  /** @type {(Range & { index: number })[]} */
+  const ranges = [];
+
+  for (const item of str.slice(index + 1).split(",")) {
+    const dash = item.indexOf("-");
+
+    if (dash === -1) {
+      return -2;
+    }
+
+    const startStr = item.slice(0, dash).trim();
+    const endStr = item.slice(dash + 1).trim();
+
+    let start = parseRangePosition(startStr);
+    let end = parseRangePosition(endStr);
+
+    if (startStr.length === 0) {
+      // Suffix range: the last `end` bytes.
+      start = size - end;
+      end = size - 1;
+    } else if (endStr.length === 0) {
+      end = size - 1;
+    }
+
+    if (end > size - 1) {
+      end = size - 1;
+    }
+
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      return -2;
+    }
+
+    // Unsatisfiable: skipped.
+    if (start > end || start < 0) {
+      continue;
+    }
+
+    ranges.push({ start, end, index: ranges.length });
+  }
+
+  if (ranges.length === 0) {
+    return -1;
+  }
+
+  if (!options || !options.combine) {
+    return ranges.map(({ start, end }) => ({ start, end }));
+  }
+
+  const ordered = ranges.toSorted((a, b) => a.start - b.start);
+
+  let last = 0;
+
+  for (let i = 1; i < ordered.length; i++) {
+    const range = ordered[i];
+    const current = ordered[last];
+
+    if (range.start > current.end + 1) {
+      ordered[++last] = range;
+    } else {
+      // Overlapping or adjacent: merged, in the place of the first asked for.
+      current.end = Math.max(current.end, range.end);
+      current.index = Math.min(current.index, range.index);
+    }
+  }
+
+  ordered.length = last + 1;
+
+  return ordered
+    .toSorted((a, b) => a.index - b.index)
+    .map(({ start, end }) => ({ start, end }));
+}
+
 /**
  * @param {"bytes"} type type
  * @param {number} size size
- * @param {import("range-parser").Range=} range range
+ * @param {Range=} range range
  * @returns {string} value of content range header
  */
 function getValueContentRangeHeader(type, size, range) {
@@ -558,7 +663,7 @@ function createReadStreamOrReadFile(filename, outputFileSystem, start, end) {
  * cannot, or when the whole file was already read for a strong `ETag`.
  * @param {string} filename filename
  * @param {OutputFileSystem} outputFileSystem output file system
- * @param {{ start: number, end: number }[]} ranges the ranges, in the order asked for
+ * @param {Range[]} ranges the ranges, in the order asked for
  * @param {number} size the size of the whole file
  * @param {string | undefined} contentType the file's own `Content-Type`
  * @param {Buffer=} buffer the whole file, when it was already read
@@ -1872,6 +1977,7 @@ module.exports = {
   mimeScore,
   nodeReadableToWebStream,
   parseHttpDate,
+  parseRange,
   parseTokenList,
   pathMatch,
   pipe,
