@@ -1455,6 +1455,13 @@ function createMimeTypes(extra) {
 /** @typedef {import("./hot.js").HotClientOptions} HotClientOptions */
 
 /**
+ * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from
+ * before its `additionalEntries` hook do not export.
+ * @typedef {object} WorkerAndWorkletPlugin
+ * @property {(compilation: import("webpack").Compilation) => { additionalEntries: import("tapable").SyncWaterfallHook<[string[]], string[]> }} getCompilationHooks hooks of the compilation
+ */
+
+/**
  * The browser runtime, as it is published. Resolved when it is needed rather
  * than at load, so requiring this module in a checkout that has not been built
  * does not throw.
@@ -1880,6 +1887,28 @@ function injectHotClient(compilers, options, logger) {
         const entry = `${clientEntry()}?${search}`;
 
         injected = true;
+
+        // A global entry reaches the page, never a `new Worker(...)` it
+        // starts, so each worker gets the client through webpack's own hook.
+        // Older webpack has no hook, and its workers stay without a client.
+        const workerPlugin =
+          /** @type {{ WorkerAndWorkletPlugin?: WorkerAndWorkletPlugin }} */ (
+            webpack.dependencies
+          ).WorkerAndWorkletPlugin;
+
+        if (workerPlugin) {
+          compiler.hooks.thisCompilation.tap(
+            "webpack-dev-middleware",
+            (compilation) => {
+              workerPlugin
+                .getCompilationHooks(compilation)
+                .additionalEntries.tap("webpack-dev-middleware", (requests) => [
+                  ...requests,
+                  entry,
+                ]);
+            },
+          );
+        }
 
         if (missing === null) {
           // No entry point has one, so a single entry every one of them gets.
