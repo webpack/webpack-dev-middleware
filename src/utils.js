@@ -1458,7 +1458,7 @@ function createMimeTypes(extra) {
  * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from
  * before its `additionalEntries` hook do not export.
  * @typedef {object} WorkerAndWorkletPlugin
- * @property {(compilation: import("webpack").Compilation) => { additionalEntries: import("tapable").SyncWaterfallHook<[string[]], string[]> }} getCompilationHooks hooks of the compilation
+ * @property {(compilation: import("webpack").Compilation) => { additionalEntries: { tap: (name: string, fn: (requests: string[]) => string[]) => void } }} getCompilationHooks hooks of the compilation
  */
 
 /**

@@ -103,6 +103,20 @@ export type MimeTypes = {
 export type Compiler = import("webpack").Compiler;
 export type HotOptions = import("./hot.js").HotOptions;
 export type HotClientOptions = import("./hot.js").HotClientOptions;
+/**
+ * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from
+ * before its `additionalEntries` hook do not export.
+ */
+export type WorkerAndWorkletPlugin = {
+  /**
+   * hooks of the compilation
+   */
+  getCompilationHooks: (compilation: import("webpack").Compilation) => {
+    additionalEntries: {
+      tap: (name: string, fn: (requests: string[]) => string[]) => void;
+    };
+  };
+};
 export type IncomingMessage = import("./index").IncomingMessage;
 export type ServerResponse = import("./index").ServerResponse;
 export type OutputFileSystem = import("./index").OutputFileSystem;
