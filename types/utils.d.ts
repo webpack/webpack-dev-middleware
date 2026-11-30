@@ -1,5 +1,9 @@
 export type Stats = import("fs").Stats;
 export type ReadStream = import("fs").ReadStream;
+export type Range = {
+  start: number;
+  end: number;
+};
 export type ExpectedIncomingMessage = {
   /**
    * get header extra method
@@ -173,7 +177,7 @@ export function createMimeTypes(
  * cannot, or when the whole file was already read for a strong `ETag`.
  * @param {string} filename filename
  * @param {OutputFileSystem} outputFileSystem output file system
- * @param {{ start: number, end: number }[]} ranges the ranges, in the order asked for
+ * @param {Range[]} ranges the ranges, in the order asked for
  * @param {number} size the size of the whole file
  * @param {string | undefined} contentType the file's own `Content-Type`
  * @param {Buffer=} buffer the whole file, when it was already read
@@ -182,10 +186,7 @@ export function createMimeTypes(
 export function createMultipartByteranges(
   filename: string,
   outputFileSystem: OutputFileSystem,
-  ranges: {
-    start: number;
-    end: number;
-  }[],
+  ranges: Range[],
   size: number,
   contentType: string | undefined,
   buffer?: Buffer | undefined,
@@ -345,13 +346,13 @@ export function getStatusCode<
 /**
  * @param {"bytes"} type type
  * @param {number} size size
- * @param {import("range-parser").Range=} range range
+ * @param {Range=} range range
  * @returns {string} value of content range header
  */
 export function getValueContentRangeHeader(
   type: "bytes",
   size: number,
-  range?: import("range-parser").Range | undefined,
+  range?: Range | undefined,
 ): string;
 /**
  * Whether every entry point already pulls the client in.
@@ -523,6 +524,30 @@ export function nodeReadableToWebStream(
  * @returns {number} timestamp
  */
 export function parseHttpDate(date: string): number;
+/**
+ * Parse a `Range` header against a representation of `size` bytes.
+ *
+ * Follows `range-parser` v1: `-2` when the header is malformed, `-1` when no
+ * range in it can be satisfied, otherwise the satisfiable ranges, with
+ * last-byte positions past the end clamped to it.
+ *
+ * With `combine`, overlapping and adjacent ranges are merged and the merged
+ * ranges kept in the order they were asked for: each takes the place of the
+ * first requested range it holds.
+ * @param {number} size size of the representation
+ * @param {string} str value of the `Range` header
+ * @param {{ combine?: boolean }=} options options
+ * @returns {-1 | -2 | Range[]} ranges, or an error code
+ */
+export function parseRange(
+  size: number,
+  str: string,
+  options?:
+    | {
+        combine?: boolean;
+      }
+    | undefined,
+): -1 | -2 | Range[];
 /**
  * Parse a HTTP token list.
  * @param {string} str str

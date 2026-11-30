@@ -27,6 +27,7 @@ declare namespace wrapper {
     ServerResponse,
     NormalizedHeaders,
     OutputFileSystem,
+    Range,
     FSStats,
     Extra,
   };
@@ -99,6 +100,7 @@ type IncomingMessage = import("./index.js").IncomingMessage;
 type ServerResponse = import("./index.js").ServerResponse;
 type NormalizedHeaders = import("./index.js").NormalizedHeaders;
 type OutputFileSystem = import("./index.js").OutputFileSystem;
+type Range = import("./utils.js").Range;
 type FSStats = import("fs").Stats;
 type Extra = {
   /**

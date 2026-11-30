@@ -21,6 +21,7 @@ const {
   initState,
   memorize,
   parseHttpDate,
+  parseRange,
   parseTokenList,
   pathMatch: hotPathMatch,
   pipe,
@@ -41,6 +42,7 @@ const {
 /** @typedef {import("./index.js").ServerResponse} ServerResponse */
 /** @typedef {import("./index.js").NormalizedHeaders} NormalizedHeaders */
 /** @typedef {import("./index.js").OutputFileSystem} OutputFileSystem */
+/** @typedef {import("./utils.js").Range} Range */
 
 const BYTES_RANGE_REGEXP = /^ *bytes/i;
 
@@ -350,55 +352,14 @@ const statuses = {
 const parseRangeHeaders = memorize(
   /**
    * @param {string} value value
-   * @returns {import("range-parser").Result | import("range-parser").Ranges} ranges
+   * @returns {-1 | -2 | Range[]} ranges
    */
   (value) => {
     const [len, rangeHeader] = value.split("|");
 
-    return require("range-parser")(Number(len), rangeHeader, {
-      combine: true,
-    });
+    return parseRange(Number(len), rangeHeader, { combine: true });
   },
 );
-
-const parseRequestedRanges = memorize(
-  /**
-   * The ranges as they were asked for, before any are merged.
-   * @param {string} value value
-   * @returns {import("range-parser").Result | import("range-parser").Ranges} ranges
-   */
-  (value) => {
-    const [len, rangeHeader] = value.split("|");
-
-    return require("range-parser")(Number(len), rangeHeader);
-  },
-);
-
-/**
- * Merged ranges in the order they were asked for: each by the first requested
- * range it holds. `range-parser` gives a merged range the place of the last
- * one merged into it, so `bytes=100-200,400-500,0-300` would put `400-500`
- * before the `0-300` that holds the first range asked for.
- * @param {import("range-parser").Range[]} merged the merged ranges
- * @param {import("range-parser").Range[]} requested the ranges as asked for
- * @returns {import("range-parser").Range[]} the merged ranges, ordered
- */
-function orderAsRequested(merged, requested) {
-  const firstRequested = new Map();
-
-  for (const range of merged) {
-    firstRequested.set(
-      range,
-      requested.findIndex(
-        (wanted) => wanted.start >= range.start && wanted.end <= range.end,
-      ),
-    );
-  }
-
-  return merged.toSorted(
-    (a, b) => firstRequested.get(a) - firstRequested.get(b),
-  );
-}
 
 const MAX_MAX_AGE = 31536000000;
 
@@ -822,7 +783,7 @@ function wrapper(context) {
     }
 
     /**
-     * @param {import("range-parser").Range} range range
+     * @param {Range} range range
      * @returns {[number, number]} offset and length
      */
     function getOffsetAndLenFromRange(range) {
@@ -995,7 +956,7 @@ function wrapper(context) {
         if (isStrongETag) {
           if (rangeHeader) {
             const parsedRanges =
-              /** @type {import("range-parser").Ranges | import("range-parser").Result} */
+              /** @type {-1 | -2 | Range[]} */
               (parseRangeHeaders(`${size}|${rangeHeader}`));
 
             if (
@@ -1095,7 +1056,7 @@ function wrapper(context) {
 
       if (rangeHeader) {
         let parsedRanges =
-          /** @type {import("range-parser").Ranges | import("range-parser").Result | []} */
+          /** @type {-1 | -2 | Range[]} */
           (parseRangeHeaders(`${size}|${rangeHeader}`));
 
         // If-Range support
@@ -1142,11 +1103,7 @@ function wrapper(context) {
               createMultipartByteranges(
                 filename,
                 extra.outputFileSystem,
-                orderAsRequested(
-                  /** @type {import("range-parser").Ranges} */ (parsedRanges),
-                  /** @type {import("range-parser").Ranges} */
-                  (parseRequestedRanges(`${size}|${rangeHeader}`)),
-                ),
+                /** @type {Range[]} */ (parsedRanges),
                 size,
                 /** @type {string | undefined} */
                 (getResponseHeader(res, "Content-Type")),
@@ -1177,7 +1134,7 @@ function wrapper(context) {
             getValueContentRangeHeader(
               "bytes",
               size,
-              /** @type {import("range-parser").Ranges} */ (parsedRanges)[0],
+              /** @type {Range[]} */ (parsedRanges)[0],
             ),
           );
 
