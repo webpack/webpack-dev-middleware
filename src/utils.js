@@ -1857,72 +1857,75 @@ function injectHotClient(compilers, options, logger) {
 
     const missing = isWeb ? entriesMissingClient(compiler) : [];
 
-    if (missing === null || missing.length > 0) {
-      if (transport === undefined) {
-        if (!warned) {
-          warned = true;
-          logger.warn(
-            `'hot.transport' is a function, so no client was added: the built-in one speaks Server-Sent Events and WebSocket, not a transport of your own. Set 'hot.client.transport' if yours speaks one of them, or add an entry for the client that speaks it${addsPlugin ? " — 'HotModuleReplacementPlugin' is still applied for you" : ""}, and 'hot.inject: "${addsPlugin ? "plugin" : "none"}"' silences this.`,
-          );
-        }
-      } else {
-        // The endpoint and the transport the middleware resolved, and the
-        // compilation's name so each bundle's client reports only its own
-        // builds — without that a page shows an overlay for a build error in
-        // code it does not contain. All three are defaults: `hot.client`
-        // carries the same options and is spread over them.
-        const { name: compilation } = compiler.options;
-        /** @type {Record<string, string>} */
-        const query = { url: options.path, transport };
+    // Whether a page entry still lacks the client. A worker never has one
+    // from the configuration, so it is asked about separately below.
+    const pageNeedsClient = missing === null || missing.length > 0;
 
-        if (options.token) {
-          query.token = options.token;
-        }
+    if (isWeb && transport === undefined) {
+      if (pageNeedsClient && !warned) {
+        warned = true;
+        logger.warn(
+          `'hot.transport' is a function, so no client was added: the built-in one speaks Server-Sent Events and WebSocket, not a transport of your own. Set 'hot.client.transport' if yours speaks one of them, or add an entry for the client that speaks it${addsPlugin ? " — 'HotModuleReplacementPlugin' is still applied for you" : ""}, and 'hot.inject: "${addsPlugin ? "plugin" : "none"}"' silences this.`,
+        );
+      }
+    } else if (isWeb) {
+      // The endpoint and the transport the middleware resolved, and the
+      // compilation's name so each bundle's client reports only its own
+      // builds — without that a page shows an overlay for a build error in
+      // code it does not contain. All three are defaults: `hot.client`
+      // carries the same options and is spread over them.
+      const { name: compilation } = compiler.options;
+      /** @type {Record<string, string>} */
+      const query = { url: options.path, transport };
 
-        if (compilation) {
-          query.name = compilation;
-        }
+      if (options.token) {
+        query.token = options.token;
+      }
 
-        const search = new URLSearchParams({ ...query, ...client }).toString();
-        const entry = `${clientEntry()}?${search}`;
+      if (compilation) {
+        query.name = compilation;
+      }
 
+      const search = new URLSearchParams({ ...query, ...client }).toString();
+      const entry = `${clientEntry()}?${search}`;
+
+      // A global entry reaches the page, never a `new Worker(...)` it
+      // starts, so each worker gets the client through webpack's own hook,
+      // even when every page entry wires its own. Older webpack has no hook,
+      // and its workers stay without a client.
+      const workerPlugin =
+        /** @type {{ WorkerAndWorkletPlugin?: WorkerAndWorkletPlugin }} */ (
+          webpack.dependencies
+        ).WorkerAndWorkletPlugin;
+
+      if (workerPlugin) {
+        compiler.hooks.thisCompilation.tap(
+          "webpack-dev-middleware",
+          (compilation) => {
+            workerPlugin
+              .getCompilationHooks(compilation)
+              .additionalEntries.tap("webpack-dev-middleware", (requests) => [
+                ...requests,
+                entry,
+              ]);
+          },
+        );
+      }
+
+      if (missing === null) {
         injected = true;
-
-        // A global entry reaches the page, never a `new Worker(...)` it
-        // starts, so each worker gets the client through webpack's own hook.
-        // Older webpack has no hook, and its workers stay without a client.
-        const workerPlugin =
-          /** @type {{ WorkerAndWorkletPlugin?: WorkerAndWorkletPlugin }} */ (
-            webpack.dependencies
-          ).WorkerAndWorkletPlugin;
-
-        if (workerPlugin) {
-          compiler.hooks.thisCompilation.tap(
-            "webpack-dev-middleware",
-            (compilation) => {
-              workerPlugin
-                .getCompilationHooks(compilation)
-                .additionalEntries.tap("webpack-dev-middleware", (requests) => [
-                  ...requests,
-                  entry,
-                ]);
-            },
-          );
-        }
-
-        if (missing === null) {
-          // No entry point has one, so a single entry every one of them gets.
+        // No entry point has one, so a single entry every one of them gets.
+        new webpack.EntryPlugin(compiler.context, entry, {
+          name: undefined,
+        }).apply(compiler);
+      } else if (missing.length > 0) {
+        injected = true;
+        // Some already have it. Adding a global entry would give those a
+        // second copy, so the ones without it are named instead.
+        for (const entryPoint of missing) {
           new webpack.EntryPlugin(compiler.context, entry, {
-            name: undefined,
+            name: entryPoint,
           }).apply(compiler);
-        } else {
-          // Some already have it. Adding a global entry would give those a
-          // second copy, so the ones without it are named instead.
-          for (const entryPoint of missing) {
-            new webpack.EntryPlugin(compiler.context, entry, {
-              name: entryPoint,
-            }).apply(compiler);
-          }
         }
       }
     }

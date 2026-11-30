@@ -185,6 +185,77 @@ describe("injectHotClient", () => {
     expect(entryCount(instance)).toBe(before);
   });
 
+  // webpack's `additionalEntries` hook, stood in for so the test runs on a
+  // webpack release that does not have it yet.
+  describe("a worker the page starts", () => {
+    /**
+     * @param {EXPECTED_OBJECT} instance compiler
+     * @returns {string[] | undefined} the requests the middleware gives each worker, if it tapped
+     */
+    function workerEntries(instance) {
+      /** @type {((requests: string[]) => string[]) | undefined} */
+      let tapped;
+      const additionalEntries = {
+        tap(/** @type {string} */ _name, /** @type {EXPECTED_OBJECT} */ fn) {
+          tapped = fn;
+        },
+      };
+
+      instance.webpack = {
+        ...instance.webpack,
+        dependencies: {
+          ...instance.webpack.dependencies,
+          WorkerAndWorkletPlugin: {
+            getCompilationHooks: () => ({ additionalEntries }),
+          },
+        },
+      };
+
+      injectHotClient(
+        [instance],
+        { path: "/__webpack_hmr", transport: "sse" },
+        logger,
+      );
+
+      const tap = instance.hooks.thisCompilation.taps.find(
+        (/** @type {EXPECTED_OBJECT} */ item) =>
+          item.name === "webpack-dev-middleware",
+      );
+
+      if (!tap) {
+        return undefined;
+      }
+
+      tap.fn({});
+
+      return tapped && tapped([]);
+    }
+
+    it("gets the client the page gets", () => {
+      const requests = workerEntries(compiler());
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toContain(path.join("client", "index.js"));
+      expect(requests[0]).toContain("transport=sse");
+    });
+
+    it("gets the client when every page entry wires its own", () => {
+      const instance = compiler({
+        entry: ["webpack-dev-middleware/client", "./app.js"],
+      });
+      const before = entryCount(instance);
+      const requests = workerEntries(instance);
+
+      expect(entryCount(instance)).toBe(before);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toContain(path.join("client", "index.js"));
+    });
+
+    it("gets nothing when the target is not the web", () => {
+      expect(workerEntries(compiler({ target: "node" }))).toBeUndefined();
+    });
+  });
+
   // `Infinity` is "keep trying" in node, and JSON writes it as `null`, which the
   // client drops — leaving a server that asked for endless retries with the
   // default number.
