@@ -133,6 +133,34 @@ describe("adding the client in a build", () => {
     expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
   });
 
+  it("runs an added client before the entry point's own modules", async () => {
+    fs.writeFileSync(
+      path.join(context, "b.js"),
+      'globalThis.order = (globalThis.order || []).concat("b"); export const api = "b";',
+    );
+
+    const compilation = await build(
+      create({
+        entry: async () => ({ a: [CLIENT, "./a.js"], b: "./b.js" }),
+        output: {
+          path: path.join(context, "dist"),
+          library: { type: "commonjs2" },
+        },
+      }),
+    );
+
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
+
+    const { chunkGraph } = compilation;
+    const [chunk] = compilation.entrypoints.get("b").chunks;
+    const order = [...chunkGraph.getChunkEntryModulesIterable(chunk)].map(
+      (module) => path.basename(module.resource.split("?")[0]),
+    );
+
+    // The library's exports come from the last entry module.
+    expect(order).toStrictEqual(["index.js", "b.js"]);
+  });
+
   it("leaves a child compiler's compilation alone", async () => {
     // As html-webpack-plugin compiles its template: not a page.
     const childPlugin = {
@@ -178,7 +206,7 @@ describe("adding the client in a build", () => {
           /** @type {EXPECTED_ANY} */ stats,
         ) => {
           if (error) {
-            reject(error);
+            watching.close(() => reject(error));
 
             return;
           }

@@ -1629,11 +1629,41 @@ function addClientPerCompilation(compiler, entry, report) {
       targets.map(
         (name) =>
           new Promise((resolve, reject) => {
+            const dependency = compiler.webpack.EntryPlugin.createDependency(
+              entry,
+              { name },
+            );
+
             compilation.addEntry(
               compiler.context,
-              compiler.webpack.EntryPlugin.createDependency(entry, { name }),
+              dependency,
               { name },
-              (error) => (error ? reject(error) : resolve(undefined)),
+              (error) => {
+                if (error) {
+                  reject(error);
+
+                  return;
+                }
+
+                // `addEntry` appends, but the client must run before the
+                // entry's own modules: the last one gives a library its
+                // exports, and an error thrown by the app would stop a client
+                // that comes after it. A global entry already runs first.
+                const dependencies =
+                  name === undefined
+                    ? undefined
+                    : compilation.entries.get(name)?.dependencies;
+                const index = dependencies
+                  ? dependencies.indexOf(dependency)
+                  : -1;
+
+                if (dependencies && index > 0) {
+                  dependencies.splice(index, 1);
+                  dependencies.unshift(dependency);
+                }
+
+                resolve(undefined);
+              },
             );
           }),
       ),
