@@ -1,0 +1,208 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { Volume, createFsFromVolume } from "memfs";
+import webpack from "webpack";
+
+import { injectHotClient } from "../src/utils";
+
+// eslint-disable-next-line jsdoc/reject-any-type
+/** @typedef {any} EXPECTED_ANY */
+
+const CLIENT = path.resolve(__dirname, "../client/index.js");
+
+const HOT = { path: "/__webpack_hmr", transport: "sse" };
+
+/** @type {EXPECTED_ANY} */
+const logger = { warn: () => {}, log: () => {} };
+
+// Real builds, for what a build decides that a configuration does not say: an
+// `entry` function's entries, an alias, a child compiler's compilation, a
+// rebuild. `inject-client.test.js` covers the rest without building.
+describe("adding the client in a build", () => {
+  /** @type {string} */
+  let context;
+
+  beforeEach(() => {
+    context = fs.mkdtempSync(path.join(os.tmpdir(), "wdm-inject-build-"));
+
+    for (const name of ["a.js", "b.js", "child.js"]) {
+      fs.writeFileSync(path.join(context, name), `console.log("${name}");`);
+    }
+  });
+
+  afterEach(() => {
+    fs.rmSync(context, { recursive: true, force: true });
+  });
+
+  /**
+   * @param {EXPECTED_ANY} config webpack configuration
+   * @returns {EXPECTED_ANY} a compiler writing to memory, with the client injected
+   */
+  function create(config) {
+    const compiler = webpack({
+      mode: "development",
+      devtool: false,
+      context,
+      target: "web",
+      output: { path: path.join(context, "dist") },
+      infrastructureLogging: { level: "none" },
+      stats: "none",
+      ...config,
+    });
+
+    compiler.outputFileSystem = createFsFromVolume(new Volume());
+    injectHotClient([compiler], HOT, logger);
+
+    return compiler;
+  }
+
+  /**
+   * @param {EXPECTED_ANY} compilation compilation
+   * @returns {Record<string, number>} how many clients each entry point holds
+   */
+  function clients(compilation) {
+    /** @type {Record<string, number>} */
+    const found = {};
+
+    for (const [name, entrypoint] of compilation.entrypoints) {
+      found[name] = 0;
+
+      for (const chunk of entrypoint.chunks) {
+        for (const module of compilation.chunkGraph.getChunkModulesIterable(
+          chunk,
+        )) {
+          if (module.resource && module.resource.split("?")[0] === CLIENT) {
+            found[name] += 1;
+          }
+        }
+      }
+    }
+
+    return found;
+  }
+
+  /**
+   * @param {EXPECTED_ANY} compiler compiler
+   * @returns {Promise<EXPECTED_ANY>} the compilation built
+   */
+  function build(compiler) {
+    return new Promise((resolve, reject) => {
+      compiler.run((error, stats) => {
+        compiler.close(() => {});
+
+        if (error) {
+          reject(error);
+        } else {
+          resolve(stats.compilation);
+        }
+      });
+    });
+  }
+
+  it("gives every entry point an entry function returns one client", async () => {
+    const compilation = await build(
+      create({ entry: async () => ({ a: "./a.js", b: "./b.js" }) }),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
+  });
+
+  it("sees the client through an alias", async () => {
+    const compilation = await build(
+      create({
+        entry: ["hmr-client", "./a.js"],
+        resolve: { alias: { "hmr-client": CLIENT } },
+      }),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ main: 1 });
+  });
+
+  it("adds it only to the entry points without one", async () => {
+    const compilation = await build(
+      create({
+        entry: { a: [CLIENT, "./a.js"], b: "./b.js" },
+      }),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
+  });
+
+  it("leaves a child compiler's compilation alone", async () => {
+    // As html-webpack-plugin compiles its template: not a page.
+    const childPlugin = {
+      /**
+       * @param {EXPECTED_ANY} compiler compiler
+       */
+      apply(compiler) {
+        compiler.hooks.make.tapAsync(
+          "test",
+          (/** @type {EXPECTED_ANY} */ compilation, callback) => {
+            compilation
+              .createChildCompiler("child", { filename: "child.js" }, [
+                new webpack.EntryPlugin(context, "./child.js", {
+                  name: "child",
+                }),
+              ])
+              .runAsChild((/** @type {Error | null} */ error) =>
+                callback(error),
+              );
+          },
+        );
+      },
+    };
+    const compilation = await build(
+      create({ entry: "./a.js", plugins: [childPlugin] }),
+    );
+
+    expect(clients(compilation)).toStrictEqual({ main: 1 });
+    expect(compilation.children).toHaveLength(1);
+    expect(clients(compilation.children[0])).toStrictEqual({ child: 0 });
+  });
+
+  it("keeps one client per entry point across rebuilds", async () => {
+    const compiler = create({ entry: "./a.js" });
+    /** @type {Record<string, number>[]} */
+    const seen = [];
+
+    await new Promise((resolve, reject) => {
+      const watching = compiler.watch(
+        {},
+        (
+          /** @type {Error | null} */ error,
+          /** @type {EXPECTED_ANY} */ stats,
+        ) => {
+          if (error) {
+            reject(error);
+
+            return;
+          }
+
+          seen.push(clients(stats.compilation));
+
+          if (seen.length < 3) {
+            // Past the watcher's start, so the change is seen as one; skipped
+            // once the test is over and its directory gone.
+            setTimeout(() => {
+              if (fs.existsSync(context)) {
+                fs.writeFileSync(
+                  path.join(context, "a.js"),
+                  `console.log(${seen.length});`,
+                );
+              }
+            }, 300);
+          } else {
+            watching.close(resolve);
+          }
+        },
+      );
+    });
+
+    expect(seen).toStrictEqual([{ main: 1 }, { main: 1 }, { main: 1 }]);
+  });
+});

@@ -36,6 +36,10 @@ interface CommunicationClientConstructor {
   new (url: string, options?: any): CommunicationClient;
 }
 
+// Server runtimes a universal build can also run in, where the client stays off.
+declare const Deno: unknown;
+declare const Bun: unknown;
+
 declare const __webpack_dev_server_client__:
   | CommunicationClientConstructor
   | { default: CommunicationClientConstructor }

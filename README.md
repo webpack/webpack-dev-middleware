@@ -718,9 +718,9 @@ module.exports = {
 };
 ```
 
-An entry point that already has the client is left alone, so this keeps working with the default `hot.inject`. It is decided per entry point rather than per compilation: in a build with `landing` and `dashboard` where only `landing` has the client, `dashboard` still gets one, because they are separate pages and it would otherwise connect to nothing.
+An entry point that already has the client is left alone, so this keeps working with the default `hot.inject`. It is decided in each build, once its entries are all there, and per entry point: in a build with `landing` and `dashboard` where only `landing` has the client, `dashboard` still gets one, because they are separate pages and it would otherwise connect to nothing.
 
-The client is recognized as `webpack-dev-middleware/client` (with or without a query) or as the path that resolves to, so your own `./src/client/index.js` is your own file. It is a best effort over the `entry` shapes it can read: a function is computed per build and cannot be read, and a request can reach the client through an alias or a loader. Missing one costs a duplicate entry, not a broken build, and `hot.inject: "plugin"` is the way out.
+The client is recognized by the file an entry resolves to, so an `entry` function, an alias, a loader and the entries other plugins add are all seen as they are, and by the request `webpack-dev-middleware/client` (with or without a query), for an entry that is compiled lazily. Your own `./src/client/index.js` is your own file. A client imported from inside your own code rather than listed as an entry is not seen, and gets a second copy; `hot.inject: "plugin"` is the way out.
 
 #### Which compilations get the runtime
 
@@ -733,16 +733,16 @@ Only the ones a browser runs, decided by the compilation's [`target`](https://we
 | `electron-renderer`, `electron-preload`, `nwjs`, `node-webkit` | yes              |
 | universal — `"universal"`, or `web` and `node` together        | yes              |
 | `node`, `node14`, `async-node`, `electron-main`                | no               |
-| `deno`                                                         | no               |
+| `deno`, `bun`                                                  | no               |
 | `false`, or a version with no platform such as `es2020`        | no               |
 
 So in a multi-compiler build the browser half gets a client and the server-rendering half does not, with nothing to configure — both get the plugin.
 
 **Web workers are included.** A worker has no `window` and no document, but it has `EventSource`, `WebSocket` and webpack's runtime, which is all an update needs — so a worker compilation gets a client and applies updates in place, with the overlay and the building indicator left to the page. The one thing a worker cannot do is reload itself, since it has no `location.reload`; when an update cannot be applied the client says so and leaves the page that started the worker to reload it.
 
-**A universal build runs it in Node too.** One bundle serves both, so the runtime is in what Node runs as well, and there it does nothing: it opens no connection, prints nothing and leaves nothing running.
+**A universal build runs it on a server too.** One bundle serves both, so the runtime is in what Node, Deno or Bun runs as well, and there it does nothing: it opens no connection, prints nothing and leaves nothing running. It starts only in a page or a web worker.
 
-`deno` is a context webpack also counts as `web`, and it stays out until it can be tested there — it has no `window` either, and whether the transports are available is not something this project's test suite can answer.
+`deno` and `bun` alone get no client: neither runs a page, though webpack counts `deno` as `web`.
 
 The last row names no platform for the middleware to go on; if it is a browser bundle, add the entry yourself as above.
 

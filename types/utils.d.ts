@@ -369,12 +369,6 @@ export function getValueContentRangeHeader(
   range?: Range | undefined,
 ): string;
 /**
- * Whether every entry point already pulls the client in.
- * @param {Compiler} compiler compiler
- * @returns {boolean} true when nothing needs adding
- */
-export function hasClientEntry(compiler: Compiler): boolean;
-/**
  * @template {ServerResponse & ExpectedServerResponse} Response
  * @param {Response} res res
  */
