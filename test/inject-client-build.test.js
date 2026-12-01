@@ -161,6 +161,42 @@ describe("adding the client in a build", () => {
     expect(order).toStrictEqual(["index.js", "b.js"]);
   });
 
+  it("adds none when a plugin gives every entry point the client", async () => {
+    const compilation = await build(
+      create({
+        entry: { a: "./a.js", b: "./b.js" },
+        plugins: [
+          new webpack.EntryPlugin(context, CLIENT, { name: undefined }),
+        ],
+      }),
+    );
+
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
+  });
+
+  it("reports a client that cannot be added as a build error", async () => {
+    const compiler = create({
+      entry: "./a.js",
+      resolve: { alias: { [CLIENT]: path.join(context, "missing.js") } },
+    });
+
+    const compilation = await build(compiler);
+
+    expect(
+      compilation.errors.map((/** @type {Error} */ error) => error.message),
+    ).toStrictEqual([expect.stringMatching(/Can't resolve/)]);
+  });
+
+  it("stops a build that bails when the client cannot be added", async () => {
+    const compiler = create({
+      bail: true,
+      entry: "./a.js",
+      resolve: { alias: { [CLIENT]: path.join(context, "missing.js") } },
+    });
+
+    await expect(build(compiler)).rejects.toThrow(/Can't resolve/);
+  });
+
   it("leaves a child compiler's compilation alone", async () => {
     // As html-webpack-plugin compiles its template: not a page.
     const childPlugin = {
