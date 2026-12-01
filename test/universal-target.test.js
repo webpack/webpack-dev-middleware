@@ -132,24 +132,41 @@ const CASES = ["universal", ["web", "node"]].flatMap((target) =>
 );
 
 /**
- * A server runtime's binary, from the platform package its npm package
- * installs for this machine, or undefined where there is none for it.
+ * A server runtime's binary from its npm package: in the platform package it
+ * depends on until its install script has run, and where that script moves it
+ * once it has, as Bun's does. Undefined where there is none for this machine.
  * @param {"deno" | "bun"} name the runtime
  * @returns {string | undefined} the binary
  */
 function runtimeBinary(name) {
   const { arch, platform } = process;
   const exe = platform === "win32" ? ".exe" : "";
-  const request =
+  const candidates =
     name === "deno"
-      ? `@deno/${platform}-${arch}${platform === "linux" ? "-glibc" : ""}/deno${exe}`
-      : `@oven/bun-${platform === "win32" ? "windows" : platform}-${arch === "arm64" ? "aarch64" : arch}/bin/bun${exe}`;
+      ? [
+          `@deno/${platform}-${arch}${platform === "linux" ? "-glibc" : ""}/deno${exe}`,
+          `deno/deno${exe}`,
+        ]
+      : [
+          `@oven/bun-${platform === "win32" ? "windows" : platform}-${arch === "arm64" ? "aarch64" : arch}/bin/bun${exe}`,
+          "bun/bin/bun.exe",
+        ];
 
-  try {
-    return require.resolve(request);
-  } catch {
-    return undefined;
+  for (const candidate of candidates) {
+    try {
+      const binary = require.resolve(candidate);
+
+      // Bun's package ships a stand-in script there until its install script
+      // has put the binary in its place.
+      if (fs.statSync(binary).size > 1024 * 1024) {
+        return binary;
+      }
+    } catch {
+      // Not installed here; try the next place.
+    }
   }
+
+  return undefined;
 }
 
 // Where a universal build runs on a server. Deno and Bun both have `self`,
@@ -174,6 +191,8 @@ describe.each(RUNTIMES)(
         const { errors, bundle, close } = await build(target, hot, entry);
 
         try {
+          // Installed for every platform CI runs on, so a missing one fails.
+          expect(binary).toBeDefined();
           expect(errors).toEqual([]);
           // Not vacuous: the client is in what runs.
           expect(fs.readFileSync(bundle, "utf8")).toMatch(client);
