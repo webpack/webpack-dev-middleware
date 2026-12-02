@@ -1159,6 +1159,19 @@ function resolveToken(option) {
 function pathMatch(url, expected) {
   if (!url) return false;
 
+  if (url === expected) return true;
+
+  // Every request is asked this while `hot` is on, nearly all of them for
+  // something else. One whose url does not hold the path's last segment
+  // cannot be the endpoint: parsing only drops a host, dot segments, a query
+  // or a fragment, which adds no characters — save for percent-encoding and
+  // the tabs and newlines a url parser strips, which go the long way.
+  const tail = expected.slice(expected.lastIndexOf("/") + 1);
+
+  if (tail && !url.includes(tail) && !/[\t\n\r%]/.test(url)) {
+    return false;
+  }
+
   try {
     return new URL(url, "http://localhost").pathname === expected;
   } catch {

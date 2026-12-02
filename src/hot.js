@@ -395,7 +395,7 @@ function toBundles(statsResult, statsOptions, statsOption) {
 }
 
 /**
- * @param {StatsCompilation} stats normalized per-bundle stats
+ * @param {StatsCompilation | Payload} stats normalized per-bundle stats, or a payload made from them
  * @param {"built" | "sync"} action action
  * @returns {Payload} SSE payload
  */
@@ -414,13 +414,13 @@ function bundlePayload(stats, action) {
  * Publish one event per bundle. Bundles whose hash did not change are
  * published as `sync`, so their clients do not fetch a hot-update manifest
  * that was never emitted.
- * @param {StatsCompilation[]} bundles bundles from the current build
- * @param {StatsCompilation[] | null} previousBundles bundles from the previous build (null on the first build, which publishes everything as `built`)
+ * @param {(StatsCompilation | Payload)[]} bundles bundles from the current build, as stats or as payloads
+ * @param {(StatsCompilation | Payload)[] | null} previousBundles bundles from the previous build (null on the first build, which publishes everything as `built`)
  * @param {EventStream} eventStream event stream
  */
 function publishBundles(bundles, previousBundles, eventStream) {
   // Grouped once up front so pairing stays linear with many child compilers.
-  /** @type {Map<string, StatsCompilation[]>} */
+  /** @type {Map<string, (StatsCompilation | Payload)[]>} */
   const previousByName = new Map();
 
   if (previousBundles !== null) {
@@ -554,8 +554,11 @@ function createHot(compiler, userOptions, statsOption) {
     `Hot module replacement enabled, serving events at "${path}" over ${transportName}`,
   );
 
-  // `latestBundles` survives rebuilds so hashes can be compared per build.
-  /** @type {StatsCompilation[] | null} */
+  // The last build's payloads, kept to compare hashes against on the next one
+  // and to catch up a client that joins in between. Formatted already, which
+  // is all that is ever read from them: a client joining is not a reason to
+  // format a build's problems again, nor to hold on to its stats.
+  /** @type {Payload[] | null} */
   let latestBundles = null;
   let valid = false;
   let closed = false;
@@ -584,8 +587,8 @@ function createHot(compiler, userOptions, statsOption) {
 
     // Catch a new client up wherever it joined from, as `sync` events carrying
     // the last hashes.
-    for (const stats of latestBundles) {
-      eventStream.publishTo(client, bundlePayload(stats, "sync"));
+    for (const payload of latestBundles) {
+      eventStream.publishTo(client, { ...payload, action: "sync" });
     }
   });
 
@@ -653,7 +656,9 @@ function createHot(compiler, userOptions, statsOption) {
   const onDone = (statsResult) => {
     if (closed) return;
 
-    const bundles = toBundles(statsResult, statsOptions, statsOption);
+    const bundles = toBundles(statsResult, statsOptions, statsOption).map(
+      (stats) => bundlePayload(stats, "built"),
+    );
 
     publishBundles(bundles, latestBundles, eventStream);
     latestBundles = bundles;
