@@ -131,31 +131,86 @@ const CASES = ["universal", ["web", "node"]].flatMap((target) =>
   ]),
 );
 
-// A universal build is one bundle for a browser and for Node. The client is in
-// it for the browser — see `e2e/universal-target.test.js` — and in Node it has
-// to stay out of the way: no error, nothing said, nothing left running.
-describe("a universal build, run in Node", () => {
-  it.each(CASES)(
-    "runs %s quietly, built for %j",
-    async (_title, target, hot, entry, client) => {
-      const { errors, bundle, close } = await build(target, hot, entry);
+/**
+ * A server runtime's binary from its npm package: in the platform package it
+ * depends on until its install script has run, and where that script moves it
+ * once it has, as Bun's does. Undefined where there is none for this machine.
+ * @param {"deno" | "bun"} name the runtime
+ * @returns {string | undefined} the binary
+ */
+function runtimeBinary(name) {
+  const { arch, platform } = process;
+  const exe = platform === "win32" ? ".exe" : "";
+  const candidates =
+    name === "deno"
+      ? [
+          `@deno/${platform}-${arch}${platform === "linux" ? "-glibc" : ""}/deno${exe}`,
+          `deno/deno${exe}`,
+        ]
+      : [
+          `@oven/bun-${platform === "win32" ? "windows" : platform}-${arch === "arm64" ? "aarch64" : arch}/bin/bun${exe}`,
+          "bun/bin/bun.exe",
+        ];
 
-      try {
-        expect(errors).toEqual([]);
-        // Not vacuous: the client is in what runs.
-        expect(fs.readFileSync(bundle, "utf8")).toMatch(client);
+  for (const candidate of candidates) {
+    try {
+      const binary = require.resolve(candidate);
 
-        // Rejects on an exit code other than 0, and on a process still
-        // running — a connection, a timer — after the timeout.
-        const { stdout, stderr } = await run(process.execPath, [bundle], {
-          timeout: 20000,
-        });
-
-        expect(stderr).toBe("");
-        expect(stdout).toBe("Hey.\n");
-      } finally {
-        close();
+      // Bun's package ships a stand-in script there until its install script
+      // has put the binary in its place.
+      if (fs.statSync(binary).size > 1024 * 1024) {
+        return binary;
       }
-    },
-  );
-});
+    } catch {
+      // Not installed here; try the next place.
+    }
+  }
+
+  return undefined;
+}
+
+// Where a universal build runs on a server. Deno and Bun both have `self`,
+// which Node does not, so the client has to tell them from a browser by other
+// means. Deno runs without permissions: reaching for the network would fail.
+/** @type {[string, string | undefined, string[]][]} */
+const RUNTIMES = [
+  ["Node", process.execPath, []],
+  ["Deno", runtimeBinary("deno"), ["run", "--quiet"]],
+  ["Bun", runtimeBinary("bun"), []],
+];
+
+// A universal build is one bundle for a browser and for a server. The client is
+// in it for the browser — see `e2e/universal-target.test.js` — and on a server
+// it has to stay out of the way: no error, nothing said, nothing left running.
+describe.each(RUNTIMES)(
+  "a universal build, run in %s",
+  (_name, binary, args) => {
+    it.each(CASES)(
+      "runs %s quietly, built for %j",
+      async (_title, target, hot, entry, client) => {
+        const { errors, bundle, close } = await build(target, hot, entry);
+
+        try {
+          // Installed for every platform CI runs on, so a missing one fails.
+          expect(binary).toBeDefined();
+          expect(errors).toEqual([]);
+          // Not vacuous: the client is in what runs.
+          expect(fs.readFileSync(bundle, "utf8")).toMatch(client);
+
+          // Rejects on an exit code other than 0, and on a process still
+          // running — a connection, a timer — after the timeout.
+          const { stdout, stderr } = await run(
+            /** @type {string} */ (binary),
+            [...args, bundle],
+            { timeout: 20000, env: { ...process.env, NO_COLOR: "1" } },
+          );
+
+          expect(stderr).toBe("");
+          expect(stdout).toBe("Hey.\n");
+        } finally {
+          close();
+        }
+      },
+    );
+  },
+);

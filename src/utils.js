@@ -1487,10 +1487,10 @@ function clientEntry() {
 function isWebTarget(compiler) {
   const { platform } = /** @type {EXPECTED_ANY} */ (compiler);
 
-  // Deno has no `window`, and whether it has the transports is not something
-  // this suite can answer. Matched as itself: a universal target that includes
-  // it reports `null` here and still runs in a browser.
-  // TODO include Deno once it can be tested there.
+  // Deno and Bun run no page, so a build for one of them alone gets no client;
+  // Bun reports `web: false` already. A universal target that also runs in
+  // one of them reports `null` here and still gets it for the browser, where
+  // the client starts, while it stays off in Deno and Bun by itself.
   if (platform.deno === true) {
     return false;
   }
@@ -1541,57 +1541,134 @@ function isClientRequest(request, context) {
 }
 
 /**
- * Which of a compilation's entry points do not pull the client in.
+ * Which of a compilation's entry points do not pull the client in, read once
+ * its entries are all there — from the configuration, an `entry` function and
+ * other plugins alike.
  *
  * Per entry point, because they are separate pages: a build with `landing` and
  * `dashboard` where only `landing` has the client still needs one in
  * `dashboard`, or that page connects to nothing.
- *
- * Best effort by design: `entry` can be a function, and a request can reach the
- * client through an alias or a loader. Missing one of those costs a duplicate
- * entry, not a broken build, and `hot.inject: "plugin"` is the way out.
- * @param {Compiler} compiler compiler
- * @returns {string[] | null} the names that need one, or null when they all do
+ * @param {import("webpack").Compilation} compilation compilation, after `make`
+ * @returns {string[]} the names that need one
  */
-function entriesMissingClient(compiler) {
-  const { entry } = compiler.options;
+function entriesWithoutClient(compilation) {
+  const { context } = compilation.compiler;
+  /**
+   * @param {EXPECTED_ANY} dependency an entry dependency
+   * @returns {boolean} true when it is the client
+   */
+  const isClient = (dependency) => {
+    const module = /** @type {EXPECTED_ANY} */ (
+      compilation.moduleGraph.getModule(dependency)
+    );
 
-  // Computed per build, so there is nothing to read here.
-  if (typeof entry === "function") {
-    return null;
+    // What it resolved to, which sees through an alias or a loader, and what
+    // was asked for, which is all a lazily compiled entry has to go on.
+    return (
+      (module &&
+        typeof module.resource === "string" &&
+        CLIENT_FILES.includes(module.resource.split("?")[0])) ||
+      (typeof dependency.request === "string" &&
+        isClientRequest(dependency.request, context))
+    );
+  };
+  // Rspack keeps no entry every entry point gets.
+  const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+
+  if (globalEntry && globalEntry.dependencies.some(isClient)) {
+    return [];
   }
 
-  const names = Object.keys(entry || {});
-  const missing = names.filter((name) => {
-    const imported = /** @type {EXPECTED_ANY} */ (entry)[name].import;
-    const requests =
-      typeof imported === "string"
-        ? [imported]
-        : Array.isArray(imported)
-          ? imported
-          : [];
-
-    return !requests.some(
-      (request) =>
-        typeof request === "string" &&
-        isClientRequest(request, compiler.context),
-    );
-  });
-
-  // All of them, so one entry that every entry point gets — the same single
-  // entry this added before it could tell them apart.
-  return missing.length === names.length ? null : missing;
+  return [...compilation.entries]
+    .filter(([, data]) => !data.dependencies.some(isClient))
+    .map(([name]) => name);
 }
 
-/**
- * Whether every entry point already pulls the client in.
- * @param {Compiler} compiler compiler
- * @returns {boolean} true when nothing needs adding
- */
-function hasClientEntry(compiler) {
-  const missing = entriesMissingClient(compiler);
+// What the middleware taps webpack's hooks as.
+const HOT_PLUGIN_NAME = "webpack-dev-middleware";
 
-  return missing !== null && missing.length === 0;
+/**
+ * Add the client to a compiler's entry points that lack it, decided for each
+ * build once its entries are all there: an `entry` function, an alias and the
+ * entries other plugins add are seen as they are, not guessed from the
+ * configuration.
+ * @param {Compiler} compiler compiler
+ * @param {string | undefined} entry the client request, or undefined when the built-in client cannot be added
+ * @param {{ cannotAdd: () => void, nothingAdded: () => void }} report what to say when an entry point is left without the client, or when every one already had it
+ */
+function addClientPerCompilation(compiler, entry, report) {
+  compiler.hooks.finishMake.tapAsync(HOT_PLUGIN_NAME, (compilation, done) => {
+    // A child compiler's compilation, such as html-webpack-plugin's, is not a
+    // page.
+    if (compilation.compiler !== compiler) {
+      done();
+
+      return;
+    }
+
+    const names = [...compilation.entries.keys()];
+    const missing = entriesWithoutClient(compilation);
+
+    if (entry === undefined || missing.length === 0) {
+      if (entry === undefined && missing.length > 0) {
+        report.cannotAdd();
+      } else if (entry !== undefined && names.length > 0) {
+        report.nothingAdded();
+      }
+
+      done();
+
+      return;
+    }
+
+    // None has it: one entry every entry point gets. Some have it: a global
+    // one would give those a second copy, so the others are named.
+    const targets = missing.length === names.length ? [undefined] : missing;
+
+    Promise.all(
+      targets.map(
+        (name) =>
+          new Promise((resolve, reject) => {
+            const dependency = compiler.webpack.EntryPlugin.createDependency(
+              entry,
+              { name },
+            );
+
+            compilation.addEntry(
+              compiler.context,
+              dependency,
+              { name },
+              (error) => {
+                if (error) {
+                  reject(error);
+
+                  return;
+                }
+
+                // `addEntry` appends, but the client must run before the
+                // entry's own modules: the last one gives a library its
+                // exports, and an error thrown by the app would stop a client
+                // that comes after it. A global entry already runs first.
+                const dependencies =
+                  name === undefined
+                    ? undefined
+                    : compilation.entries.get(name)?.dependencies;
+                const index = dependencies
+                  ? dependencies.indexOf(dependency)
+                  : -1;
+
+                if (dependencies && index > 0) {
+                  dependencies.splice(index, 1);
+                  dependencies.unshift(dependency);
+                }
+
+                resolve(undefined);
+              },
+            );
+          }),
+      ),
+    ).then(() => done(), done);
+  });
 }
 
 // Which `client` values the overlay reads as a filter rather than a flag. A
@@ -1783,10 +1860,38 @@ function injectHotClient(compilers, options, logger) {
   /** @type {HotClientOptions | undefined} */
   const clientOptions = options.client;
 
-  let warned = false;
-  // A token only reaches the browser on the entry added below, so a required
-  // one with nothing added would refuse every client.
-  let injected = false;
+  let warnedAboutTransport = false;
+  let warnedAboutToken = false;
+
+  // A transport of your own carries whatever protocol you wrote it to carry,
+  // so the built-in client cannot be added for it; said once, not per build.
+  const warnAboutTransport = () => {
+    if (warnedAboutTransport) {
+      return;
+    }
+
+    warnedAboutTransport = true;
+    logger.warn(
+      `'hot.transport' is a function, so no client was added: the built-in one speaks Server-Sent Events and WebSocket, not a transport of your own. Set 'hot.client.transport' if yours speaks one of them, or add an entry for the client that speaks it${addsPlugin ? " — 'HotModuleReplacementPlugin' is still applied for you" : ""}, and 'hot.inject: "${addsPlugin ? "plugin" : "none"}"' silences this.`,
+    );
+  };
+
+  // A token only reaches the browser on the client entry this adds, so a
+  // required one with none added refuses every client. Said rather than left
+  // as a \`403\` with no explanation, once — and without the token itself in
+  // it: a minted one is different every run, so printing it would invite
+  // pasting a value that is already stale, and infrastructure warnings travel
+  // into CI output, where a secret has no business being.
+  const warnAboutToken = () => {
+    if (!options.token || options.tokenRequired === false || warnedAboutToken) {
+      return;
+    }
+
+    warnedAboutToken = true;
+    logger.warn(
+      "'hot.token' requires a token on the endpoint, but no client entry was added to hand one over, so every client will be refused. Put 'token=<the token>' on the query of the client you added yourself, reading it from the middleware's 'token' property, or set a fixed 'hot.token' both sides know — or 'hot.token: false' to require none.",
+    );
+  };
 
   // What the developer set in node, which wins over everything below it: these
   // are the same options the query carries, so either spelling reaches the
@@ -1846,88 +1951,68 @@ function injectHotClient(compilers, options, logger) {
     // `hot` to apply it has no plugin of its own to fall back to.
     const isWeb = addsClient && isWebTarget(compiler);
 
-    if (isWeb && customClientTransport) {
-      new webpack.ProvidePlugin({
-        __webpack_dev_server_client__: resolveClientTransport(
-          customClientTransport,
-          compiler.context,
-        ),
-      }).apply(compiler);
-    }
-
-    const missing = isWeb ? entriesMissingClient(compiler) : [];
-
-    // Whether a page entry still lacks the client. A worker never has one
-    // from the configuration, so it is asked about separately below.
-    const pageNeedsClient = missing === null || missing.length > 0;
-
-    if (isWeb && transport === undefined) {
-      if (pageNeedsClient && !warned) {
-        warned = true;
-        logger.warn(
-          `'hot.transport' is a function, so no client was added: the built-in one speaks Server-Sent Events and WebSocket, not a transport of your own. Set 'hot.client.transport' if yours speaks one of them, or add an entry for the client that speaks it${addsPlugin ? " — 'HotModuleReplacementPlugin' is still applied for you" : ""}, and 'hot.inject: "${addsPlugin ? "plugin" : "none"}"' silences this.`,
-        );
-      }
-    } else if (isWeb) {
-      // The endpoint and the transport the middleware resolved, and the
-      // compilation's name so each bundle's client reports only its own
-      // builds — without that a page shows an overlay for a build error in
-      // code it does not contain. All three are defaults: `hot.client`
-      // carries the same options and is spread over them.
-      const { name: compilation } = compiler.options;
-      /** @type {Record<string, string>} */
-      const query = { url: options.path, transport };
-
-      if (options.token) {
-        query.token = options.token;
+    if (isWeb) {
+      if (customClientTransport) {
+        new webpack.ProvidePlugin({
+          __webpack_dev_server_client__: resolveClientTransport(
+            customClientTransport,
+            compiler.context,
+          ),
+        }).apply(compiler);
       }
 
-      if (compilation) {
-        query.name = compilation;
-      }
+      /** @type {string | undefined} */
+      let entry;
 
-      const search = new URLSearchParams({ ...query, ...client }).toString();
-      const entry = `${clientEntry()}?${search}`;
+      if (transport !== undefined) {
+        // The endpoint and the transport the middleware resolved, and the
+        // compilation's name so each bundle's client reports only its own
+        // builds — without that a page shows an overlay for a build error in
+        // code it does not contain. All three are defaults: `hot.client`
+        // carries the same options and is spread over them.
+        const { name: compilationName } = compiler.options;
+        /** @type {Record<string, string>} */
+        const query = { url: options.path, transport };
 
-      // A global entry reaches the page, never a `new Worker(...)` it
-      // starts, so each worker gets the client through webpack's own hook,
-      // even when every page entry wires its own. Older webpack has no hook,
-      // and its workers stay without a client.
-      const workerPlugin =
-        /** @type {{ WorkerAndWorkletPlugin?: WorkerAndWorkletPlugin }} */ (
-          webpack.dependencies
-        ).WorkerAndWorkletPlugin;
+        if (options.token) {
+          query.token = options.token;
+        }
 
-      if (workerPlugin) {
-        compiler.hooks.thisCompilation.tap(
-          "webpack-dev-middleware",
-          (compilation) => {
+        if (compilationName) {
+          query.name = compilationName;
+        }
+
+        const search = new URLSearchParams({ ...query, ...client }).toString();
+
+        entry = `${clientEntry()}?${search}`;
+
+        // An entry reaches the page, never a `new Worker(...)` it starts, so
+        // each worker gets the client through webpack's own hook. Older
+        // webpack has no hook, and its workers stay without a client.
+        // Rspack has no `dependencies` here at all.
+        const workerPlugin =
+          /** @type {{ dependencies?: { WorkerAndWorkletPlugin?: WorkerAndWorkletPlugin } }} */ (
+            webpack
+          ).dependencies?.WorkerAndWorkletPlugin;
+
+        if (workerPlugin) {
+          const workerEntry = entry;
+
+          compiler.hooks.thisCompilation.tap(HOT_PLUGIN_NAME, (compilation) => {
             workerPlugin
               .getCompilationHooks(compilation)
-              .additionalEntries.tap("webpack-dev-middleware", (requests) => [
+              .additionalEntries.tap(HOT_PLUGIN_NAME, (requests) => [
                 ...requests,
-                entry,
+                workerEntry,
               ]);
-          },
-        );
-      }
-
-      if (missing === null) {
-        injected = true;
-        // No entry point has one, so a single entry every one of them gets.
-        new webpack.EntryPlugin(compiler.context, entry, {
-          name: undefined,
-        }).apply(compiler);
-      } else if (missing.length > 0) {
-        injected = true;
-        // Some already have it. Adding a global entry would give those a
-        // second copy, so the ones without it are named instead.
-        for (const entryPoint of missing) {
-          new webpack.EntryPlugin(compiler.context, entry, {
-            name: entryPoint,
-          }).apply(compiler);
+          });
         }
       }
+
+      addClientPerCompilation(compiler, entry, {
+        cannotAdd: warnAboutTransport,
+        nothingAdded: warnAboutToken,
+      });
     }
 
     // Applying a build to the page by reloading it, or not at all, has no use
@@ -1959,19 +2044,14 @@ function injectHotClient(compilers, options, logger) {
     }
   }
 
-  // Every path above can decline to add an entry — every entry point already
-  // pulls the client in, `hot.transport` is a function, the target is not the
-  // web — and the endpoint still requires whatever token it was given. Said
-  // here rather than left as a `403` with no explanation.
-  //
-  // Without the token itself in it. A minted one is different every run, so
-  // printing it would invite exactly the wrong fix — pasting a value that is
-  // already stale — and infrastructure warnings travel into CI output, where
-  // a secret has no business being.
-  if (options.token && options.tokenRequired !== false && !injected) {
-    logger.warn(
-      "'hot.token' requires a token on the endpoint, but no client entry was added to hand one over, so every client will be refused. Put 'token=<the token>' on the query of the client you added yourself, reading it from the middleware's 'token' property, or set a fixed 'hot.token' both sides know — or 'hot.token: false' to require none.",
-    );
+  // Known now when no compilation can get the client at all: not the web,
+  // `hot.inject` without the client, or a transport the built-in one cannot
+  // speak. Otherwise known once a build finds every page wired its own.
+  if (
+    !compilers.some((compiler) => addsClient && isWebTarget(compiler)) ||
+    transport === undefined
+  ) {
+    warnAboutToken();
   }
 }
 
@@ -1997,7 +2077,6 @@ module.exports = {
   getResponseHeaders,
   getStatusCode,
   getValueContentRangeHeader,
-  hasClientEntry,
   initState,
   injectHotClient,
   isSameOrigin,

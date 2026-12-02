@@ -1104,11 +1104,27 @@ if (query.length > 0) {
   setOverrides(parseQuery(query));
 }
 
+/**
+ * Whether this runs where there is something to update: a page, or a web
+ * worker. A universal build runs on a server too: in Node, which has no
+ * `self`, and in Deno and Bun, which have one but neither a page nor a
+ * `location` to reach the endpoint from.
+ * @returns {boolean} true in a page or a web worker
+ */
+function isBrowser() {
+  return (
+    typeof self !== "undefined" &&
+    typeof self.location !== "undefined" &&
+    typeof Deno === "undefined" &&
+    typeof Bun === "undefined"
+  );
+}
+
 // `self` is the window in a page and the global scope in a worker, which has
 // no `window` at all. Both have the transports, so both can connect; what a
 // worker does not have is a document, so the overlay and the indicator are
 // left to the page.
-if (typeof self !== "undefined") {
+if (isBrowser()) {
   if (typeof document !== "undefined") {
     if (!self[REPORTER_KEY]) {
       self[REPORTER_KEY] = createReporter();

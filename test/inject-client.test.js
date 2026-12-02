@@ -7,7 +7,6 @@ import schema from "../src/options.json";
 import {
   clientQuery,
   filterSource,
-  hasClientEntry,
   injectHotClient,
   isWebTarget,
 } from "../src/utils";
@@ -16,12 +15,62 @@ import {
 /** @typedef {any} EXPECTED_OBJECT */
 
 /**
+ * Run the step the middleware takes in each build, once `make` is done,
+ * against a stand-in compilation that holds the entries the configuration
+ * names — an `entry` function called as a build calls it — and report the
+ * client entries it added. A build with real modules is in
+ * `inject-client-build.test.js`.
  * @param {EXPECTED_OBJECT} compiler compiler
- * @returns {number} how many entries the compilation has
+ * @returns {Promise<{ name: string | undefined, request: string }[]>} the entries added, and to which entry point
  */
-function entryCount(compiler) {
-  return compiler.hooks.make.taps.filter((tap) => tap.name === "EntryPlugin")
-    .length;
+async function addedEntries(compiler) {
+  const tap = compiler.hooks.finishMake.taps.find(
+    (/** @type {EXPECTED_OBJECT} */ item) =>
+      item.name === "webpack-dev-middleware",
+  );
+
+  if (!tap) {
+    return [];
+  }
+
+  const { entry } = compiler.options;
+  /** @type {Record<string, { import?: string[] }>} */
+  const entries = typeof entry === "function" ? await entry() : entry;
+  /** @type {{ name: string | undefined, request: string }[]} */
+  const added = [];
+  const compilation = {
+    compiler,
+    entries: new Map(
+      Object.entries(entries).map(([name, data]) => [
+        name,
+        {
+          dependencies: (data.import || []).map((request) => ({ request })),
+          includeDependencies: [],
+          options: { name },
+        },
+      ]),
+    ),
+    globalEntry: { dependencies: [], includeDependencies: [], options: {} },
+    moduleGraph: { getModule: () => undefined },
+    /**
+     * @param {string} _context context
+     * @param {{ request: string }} dependency the entry's dependency
+     * @param {{ name?: string }} options the entry's options
+     * @param {(error?: Error) => void} callback callback
+     */
+    addEntry(_context, dependency, options, callback) {
+      added.push({ name: options.name, request: dependency.request });
+      callback();
+    },
+  };
+
+  await new Promise((resolve, reject) => {
+    tap.fn(compilation, (/** @type {Error | undefined} */ error) =>
+      error ? reject(error) : resolve(undefined),
+    );
+  });
+
+  return added;
 }
 
 /**
@@ -156,9 +205,8 @@ describe("injectHotClient", () => {
     return created;
   }
 
-  it("adds the client and the plugin", () => {
+  it("adds the client and the plugin", async () => {
     const instance = compiler();
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -166,15 +214,14 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before + 1);
+    expect(await addedEntries(instance)).toHaveLength(1);
     expect(hasHmrPlugin(instance)).toBe(true);
   });
 
-  it("leaves a compilation that already has the client alone", () => {
+  it("leaves a compilation that already has the client alone", async () => {
     const instance = compiler({
       entry: ["webpack-dev-middleware/client", "./app.js"],
     });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -182,7 +229,7 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before);
+    expect(await addedEntries(instance)).toHaveLength(0);
   });
 
   // webpack's `additionalEntries` hook, stood in for so the test runs on a
@@ -239,16 +286,30 @@ describe("injectHotClient", () => {
       expect(requests[0]).toContain("transport=sse");
     });
 
-    it("gets the client when every page entry wires its own", () => {
+    it("gets the client when every page entry wires its own", async () => {
       const instance = compiler({
         entry: ["webpack-dev-middleware/client", "./app.js"],
       });
-      const before = entryCount(instance);
       const requests = workerEntries(instance);
 
-      expect(entryCount(instance)).toBe(before);
+      expect(await addedEntries(instance)).toHaveLength(0);
       expect(requests).toHaveLength(1);
       expect(requests[0]).toContain(path.join("client", "index.js"));
+    });
+
+    it("is skipped where the compiler exposes no dependencies, as Rspack's", async () => {
+      const instance = compiler();
+
+      instance.webpack = { ...instance.webpack, dependencies: undefined };
+
+      expect(() =>
+        injectHotClient(
+          [instance],
+          { path: "/__webpack_hmr", transport: "sse" },
+          logger,
+        ),
+      ).not.toThrow();
+      expect(await addedEntries(instance)).toHaveLength(1);
     });
 
     it("gets nothing when the target is not the web", () => {
@@ -296,7 +357,7 @@ describe("injectHotClient", () => {
     ];
 
     for (const [apply, expected] of cases) {
-      it(`${apply === undefined ? "no apply" : `apply: ${apply}`} ${expected ? "applies" : "does not apply"} HotModuleReplacementPlugin`, () => {
+      it(`${apply === undefined ? "no apply" : `apply: ${apply}`} ${expected ? "applies" : "does not apply"} HotModuleReplacementPlugin`, async () => {
         const instance = makeCompiler();
 
         injectHotClient(
@@ -311,7 +372,7 @@ describe("injectHotClient", () => {
 
         expect(hasHmrPlugin(instance)).toBe(expected);
         // The client is added either way: reloading is something it does.
-        expect(entryCount(instance)).toBeGreaterThan(0);
+        expect(await addedEntries(instance)).toHaveLength(1);
       });
     }
 
@@ -350,9 +411,8 @@ describe("injectHotClient", () => {
       });
     }
 
-    it("adds neither a second client nor a second plugin", () => {
+    it("adds neither a second client nor a second plugin", async () => {
       const instance = documentedSetup();
-      const before = entryCount(instance);
       const pluginsBefore = instance.hooks.compilation.taps.filter(
         (tap) => tap.name === "HotModuleReplacementPlugin",
       ).length;
@@ -363,7 +423,7 @@ describe("injectHotClient", () => {
         logger,
       );
 
-      expect(entryCount(instance)).toBe(before);
+      expect(await addedEntries(instance)).toHaveLength(0);
       expect(
         instance.hooks.compilation.taps.filter(
           (tap) => tap.name === "HotModuleReplacementPlugin",
@@ -386,9 +446,11 @@ describe("injectHotClient", () => {
     // The hazard this guards: a required token only reaches the browser on
     // the entry added here, so asking for one where no entry is added would
     // refuse every client with an unexplained 403.
-    it("says a token was required that no client was given", () => {
+    it("says a token was required that no client was given", async () => {
+      const instance = documentedSetup();
+
       injectHotClient(
-        [documentedSetup()],
+        [instance],
         {
           path: "/__webpack_hmr",
           transport: "sse",
@@ -396,6 +458,7 @@ describe("injectHotClient", () => {
         },
         logger,
       );
+      await addedEntries(instance);
 
       expect(warnings.join("\n")).toContain(
         "no client entry was added to hand one over",
@@ -407,9 +470,11 @@ describe("injectHotClient", () => {
     });
 
     // Nothing is refused for want of it, so there is nothing to warn about.
-    it("says nothing about a token that is not required", () => {
+    it("says nothing about a token that is not required", async () => {
+      const instance = documentedSetup();
+
       injectHotClient(
-        [documentedSetup()],
+        [instance],
         {
           path: "/__webpack_hmr",
           transport: "sse",
@@ -418,16 +483,20 @@ describe("injectHotClient", () => {
         },
         logger,
       );
+      await addedEntries(instance);
 
       expect(warnings.join("\n")).not.toContain("no client entry was added");
     });
 
-    it("says nothing about a token when the client was injected", () => {
+    it("says nothing about a token when the client was injected", async () => {
+      const instance = compiler({ entry: "./app.js" });
+
       injectHotClient(
-        [compiler({ entry: "./app.js" })],
+        [instance],
         { path: "/__webpack_hmr", transport: "sse", token: "handed-over" },
         logger,
       );
+      await addedEntries(instance);
 
       expect(warnings.join("\n")).not.toContain("no client entry was added");
     });
@@ -450,13 +519,12 @@ describe("injectHotClient", () => {
     });
   });
 
-  it("still adds the client next to another of the package's exports", () => {
+  it("still adds the client next to another of the package's exports", async () => {
     // `client/overlay` is a real export and does not connect to anything, so
     // finding one is not finding the client.
     const instance = compiler({
       entry: ["webpack-dev-middleware/client/overlay", "./app.js"],
     });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -464,14 +532,13 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before + 1);
+    expect(await addedEntries(instance)).toHaveLength(1);
   });
 
-  it("recognises the client carrying a query", () => {
+  it("recognises the client carrying a query", async () => {
     const instance = compiler({
       entry: ["webpack-dev-middleware/client?overlay=false", "./app.js"],
     });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -479,15 +546,14 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before);
+    expect(await addedEntries(instance)).toHaveLength(0);
   });
 
-  it("does not mistake the project's own client folder for this one", () => {
+  it("does not mistake the project's own client folder for this one", async () => {
     // `./src/client/index.js` is an ordinary application entry, and a common
     // one. Reading it as this package's client leaves the page with no client
     // at all, which is worse than the duplicate it was guarding against.
     const instance = compiler({ entry: "./src/client/index.js" });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -495,14 +561,13 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before + 1);
+    expect(await addedEntries(instance)).toHaveLength(1);
   });
 
-  it("recognises this package's client asked for by path", () => {
+  it("recognises this package's client asked for by path", async () => {
     const instance = compiler({
       entry: [require.resolve("../client-src/index.js"), "./app.js"],
     });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -510,10 +575,10 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before);
+    expect(await addedEntries(instance)).toHaveLength(0);
   });
 
-  it("gives a client to the entry points that lack one, and only those", () => {
+  it("gives a client to the entry points that lack one, and only those", async () => {
     // Separate pages: one already has the client, the other would connect to
     // nothing without one of its own.
     const instance = compiler({
@@ -523,7 +588,6 @@ describe("injectHotClient", () => {
         admin: "./admin.js",
       },
     });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -533,14 +597,13 @@ describe("injectHotClient", () => {
 
     // Two added, for `dashboard` and `admin` — not one global entry, which
     // would have given `landing` a second client.
-    expect(entryCount(instance)).toBe(before + 2);
+    expect(await addedEntries(instance)).toHaveLength(2);
   });
 
-  it("adds one entry for them all when none has a client", () => {
+  it("adds one entry for them all when none has a client", async () => {
     const instance = compiler({
       entry: { landing: "./landing.js", dashboard: "./dashboard.js" },
     });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -548,7 +611,7 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before + 1);
+    expect(await addedEntries(instance)).toHaveLength(1);
   });
 
   describe("with a transport of your own", () => {
@@ -559,9 +622,8 @@ describe("injectHotClient", () => {
       publishTo: () => {},
     });
 
-    it("adds no client, since the built-in one cannot speak it", () => {
+    it("adds no client, since the built-in one cannot speak it", async () => {
       const instance = compiler();
-      const before = entryCount(instance);
 
       injectHotClient(
         [instance],
@@ -571,7 +633,7 @@ describe("injectHotClient", () => {
 
       // A client configured for Server-Sent Events would ask for a stream the
       // custom transport may not serve, and never connect.
-      expect(entryCount(instance)).toBe(before);
+      expect(await addedEntries(instance)).toHaveLength(0);
       expect(warnings.join("\n")).toContain("no client was added");
     });
 
@@ -589,7 +651,7 @@ describe("injectHotClient", () => {
       expect(hasHmrPlugin(instance)).toBe(true);
     });
 
-    it("says so once, not once per compilation", () => {
+    it("says so once, not once per compilation", async () => {
       const first = compiler();
       const second = compiler();
 
@@ -598,6 +660,8 @@ describe("injectHotClient", () => {
         { path: "/__webpack_hmr", transport },
         logger,
       );
+      await addedEntries(first);
+      await addedEntries(second);
 
       expect(warnings).toHaveLength(1);
     });
@@ -844,9 +908,8 @@ describe("what injectHotClient leaves alone", () => {
     return created;
   }
 
-  it("adds nothing at all when inject is none", () => {
+  it("adds nothing at all when inject is none", async () => {
     const instance = compiler();
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -854,17 +917,16 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before);
+    expect(await addedEntries(instance)).toHaveLength(0);
     expect(hasHmrPlugin(instance)).toBe(false);
   });
 
-  it("gives a compilation a browser does not run the plugin, not the client", () => {
+  it("gives a compilation a browser does not run the plugin, not the client", async () => {
     // A server bundle hot-reloads itself through `module.hot` too — with
     // `webpack/hot/poll` or `webpack/hot/signal` — and webpack-dev-server has
     // always applied the plugin to every compilation it serves, so a project
     // relying on that has none of its own.
     const instance = compiler({ target: "node" });
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -872,7 +934,7 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before);
+    expect(await addedEntries(instance)).toHaveLength(0);
     expect(hasHmrPlugin(instance)).toBe(true);
   });
 
@@ -892,11 +954,10 @@ describe("what injectHotClient leaves alone", () => {
     expect(hasHmrPlugin(instance)).toBe(false);
   });
 
-  it("adds no client but still the plugin when inject is plugin", () => {
+  it("adds no client but still the plugin when inject is plugin", async () => {
     // A page that wires a runtime of its own still wants its updates applied,
     // which takes the plugin.
     const instance = compiler();
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -904,7 +965,7 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before);
+    expect(await addedEntries(instance)).toHaveLength(0);
     expect(hasHmrPlugin(instance)).toBe(true);
   });
 
@@ -940,7 +1001,7 @@ describe("what injectHotClient leaves alone", () => {
     expect(hasHmrPlugin(instance)).toBe(true);
   });
 
-  it("does not say the plugin is applied for a transport of your own when inject is client", () => {
+  it("does not say the plugin is applied for a transport of your own when inject is client", async () => {
     /** @type {string[]} */
     const warned = [];
     const instance = compiler();
@@ -961,13 +1022,14 @@ describe("what injectHotClient leaves alone", () => {
     );
 
     expect(hasHmrPlugin(instance)).toBe(false);
+    await addedEntries(instance);
+
     expect(warned.join("\n")).toContain("no client was added");
     expect(warned.join("\n")).not.toContain("still applied");
   });
 
-  it("adds the client but not the plugin when inject is client", () => {
+  it("adds the client but not the plugin when inject is client", async () => {
     const instance = compiler();
-    const before = entryCount(instance);
 
     injectHotClient(
       [instance],
@@ -975,7 +1037,7 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before + 1);
+    expect(await addedEntries(instance)).toHaveLength(1);
     expect(hasHmrPlugin(instance)).toBe(false);
   });
 
@@ -995,13 +1057,10 @@ describe("what injectHotClient leaves alone", () => {
     expect(warned).toStrictEqual([]);
   });
 
-  it("treats an entry it cannot read as having no client", () => {
-    // A function `entry` is computed per build, so there is nothing to look
-    // at — the client goes in, which is the safe way to be wrong.
+  it("reads the entries an entry function returns", async () => {
+    // Decided per build, once the function has run, rather than guessed from
+    // the configuration, which only holds the function.
     const instance = compiler({ entry: () => "./app.js" });
-    const before = entryCount(instance);
-
-    expect(hasClientEntry(instance)).toBe(false);
 
     injectHotClient(
       [instance],
@@ -1009,15 +1068,22 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(entryCount(instance)).toBe(before + 1);
+    expect(await addedEntries(instance)).toHaveLength(1);
   });
 
-  it("says a compilation that has the client already has it", () => {
+  it("sees the client an entry function returns", async () => {
+    // A second copy before: the configuration has only the function to read.
     const instance = compiler({
-      entry: ["webpack-dev-middleware/client", "./app.js"],
+      entry: () => ["webpack-dev-middleware/client", "./app.js"],
     });
 
-    expect(hasClientEntry(instance)).toBe(true);
+    injectHotClient(
+      [instance],
+      { path: "/__webpack_hmr", transport: "sse" },
+      logger,
+    );
+
+    expect(await addedEntries(instance)).toHaveLength(0);
   });
 });
 
@@ -1046,62 +1112,43 @@ describe("the entry query the client is given", () => {
   });
 
   /**
-   * Inject with an `EntryPlugin` that records instead of applying, and report
-   * the query each added entry carries.
+   * Inject, run the step each build takes, and report the query each added
+   * entry carries.
    * @param {EXPECTED_OBJECT} options resolved hot options
    * @param {EXPECTED_OBJECT=} config extra webpack configuration
-   * @returns {Record<string, string>[]} one parsed query per entry added
+   * @returns {Promise<Record<string, string>[]>} one parsed query per entry added
    */
-  function queries(options, config) {
+  async function queries(options, config) {
     const instance = makeCompiler(config);
 
     compilers.push(instance);
 
-    /** @type {string[]} */
-    const added = [];
-    const real = instance.webpack;
+    injectHotClient([instance], options, logger);
 
-    class RecordingEntryPlugin {
-      /**
-       * @param {string} _context context
-       * @param {string} entry entry request
-       */
-      constructor(_context, entry) {
-        added.push(entry);
-      }
-
-      apply() {}
-    }
-
-    instance.webpack = { ...real, EntryPlugin: RecordingEntryPlugin };
-
-    try {
-      injectHotClient([instance], options, logger);
-    } finally {
-      instance.webpack = real;
-    }
-
-    return added.map((entry) =>
-      Object.fromEntries(new URLSearchParams(entry.split("?")[1])),
+    return (await addedEntries(instance)).map(({ request }) =>
+      Object.fromEntries(new URLSearchParams(request.split("?")[1])),
     );
   }
 
-  it("carries the endpoint and the transport the middleware resolved", () => {
-    expect(queries({ path: "/__hmr", transport: "ws" })).toStrictEqual([
+  it("carries the endpoint and the transport the middleware resolved", async () => {
+    expect(await queries({ path: "/__hmr", transport: "ws" })).toStrictEqual([
       { url: "/__hmr", transport: "ws" },
     ]);
   });
 
-  it("names the compilation, so a client ignores its siblings", () => {
+  it("names the compilation, so a client ignores its siblings", async () => {
     expect(
-      queries({ path: "/__webpack_hmr", transport: "sse" }, { name: "admin" }),
+      await queries(
+        { path: "/__webpack_hmr", transport: "sse" },
+        { name: "admin" },
+      ),
     ).toStrictEqual([
       { url: "/__webpack_hmr", transport: "sse", name: "admin" },
     ]);
   });
 
-  it("carries every browser option set in node", () => {
-    const [query] = queries({
+  it("carries every browser option set in node", async () => {
+    const [query] = await queries({
       path: "/__webpack_hmr",
       transport: "sse",
       client: {
@@ -1128,18 +1175,18 @@ describe("the entry query the client is given", () => {
     });
   });
 
-  it("lets the three the middleware knows be overridden", () => {
+  it("lets the three the middleware knows be overridden", async () => {
     // A page behind a proxy reaches the endpoint on another origin, and its
     // client is no longer one this middleware can address. Written in node, so
     // it is the same option object as everything else.
-    const [query] = queries(
+    const [query] = await queries(
       { path: "/__webpack_hmr", transport: "sse" },
       { name: "admin" },
     );
 
     expect(query).toMatchObject({ url: "/__webpack_hmr", name: "admin" });
 
-    const [overridden] = queries(
+    const [overridden] = await queries(
       {
         path: "/__webpack_hmr",
         transport: "sse",
@@ -1159,7 +1206,7 @@ describe("the entry query the client is given", () => {
     });
   });
 
-  it("adds a client for a transport of your own that speaks a built-in one", () => {
+  it("adds a client for a transport of your own that speaks a built-in one", async () => {
     // The stream is yours; what goes over it is Server-Sent Events, so the
     // built-in client can speak to it once it is told so.
     const transport = () => ({
@@ -1170,7 +1217,7 @@ describe("the entry query the client is given", () => {
     });
 
     expect(
-      queries({
+      await queries({
         path: "/__webpack_hmr",
         transport,
         client: { transport: "sse" },
@@ -1179,7 +1226,7 @@ describe("the entry query the client is given", () => {
     expect(warnings).toStrictEqual([]);
   });
 
-  it("still adds none for one that speaks neither", () => {
+  it("still adds none for one that speaks neither", async () => {
     const transport = () => ({
       close: () => {},
       onConnect: () => {},
@@ -1187,7 +1234,9 @@ describe("the entry query the client is given", () => {
       publishTo: () => {},
     });
 
-    expect(queries({ path: "/__webpack_hmr", transport })).toStrictEqual([]);
+    expect(await queries({ path: "/__webpack_hmr", transport })).toStrictEqual(
+      [],
+    );
     expect(warnings.join("\n")).toContain("hot.client.transport");
   });
 });
@@ -1219,34 +1268,20 @@ describe("a client transport of someone else's", () => {
   });
 
   /**
-   * Inject with an `EntryPlugin` and a `ProvidePlugin` that record instead of
-   * applying.
+   * Inject with a `ProvidePlugin` that records instead of applying, run the
+   * step each build takes, and report what was added.
    * @param {EXPECTED_OBJECT} options resolved hot options
    * @param {EXPECTED_OBJECT=} config extra webpack configuration
-   * @returns {{ queries: Record<string, string>[], provided: Record<string, string>[] }} what was added
+   * @returns {Promise<{ queries: Record<string, string>[], provided: Record<string, string>[] }>} what was added
    */
-  function inject(options, config) {
+  async function inject(options, config) {
     const instance = makeCompiler(config);
 
     compilers.push(instance);
 
-    /** @type {string[]} */
-    const added = [];
     /** @type {Record<string, string>[]} */
     const provided = [];
     const real = instance.webpack;
-
-    class RecordingEntryPlugin {
-      /**
-       * @param {string} _context context
-       * @param {string} entry entry request
-       */
-      constructor(_context, entry) {
-        added.push(entry);
-      }
-
-      apply() {}
-    }
 
     class RecordingProvidePlugin {
       /**
@@ -1259,11 +1294,7 @@ describe("a client transport of someone else's", () => {
       apply() {}
     }
 
-    instance.webpack = {
-      ...real,
-      EntryPlugin: RecordingEntryPlugin,
-      ProvidePlugin: RecordingProvidePlugin,
-    };
+    instance.webpack = { ...real, ProvidePlugin: RecordingProvidePlugin };
 
     try {
       injectHotClient([instance], options, logger);
@@ -1272,15 +1303,15 @@ describe("a client transport of someone else's", () => {
     }
 
     return {
-      queries: added.map((entry) =>
-        Object.fromEntries(new URLSearchParams(entry.split("?")[1])),
+      queries: (await addedEntries(instance)).map(({ request }) =>
+        Object.fromEntries(new URLSearchParams(request.split("?")[1])),
       ),
       provided,
     };
   }
 
-  it("hands the runtime the module, resolved", () => {
-    const { provided } = inject({
+  it("hands the runtime the module, resolved", async () => {
+    const { provided } = await inject({
       path: "/__webpack_hmr",
       transport: "ws",
       client: { transport: CUSTOM },
@@ -1289,8 +1320,8 @@ describe("a client transport of someone else's", () => {
     expect(provided).toStrictEqual([{ __webpack_dev_server_client__: CUSTOM }]);
   });
 
-  it("resolves a relative request from the compilation's context", () => {
-    const { provided } = inject(
+  it("resolves a relative request from the compilation's context", async () => {
+    const { provided } = await inject(
       {
         path: "/__webpack_hmr",
         transport: "ws",
@@ -1302,10 +1333,10 @@ describe("a client transport of someone else's", () => {
     expect(provided).toStrictEqual([{ __webpack_dev_server_client__: CUSTOM }]);
   });
 
-  it("puts the endpoint's wire on the query, not the module", () => {
+  it("puts the endpoint's wire on the query, not the module", async () => {
     // The runtime still works out the url's scheme and how to hold the
     // connection open from the wire, and a path there would be neither.
-    const { queries } = inject({
+    const { queries } = await inject({
       path: "/__webpack_hmr",
       transport: "sse",
       client: { transport: CUSTOM },
@@ -1316,8 +1347,8 @@ describe("a client transport of someone else's", () => {
     ]);
   });
 
-  it("does not call it a disagreement with the endpoint", () => {
-    inject({
+  it("does not call it a disagreement with the endpoint", async () => {
+    await inject({
       path: "/__webpack_hmr",
       transport: "ws",
       client: { transport: CUSTOM },
@@ -1326,10 +1357,10 @@ describe("a client transport of someone else's", () => {
     expect(warnings).toStrictEqual([]);
   });
 
-  it("adds a client to a transport of your own on the server as well", () => {
+  it("adds a client to a transport of your own on the server as well", async () => {
     // Both ends are someone else's, so the runtime is told a WebSocket — the
     // wire webpack-dev-server has always built a custom client's url for.
-    const { queries, provided } = inject({
+    const { queries, provided } = await inject({
       path: "/ws",
       transport: () => ({
         close: () => {},
@@ -1345,8 +1376,8 @@ describe("a client transport of someone else's", () => {
     expect(warnings).toStrictEqual([]);
   });
 
-  it("provides nothing for a built-in transport", () => {
-    const { provided } = inject({
+  it("provides nothing for a built-in transport", async () => {
+    const { provided } = await inject({
       path: "/__webpack_hmr",
       transport: "ws",
       client: { transport: "ws" },
@@ -1355,8 +1386,8 @@ describe("a client transport of someone else's", () => {
     expect(provided).toStrictEqual([]);
   });
 
-  it("provides nothing to a compilation a browser does not run", () => {
-    const { provided } = inject(
+  it("provides nothing to a compilation a browser does not run", async () => {
+    const { provided } = await inject(
       {
         path: "/__webpack_hmr",
         transport: "ws",
@@ -1368,14 +1399,14 @@ describe("a client transport of someone else's", () => {
     expect(provided).toStrictEqual([]);
   });
 
-  it("says which module it could not find", () => {
-    expect(() =>
+  it("says which module it could not find", async () => {
+    await expect(
       inject({
         path: "/__webpack_hmr",
         transport: "ws",
         client: { transport: "./no-such-client.js" },
       }),
-    ).toThrow(
+    ).rejects.toThrow(
       /'hot\.client\.transport'.*'\.\/no-such-client\.js' could not be resolved/,
     );
   });
