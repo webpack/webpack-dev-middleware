@@ -30,6 +30,8 @@ declare namespace wrapper {
     Range,
     FSStats,
     Extra,
+    CompilationPaths,
+    TemplatePath,
   };
 }
 /**
@@ -116,3 +118,14 @@ type Extra = {
    */
   outputFileSystem: OutputFileSystem;
 };
+/**
+ * Where a compilation's assets are asked for and where they are read from.
+ * Both are templated, so each takes a pass through webpack's `assetPath` hook
+ * — the same answer for every request to one compilation, so it is worked out
+ * once. Keyed weakly: the entry goes with the compilation.
+ */
+type CompilationPaths = {
+  publicPathname: string;
+  outputPath: string;
+} | null;
+type TemplatePath = Parameters<import("webpack").Compilation["getPath"]>[0];

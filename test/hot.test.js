@@ -101,6 +101,23 @@ function attachClient(eventStream, reqOverrides = {}) {
 
 describe("hot middleware (unit)", () => {
   describe("pathMatch", () => {
+    it("takes the long way for a url whose parsing could spell the path", () => {
+      // Percent-encoding, and the tabs and newlines a url parser strips.
+      expect(pathMatch("/__webpack_hm%72", "/__webpack_hmr")).toBe(false);
+      expect(pathMatch("/__web\tpack_hmr", "/__webpack_hmr")).toBe(true);
+      expect(pathMatch("/__web\npack_hmr?x=1", "/__webpack_hmr")).toBe(true);
+    });
+
+    it("turns down a url without the path's last segment at once", () => {
+      expect(pathMatch("/main.js", "/__webpack_hmr")).toBe(false);
+      expect(pathMatch("/assets/main.js?v=1", "/hmr/events")).toBe(false);
+    });
+
+    it("parses a url that holds the segment elsewhere", () => {
+      expect(pathMatch("/x?__webpack_hmr", "/__webpack_hmr")).toBe(false);
+      expect(pathMatch("/a/../__webpack_hmr", "/__webpack_hmr")).toBe(true);
+    });
+
     it("matches exact pathname", () => {
       expect(pathMatch("/__webpack_hmr", "/__webpack_hmr")).toBe(true);
     });
