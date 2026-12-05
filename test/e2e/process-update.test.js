@@ -130,6 +130,54 @@ describe("update processing (browser)", () => {
     expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
   });
 
+  it("reloads when the check after a throwing accept handler fails", async () => {
+    let manifests = 0;
+    let chunks = 0;
+    app = await createHotApp({
+      code: throwingAcceptApp(),
+      files: { "dep.js": "module.exports = 1;" },
+      setup: (server) => {
+        // The second check finds a manifest whose update chunk is missing.
+        server.get(/\.hot-update\.json$/, (_req, res, next) => {
+          manifests += 1;
+          if (manifests === 1) return next();
+          res.json({ c: ["main"], r: [], m: [] });
+        });
+        // A newer build is announced while the first update downloads, so
+        // the client checks again instead of reloading for the thrown error.
+        server.get(/\.hot-update\.js$/, (_req, res, next) => {
+          chunks += 1;
+          if (chunks > 1) return res.status(404).end();
+          app.instance.context.hot.publish({
+            action: "built",
+            name: "",
+            time: 1,
+            hash: "0000000000000000",
+            errors: [],
+            warnings: [],
+          });
+          setTimeout(next, 1000);
+        });
+      },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+    const navigated = page.waitForNavigation({ timeout: 30000 });
+
+    app.editFile("dep.js", "module.exports = 2;");
+    await console_.waitFor("Update check failed");
+    await navigated;
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+  });
+
   it("stays on the broken state when apply is hmr-only and an accept handler throws", async () => {
     app = await createHotApp({
       query: "?apply=hmr-only",

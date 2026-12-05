@@ -121,6 +121,11 @@ export default function applyUpdate(hash, options, name) {
       return;
     }
     log.warn(`Update check failed: ${err.stack || err.message}`);
+    // The check meant to replace an update whose handlers threw failed, so
+    // that error stays in the app: reload as the errored update would have.
+    if (errored) {
+      performReload();
+    }
   };
 
   /**
