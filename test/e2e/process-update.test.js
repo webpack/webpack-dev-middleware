@@ -225,6 +225,55 @@ describe("update processing (browser)", () => {
     expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
   });
 
+  it("hot-updates when the newer update replaces the module whose accept handler threw", async () => {
+    let chunks = 0;
+    /**
+     * @param {string} text text the parent renders
+     * @param {string} handler body of its accept handler for ./dep.js
+     * @returns {string} source of a self-accepting parent
+     */
+    const parent = (text, handler) => `
+      require("./dep");
+      document.getElementById("app").textContent = "${text}";
+      module.hot.accept();
+      module.hot.accept("./dep.js", () => { ${handler} });
+    `;
+    app = await createHotApp({
+      code: 'require("./parent");',
+      files: {
+        "dep.js": "module.exports = 1;",
+        "parent.js": parent("v1", 'throw new Error("accept boom");'),
+      },
+      setup: (server) => {
+        // While the update to dep.js downloads, a build lands that replaces
+        // the parent, and with it the accept handler that is about to throw.
+        server.get(/\.hot-update\.js$/, (_req, _res, next) => {
+          chunks += 1;
+          if (chunks > 1) return next();
+          const built = app.nextBuild();
+          app.editFile("parent.js", parent("v2", ""));
+          built.then(() => setTimeout(next, 1000));
+        });
+      },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+
+    app.editFile("dep.js", "module.exports = 2;");
+    await console_.waitFor("accept-errored");
+    await waitForAppText(page, "v2");
+    await console_.waitFor("App is up to date");
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+  });
+
   it("stays on the broken state when apply is hmr-only and an accept handler throws", async () => {
     app = await createHotApp({
       query: "?apply=hmr-only",
