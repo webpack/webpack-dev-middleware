@@ -14,8 +14,14 @@ let lastHash;
 let ownName;
 /** @type {Record<string, number>} */
 const failureStatuses = { abort: 1, fail: 1 };
-// Set per applyUpdate() call from the client's `reload` option.
-let reloadOnErrored = false;
+// Handlers that threw while applying an update, each as the modules whose
+// renewal replaces or re-runs it: the module itself, or for an accept
+// handler both the accepting module and the dependency it accepts. Ids are
+// strings: the runtime reports one module's id as a number or a string.
+/** @type {string[][]} */
+let failedHandlers = [];
+/** @type {string[][]} */
+let failedNow = [];
 let loggedRuntimeMissing = false;
 
 /** @type {webpack.ApplyOptions} */
@@ -38,12 +44,12 @@ const applyOptions = {
     log.warn(
       `Ignored an error while updating module ${event.moduleId} (${event.type})`,
     );
-    // An error thrown inside an accept handler leaves the app in an
-    // undefined state — fall back to a full page reload.
-    if (reloadOnErrored) {
-      log.warn("Reloading page");
-      reloadPage();
-    }
+    failedNow.push(
+      event.type === "accept-errored" ||
+        event.type === "accept-error-handler-errored"
+        ? [String(event.moduleId), String(event.dependencyId)]
+        : [String(event.moduleId)],
+    );
   },
 };
 
@@ -102,8 +108,6 @@ export default function applyUpdate(hash, options, name) {
 
   const { reload } = options;
 
-  reloadOnErrored = Boolean(reload);
-
   /**
    * Trigger a full page reload when HMR cannot apply the update.
    */
@@ -128,6 +132,11 @@ export default function applyUpdate(hash, options, name) {
       return;
     }
     log.warn(`Update check failed: ${err.stack || err.message}`);
+    // The check meant to replace an update whose handlers threw failed, so
+    // that error stays in the app: reload as the errored update would have.
+    if (failedHandlers.length > 0) {
+      performReload();
+    }
   };
 
   /**
@@ -194,8 +203,22 @@ export default function applyUpdate(hash, options, name) {
           return undefined;
         }
 
+        failedNow = [];
         return hot.apply(applyOptions).then((renewedModules) => {
-          if (!upToDate()) check();
+          const renewed = (renewedModules || []).map(String);
+          failedHandlers = failedHandlers
+            .filter((ids) => ids.every((id) => renewed.indexOf(id) === -1))
+            .concat(failedNow);
+          if (!upToDate()) {
+            // A newer build waits, and applying it re-runs the handlers that
+            // threw: an update from a build with errors is fixed this way.
+            check();
+          } else if (failedHandlers.length > 0 && reload) {
+            // An error thrown inside an accept handler leaves the app in an
+            // undefined state — fall back to a full page reload.
+            performReload();
+            return;
+          }
           logUpdates(updatedModules, renewedModules);
         });
       })
