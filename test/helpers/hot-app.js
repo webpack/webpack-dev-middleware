@@ -91,7 +91,7 @@ function makeConfig(
   const clientQuery = parts.length > 0 ? `?${parts.join("&")}` : "";
 
   return {
-    ...(name ? { name } : {}),
+    ...(name && { name }),
     mode: "development",
     context: dir,
     // `bare`: neither the client entry nor the plugin, which is what a
@@ -105,9 +105,9 @@ function makeConfig(
       // Both compilations share a context dir; without distinct uniqueNames
       // their runtimes would fight over the same global hot-update callback
       // and updates would fail with ChunkLoadError.
-      ...(name ? { uniqueName: name } : {}),
+      ...(name && { uniqueName: name }),
     },
-    ...(COLLECT_COVERAGE ? { module: { rules: [clientCoverageRule()] } } : {}),
+    ...(COLLECT_COVERAGE && { module: { rules: [clientCoverageRule()] } }),
     plugins:
       hmrPlugin && !bare ? [new webpack.HotModuleReplacementPlugin()] : [],
     infrastructureLogging: { level: "none" },
@@ -235,7 +235,7 @@ async function createHotApp({
       hot:
         transport === "ws" && hot
           ? {
-              ...(hot === true ? {} : hot),
+              ...(hot !== true && hot),
               transport: "ws",
               // Fixed, so the entry wired above can carry it. `bare` has the
               // middleware inject the client, which would be handed a minted

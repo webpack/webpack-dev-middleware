@@ -1719,7 +1719,7 @@ describe("createHot over a WebSocket", () => {
         answered.push(hot.handleUpgrade(req, socket, head));
 
         // What a server would do with an upgrade nobody claimed.
-        if (!answered[answered.length - 1]) {
+        if (!answered.at(-1)) {
           socket.destroy();
         }
       });

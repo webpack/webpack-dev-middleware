@@ -340,7 +340,7 @@ const parseRangeHeaders = memorize(
    * @returns {-1 | -2 | Range[]} ranges
    */
   (value) => {
-    const [len, rangeHeader] = value.split("|");
+    const [len, rangeHeader] = value.split("|", 2);
 
     return parseRange(Number(len), rangeHeader, { combine: true });
   },
@@ -536,7 +536,7 @@ function wrapper(context) {
      * @param {number=} code override code
      * @returns {Promise<void>}
      */
-    async function errorHandler(error, message, code) {
+    async function errorHandler(error, message = error.message, code = 500) {
       switch (error.code) {
         case "ENAMETOOLONG":
         case "ENOENT":
@@ -546,7 +546,7 @@ function wrapper(context) {
           });
           break;
         default:
-          await sendError(message || error.message, code || 500, {
+          await sendError(message, code, {
             modifyResponseData: context.options.modifyResponseData,
           });
           break;

@@ -11,7 +11,7 @@ Here are the guidelines we'd like you to follow:
 
 ## <a name="question"></a> Got a Question or Problem?
 
-Please submit support requests and questions to StackOverflow using the tag [[webpack]](http://stackoverflow.com/tags/webpack).
+Please submit support requests and questions to StackOverflow using the tag [\[webpack\]](https://stackoverflow.com/tags/webpack).
 StackOverflow is better suited for this kind of support though you may also inquire in [Webpack discussions](https://github.com/webpack/webpack/discussions).
 The issue tracker is for bug reports and feature discussions.
 
@@ -51,7 +51,7 @@ Before you submit your Pull Request (PR) consider the following guidelines:
 Each commit message consists of a **header**, a **body** and a **footer**. The header has a special
 format that includes a **type**, a **scope** and a **subject**:
 
-```
+```text
 <type>(<scope>): <subject>
 <BLANK LINE>
 <body>
@@ -68,11 +68,11 @@ The footer should contain a [closing reference to an issue](https://help.github.
 
 Examples:
 
-```
+```text
 docs(readme): update install instructions
 ```
 
-```
+```text
 fix: refer to the `entrypoint` instead of the first `module`
 ```
 
@@ -123,7 +123,7 @@ reference GitHub issues that this commit **Closes**.
 
 Example
 
-```
+```text
 BREAKING CHANGE: Updates to `Chunk.mapModules`.
 
 This release is not backwards compatible with `Webpack 2.x` due to breaking changes in webpack/webpack#4764

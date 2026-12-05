@@ -47,7 +47,7 @@ import { log } from "../utils/log.js";
  * `@pmmmwh/react-refresh-webpack-plugin` reads its build messages from.
  * @type {LiveClient | null}
  */
-// eslint-disable-next-line import/no-mutable-exports
+// eslint-disable-next-line import-x/no-mutable-exports
 export let client = null;
 
 /**

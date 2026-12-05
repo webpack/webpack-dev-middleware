@@ -119,7 +119,7 @@ function createEventStream(heartbeat, logger, cors, token = false) {
         "Content-Type": "text/event-stream;charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         // While behind nginx, the event stream should not be buffered:
-        // http://nginx.org/docs/http/ngx_http_proxy_module.html#proxy_buffering
+        // https://nginx.org/docs/http/ngx_http_proxy_module.html#proxy_buffering
         "X-Accel-Buffering": "no",
       };
 

@@ -73,7 +73,7 @@ describe("adding the client in a build", () => {
         for (const module of compilation.chunkGraph.getChunkModulesIterable(
           chunk,
         )) {
-          if (module.resource && module.resource.split("?")[0] === CLIENT) {
+          if (module.resource && module.resource.split("?", 1)[0] === CLIENT) {
             found[name] += 1;
           }
         }
@@ -154,7 +154,7 @@ describe("adding the client in a build", () => {
     const { chunkGraph } = compilation;
     const [chunk] = compilation.entrypoints.get("b").chunks;
     const order = [...chunkGraph.getChunkEntryModulesIterable(chunk)].map(
-      (module) => path.basename(module.resource.split("?")[0]),
+      (module) => path.basename(module.resource.split("?", 1)[0]),
     );
 
     // The library's exports come from the last entry module.

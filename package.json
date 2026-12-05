@@ -120,7 +120,7 @@
     "del-cli": "^8.0.1",
     "deno": "^2.9.6",
     "eslint": "^10.16.0",
-    "eslint-config-webpack": "^4.15.0",
+    "eslint-config-webpack": "^5.1.1",
     "execa": "^9.6.1",
     "express": "^5.2.1",
     "express-4": "npm:express@^4.22.3",

@@ -194,6 +194,7 @@ const PLUGIN_NAME = "DevMiddleware";
  * @returns {EXPECTED_ANY} its factory
  */
 function requireServer(name) {
+  // eslint-disable-next-line unicorn/prefer-minimal-ternary -- two literal `require` calls, as said above
   return name === "WebSocketServer"
     ? require("./servers/WebSocketServer.js")
     : require("./servers/EventSourceServer.js");
@@ -494,8 +495,7 @@ function createHot(compiler, userOptions, statsOption) {
   const path = options.path || HOT_DEFAULT_PATH;
   const heartbeat = options.heartbeat ?? HOT_DEFAULT_HEARTBEAT;
   const transport = options.transport || HOT_DEFAULT_TRANSPORT;
-  const { cors } = options;
-  const { statsOptions } = options;
+  const { cors, statsOptions } = options;
   // Off when no client is injected: the token reaches the browser through the
   // entry this middleware adds, so with none added there is no way to hand one
   // over, and requiring it would refuse a client the developer wired
@@ -602,7 +602,7 @@ function createHot(compiler, userOptions, statsOption) {
       "compilers" in compiler ? compiler.compilers[0] : compiler;
 
     // Published only when the rounded percent changes to keep the stream small.
-    new webpack.ProgressPlugin((percent, message) => {
+    new webpack.ProgressPlugin((percent, message = "") => {
       // No `hasClients` means the transport did not offer to answer, so the
       // payload is built and it decides in `publish`.
       if (closed || (eventStream.hasClients && !eventStream.hasClients())) {
@@ -619,7 +619,7 @@ function createHot(compiler, userOptions, statsOption) {
       eventStream.publish({
         action: "progress",
         percent: rounded,
-        message: message || "",
+        message,
       });
     }).apply(compiler);
   }

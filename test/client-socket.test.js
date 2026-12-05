@@ -139,7 +139,7 @@ describe("createSocket", () => {
     });
 
     for (let i = 0; i < 5; i++) {
-      const last = instances[instances.length - 1];
+      const last = instances.at(-1);
 
       if (!last.closed) {
         last.closeHandler();
@@ -162,7 +162,7 @@ describe("createSocket", () => {
     });
 
     for (let i = 0; i < 20; i++) {
-      instances[instances.length - 1].closeHandler();
+      instances.at(-1).closeHandler();
       jest.advanceTimersByTime(1000);
     }
 
@@ -216,7 +216,7 @@ describe("createSocket", () => {
     });
 
     for (let i = 0; i < 5; i++) {
-      instances[instances.length - 1].closeHandler();
+      instances.at(-1).closeHandler();
       jest.advanceTimersByTime(1000);
     }
 

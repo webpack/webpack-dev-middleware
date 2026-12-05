@@ -1,7 +1,7 @@
 # Migrating from `webpack-hot-middleware`
 
 `webpack-dev-middleware` serves hot module replacement itself, through the
-[`hot`](README.md#hot) option. One middleware now serves both the bundle and the
+[`hot`](./README.md#hot) option. One middleware now serves both the bundle and the
 Server-Sent Events endpoint that drives the browser, so `webpack-hot-middleware`
 is no longer needed alongside it.
 
@@ -100,7 +100,7 @@ await server.register({
 });
 ```
 
-See [Other servers](README.md#other-servers) for connect, router, fastify and the
+See [Other servers](./README.md#other-servers) for connect, router, fastify and the
 rest.
 
 ## 3. webpack config: swap the client entry
@@ -155,15 +155,15 @@ module.exports = [
 
 ### Server options
 
-| webpack-hot-middleware | webpack-dev-middleware                                                                                                                                                                                                                                                                                                                  |
-| :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`                 | `hot.path` — unchanged (`/__webpack_hmr`). Must start with `/` and carry no query string or fragment; an invalid value is now rejected at startup instead of silently never matching.                                                                                                                                                   |
-| `heartbeat`            | `hot.heartbeat` — unchanged (`10000`). Must be `1` or greater.                                                                                                                                                                                                                                                                          |
-| `statsOptions`         | The middleware's [`stats`](README.md#stats) option, which decides whether the payload carries errors and warnings just as it decides what the terminal prints — `stats: "errors-only"` keeps warnings out of both. (There is a `hot.statsOptions`, but it is deprecated and removed in the next major release: do not migrate onto it.) |
-| `log`                  | Removed. The middleware logs through the compiler's [infrastructure logger](https://webpack.js.org/configuration/infrastructurelogging/); use `infrastructureLogging.level` to quiet it.                                                                                                                                                |
+| webpack-hot-middleware | webpack-dev-middleware                                                                                                                                                                                                                                                                                                                    |
+| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`                 | `hot.path` — unchanged (`/__webpack_hmr`). Must start with `/` and carry no query string or fragment; an invalid value is now rejected at startup instead of silently never matching.                                                                                                                                                     |
+| `heartbeat`            | `hot.heartbeat` — unchanged (`10000`). Must be `1` or greater.                                                                                                                                                                                                                                                                            |
+| `statsOptions`         | The middleware's [`stats`](./README.md#stats) option, which decides whether the payload carries errors and warnings just as it decides what the terminal prints — `stats: "errors-only"` keeps warnings out of both. (There is a `hot.statsOptions`, but it is deprecated and removed in the next major release: do not migrate onto it.) |
+| `log`                  | Removed. The middleware logs through the compiler's [infrastructure logger](https://webpack.js.org/configuration/infrastructurelogging/); use `infrastructureLogging.level` to quiet it.                                                                                                                                                  |
 
-New: [`hot.progress`](README.md#hotprogress) publishes compilation progress to
-the clients, and [`hot.cors`](README.md#hotcors) says which origins may reach
+New: [`hot.progress`](./README.md#hotprogress) publishes compilation progress to
+the clients, and [`hot.cors`](./README.md#hotcors) says which origins may reach
 the endpoint from a page on another one.
 
 ### Client options
@@ -183,9 +183,9 @@ Set through the entry's query string, as before.
 | `overlayStyles`           | `overlay.styles`                                                                                                                                                           |
 | `ansiColors`              | `overlay.ansiColors`                                                                                                                                                       |
 
-New: [`progress`](README.md#client-options) shows a rebuild badge in the page,
+New: [`progress`](./README.md#client-options) shows a rebuild badge in the page,
 and the overlay gained `runtimeErrors`, `paginate`, `openEditorEndpoint` and
-`trustedTypesPolicyName` — see [client `overlay` options](README.md#client-overlay-options).
+`trustedTypesPolicyName` — see [client `overlay` options](./README.md#client-overlay-options).
 
 ### The encoded object options
 
@@ -241,12 +241,12 @@ errors, warnings }`. Only [`subscribeAll`](#6-programmatic-api) consumers that
   request with `Access-Control-Allow-Origin: *`, so any site open in the same
   browser can read your builds — including the module paths and source frames a
   failed build reports. That default has not changed yet, but
-  [`hot.cors`](README.md#hotcors) now lets you narrow it, and the `ws`
+  [`hot.cors`](./README.md#hotcors) now lets you narrow it, and the `ws`
   transport already starts narrow (local origins only). Worth setting while you
   are here.
 - **Server logging goes through webpack.** `webpack built <hash> in <n>ms` lines
   came from hot middleware's own `log`; build reporting is now the dev
-  middleware's [`stats`](README.md#stats) option and the infrastructure logger.
+  middleware's [`stats`](./README.md#stats) option and the infrastructure logger.
 
 ## 6. Programmatic API
 
@@ -283,7 +283,7 @@ down the SSE clients along with the watcher.
 Worth knowing about once the migration works:
 
 - **A rebuild indicator**, optionally with a percentage — server
-  [`hot.progress`](README.md#hotprogress) plus the client `progress` option.
+  [`hot.progress`](./README.md#hotprogress) plus the client `progress` option.
 - **An overlay at parity with webpack-dev-server**: runtime errors, per-problem
   pagination, click-to-open file references, Trusted Types support.
 - **Reusable pieces**: `webpack-dev-middleware/client/overlay` and
@@ -307,7 +307,7 @@ Most of `webpack-hot-middleware`'s troubleshooting applies unchanged.
   change, so clients reconnect and rebuild from scratch. Reload your routes
   without restarting the process, or run the bundler in a separate one.
 - **Many open tabs** exhaust the ~6 connections per origin HTTP/1.1 allows. See
-  [Browser connection limits](README.md#browser-connection-limits-many-tabs).
+  [Browser connection limits](./README.md#browser-connection-limits-many-tabs).
 
 ## Checklist
 

@@ -283,10 +283,8 @@ function foldLegacyOptions(overrides) {
       const timeout = Number(overrides.timeout);
 
       options.connect = {
-        ...(overrides.reconnect !== undefined && retries >= 0
-          ? { retries }
-          : {}),
-        ...(overrides.timeout !== undefined && timeout > 0 ? { timeout } : {}),
+        ...(overrides.reconnect !== undefined && retries >= 0 && { retries }),
+        ...(overrides.timeout !== undefined && timeout > 0 && { timeout }),
       };
     }
   }
@@ -507,8 +505,8 @@ function setOverrides(overrides) {
       // never compares greater), and a negative retry count is not a count;
       // either one is dropped rather than applied.
       options.connect = {
-        ...(typeof retries === "number" && retries >= 0 ? { retries } : {}),
-        ...(typeof timeout === "number" && timeout > 0 ? { timeout } : {}),
+        ...(typeof retries === "number" && retries >= 0 && { retries }),
+        ...(typeof timeout === "number" && timeout > 0 && { timeout }),
       };
     }
   }

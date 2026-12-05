@@ -328,7 +328,7 @@ function memorize(
       return cacheItem.data;
     }
 
-    // @ts-expect-error
+    // @ts-expect-error -- `this` is whatever the memoized function is called with
     let result = fn.apply(this, arguments_);
 
     if (callback) {
@@ -1295,7 +1295,7 @@ function mimeScore(mimeType, source = "default") {
     return 0;
   }
 
-  const [type, subtype] = mimeType.split("/");
+  const [type, subtype] = mimeType.split("/", 2);
   const facet = subtype.replace(/([.]|x-).*/, "$1");
 
   // All else equal, the shorter type wins.
@@ -1541,7 +1541,7 @@ const CLIENT_FILES = [
  */
 function isClientRequest(request, context) {
   // A query belongs to the client, not to which file it is.
-  const [resource] = request.split("?");
+  const [resource] = request.split("?", 1);
 
   if (resource === CLIENT_PACKAGE_REQUEST) {
     return true;
@@ -1580,7 +1580,7 @@ function entriesWithoutClient(compilation) {
     return (
       (module &&
         typeof module.resource === "string" &&
-        CLIENT_FILES.includes(module.resource.split("?")[0])) ||
+        CLIENT_FILES.includes(module.resource.split("?", 1)[0])) ||
       (typeof dependency.request === "string" &&
         isClientRequest(dependency.request, context))
     );
@@ -2061,7 +2061,7 @@ function injectHotClient(compilers, options, logger) {
   // `hot.inject` without the client, or a transport the built-in one cannot
   // speak. Otherwise known once a build finds every page wired its own.
   if (
-    !compilers.some((compiler) => addsClient && isWebTarget(compiler)) ||
+    compilers.every((compiler) => !(addsClient && isWebTarget(compiler))) ||
     transport === undefined
   ) {
     warnAboutToken();
