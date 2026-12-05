@@ -18,6 +18,8 @@ const {
 
 const noop = () => {};
 
+// Published as part of `types/`, which an `@import` would leave out.
+/* eslint-disable webpack/prefer-import-tag */
 /** @typedef {import("schema-utils/declarations/validate").Schema} Schema */
 /** @typedef {import("webpack").Compiler} Compiler */
 /** @typedef {import("webpack").MultiCompiler} MultiCompiler */
@@ -31,6 +33,7 @@ const noop = () => {};
 /** @typedef {import("./hot").HotOptions} HotOptions */
 /** @typedef {import("./hot").HotInstance} HotInstance */
 /** @typedef {import("./utils").MimeTypes} MimeTypes */
+/* eslint-enable webpack/prefer-import-tag */
 
 // eslint-disable-next-line jsdoc/reject-any-type
 /** @typedef {any} EXPECTED_ANY */
@@ -42,6 +45,8 @@ const noop = () => {};
  * @property {{ webpack?: { devMiddleware?: Context<IncomingMessage, ServerResponse> } }=} locals locals
  */
 
+// Published as part of `types/`, which an `@import` would leave out.
+// eslint-disable-next-line webpack/prefer-import-tag
 /** @typedef {import("http").IncomingMessage} IncomingMessage */
 /** @typedef {import("http").ServerResponse & ExtendedServerResponse} ServerResponse */
 

@@ -12,11 +12,7 @@
 const crypto = require("node:crypto");
 const path = require("node:path");
 
-/** @typedef {import("./index").IncomingMessage} IncomingMessage */
-/** @typedef {import("./index").ServerResponse} ServerResponse */
-/** @typedef {import("./index").OutputFileSystem} OutputFileSystem */
-/** @typedef {import("./index").EXPECTED_ANY} EXPECTED_ANY */
-/** @typedef {import("./index").Logger} Logger */
+/** @import { IncomingMessage, ServerResponse, OutputFileSystem, EXPECTED_ANY, Logger } from "./index.js" */
 
 const matchHtmlRegExp = /["'&<>]/;
 
@@ -76,8 +72,7 @@ function escapeHtml(string) {
   return lastIndex !== index ? html + str.substring(lastIndex, index) : html;
 }
 
-/** @typedef {import("fs").Stats} Stats */
-/** @typedef {import("fs").ReadStream} ReadStream */
+/** @import { Stats, ReadStream } from "fs" */
 
 /**
  * Parse an HTTP Date into a number.
@@ -897,8 +892,7 @@ function nodeReadableToWebStream(stream) {
 // the server's, through `hot.cors`.
 // --------------------------------------------------------------------------
 
-/** @typedef {import("./hot.js").CorsOption} CorsOption */
-/** @typedef {import("./hot.js").CorsOrigin} CorsOrigin */
+/** @import { CorsOption, CorsOrigin, HotOptions, HotClientOptions } from "./hot.js" */
 
 // Only the machine the build is running on: `localhost` and anything under it,
 // `127.0.0.1` and `[::1]`, on any port and either scheme. A page on another
@@ -1470,9 +1464,7 @@ function createMimeTypes(extra) {
 // compilation, so `hot` is the whole of what a configuration needs.
 // --------------------------------------------------------------------------
 
-/** @typedef {import("webpack").Compiler} Compiler */
-/** @typedef {import("./hot.js").HotOptions} HotOptions */
-/** @typedef {import("./hot.js").HotClientOptions} HotClientOptions */
+/** @import { Compiler } from "webpack" */
 
 /**
  * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from

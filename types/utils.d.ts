@@ -1,5 +1,3 @@
-export type Stats = import("fs").Stats;
-export type ReadStream = import("fs").ReadStream;
 export type Range = {
   start: number;
   end: number;
@@ -100,9 +98,6 @@ export type MimeTypes = {
    */
   contentType: (str: string) => string | false;
 };
-export type Compiler = import("webpack").Compiler;
-export type HotOptions = import("./hot.js").HotOptions;
-export type HotClientOptions = import("./hot.js").HotClientOptions;
 /**
  * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from
  * before its `additionalEntries` hook do not export.
@@ -117,22 +112,14 @@ export type WorkerAndWorkletPlugin = {
     };
   };
 };
-export type IncomingMessage = import("./index").IncomingMessage;
-export type ServerResponse = import("./index").ServerResponse;
-export type OutputFileSystem = import("./index").OutputFileSystem;
-export type EXPECTED_ANY = import("./index").EXPECTED_ANY;
-export type Logger = import("./index").Logger;
 export type FunctionReturning<T> = (...args: EXPECTED_ANY) => T;
-export type CorsOption = import("./hot.js").CorsOption;
-export type CorsOrigin = import("./hot.js").CorsOrigin;
 export type MimeDbEntry = {
   source?: string;
   charset?: string;
   compressible?: boolean;
   extensions?: readonly string[];
 };
-/** @typedef {import("./hot.js").CorsOption} CorsOption */
-/** @typedef {import("./hot.js").CorsOrigin} CorsOrigin */
+/** @import { CorsOption, CorsOrigin, HotOptions, HotClientOptions } from "./hot.js" */
 export const CORS_LOCAL_ORIGINS: RegExp;
 export const HOT_DEFAULT_TOKEN: false;
 /**
@@ -524,8 +511,7 @@ export function mimeScore(
 export function nodeReadableToWebStream(
   stream: import("fs").ReadStream,
 ): ReadableStream<Uint8Array>;
-/** @typedef {import("fs").Stats} Stats */
-/** @typedef {import("fs").ReadStream} ReadStream */
+/** @import { Stats, ReadStream } from "fs" */
 /**
  * Parse an HTTP Date into a number.
  * @param {string} date date
@@ -648,3 +634,15 @@ export function setState<
 export function setStatusCode<
   Response extends ServerResponse & ExpectedServerResponse,
 >(res: Response, code: number): void;
+import type { EXPECTED_ANY } from "./index.js";
+import type { IncomingMessage } from "./index.js";
+import type { OutputFileSystem } from "./index.js";
+import type { ReadStream } from "fs";
+import type { Stats } from "fs";
+import type { ServerResponse } from "./index.js";
+import type { Compiler } from "webpack";
+import type { HotOptions } from "./hot.js";
+import type { HotClientOptions } from "./hot.js";
+import type { Logger } from "./index.js";
+import type { CorsOrigin } from "./hot.js";
+import type { CorsOption } from "./hot.js";

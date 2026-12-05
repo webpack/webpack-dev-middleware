@@ -13,21 +13,8 @@ declare function createEventStream(
   token?: (string | false) | undefined,
 ): EventStream;
 declare namespace createEventStream {
-  export {
-    createEventStream,
-    IncomingMessage,
-    ServerResponse,
-    Logger,
-    Payload,
-    EventStream,
-    StreamClient,
-    CorsOption,
-  };
+  export { createEventStream };
 }
-type IncomingMessage = import("node:http").IncomingMessage;
-type ServerResponse = import("../index.js").ServerResponse;
-type Logger = import("../hot.js").Logger;
-type Payload = import("../hot.js").Payload;
-type EventStream = import("../hot.js").EventStream;
-type StreamClient = import("../hot.js").StreamClient;
-type CorsOption = import("../hot.js").CorsOption;
+import type { Logger } from "../hot.js";
+import type { CorsOption } from "../hot.js";
+import type { EventStream } from "../hot.js";

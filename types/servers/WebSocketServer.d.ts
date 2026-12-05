@@ -32,26 +32,13 @@ declare namespace createWebSocketStream {
   export {
     WS_DEFAULT_HEARTBEAT,
     createWebSocketStream,
-    HttpServer,
-    IncomingMessage,
-    Duplex,
-    WebSocket,
     WsServerConstructor,
-    Logger,
-    Payload,
-    ClientStream,
-    CorsOption,
     EXPECTED_ANY,
   };
 }
+import type { CorsOption } from "../hot.js";
+import type { Logger } from "../hot.js";
+import type { ClientStream } from "../hot.js";
 declare const WS_DEFAULT_HEARTBEAT: number;
-type HttpServer = import("node:http").Server;
-type IncomingMessage = import("node:http").IncomingMessage;
-type Duplex = import("node:stream").Duplex;
-type WebSocket = import("ws").WebSocket;
 type WsServerConstructor = typeof import("ws").WebSocketServer;
-type Logger = import("../hot.js").Logger;
-type Payload = import("../hot.js").Payload;
-type ClientStream = import("../hot.js").ClientStream;
-type CorsOption = import("../hot.js").CorsOption;
 type EXPECTED_ANY = any;

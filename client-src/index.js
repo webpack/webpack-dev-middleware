@@ -18,6 +18,8 @@ import resolveSocketUrl from "./utils/socket-url.js";
 import stripAnsi from "./utils/strip-ansi.js";
 import withToken from "./utils/with-token.js";
 
+// Published as part of `types/`, which an `@import` would leave out.
+// eslint-disable-next-line webpack/prefer-import-tag
 /** @typedef {import("./utils/log.js").LogLevel} LogLevel */
 
 /**

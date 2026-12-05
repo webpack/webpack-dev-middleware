@@ -1,5 +1,8 @@
+// Published as part of `types/`, which an `@import` would leave out.
+/* eslint-disable webpack/prefer-import-tag */
 /** @typedef {import("./createSocket.js").CommunicationClient} CommunicationClient */
 /** @typedef {import("./createSocket.js").ClientHandler} ClientHandler */
+/* eslint-enable webpack/prefer-import-tag */
 
 /**
  * `WebSocket` only learned to resolve a relative or `http(s):` url recently —

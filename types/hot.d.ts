@@ -36,18 +36,7 @@ declare namespace createHot {
     publishBundles,
     toBundles,
     HotInstance,
-    Compiler,
-    MultiCompiler,
     Logger,
-    Stats,
-    MultiStats,
-    StatsCompilation,
-    StatsError,
-    IncomingMessage,
-    ServerResponse,
-    HttpServer,
-    Duplex,
-    StatsOptions,
     MiddlewareStatsOption,
     LogLevel,
     PathSpec,
@@ -66,6 +55,8 @@ declare namespace createHot {
     EventStream,
   };
 }
+import type { Compiler } from "webpack";
+import type { MultiCompiler } from "webpack";
 declare const HOT_DEFAULT_HEARTBEAT: number;
 declare const HOT_DEFAULT_PATH: "/__webpack_hmr";
 declare const HOT_DEFAULT_TRANSPORT: "sse";
@@ -161,18 +152,7 @@ type HotInstance = {
    */
   close: () => void;
 };
-type Compiler = import("webpack").Compiler;
-type MultiCompiler = import("webpack").MultiCompiler;
 type Logger = ReturnType<Compiler["getInfrastructureLogger"]>;
-type Stats = import("webpack").Stats;
-type MultiStats = import("webpack").MultiStats;
-type StatsCompilation = import("webpack").StatsCompilation;
-type StatsError = import("webpack").StatsError;
-type IncomingMessage = import("./index.js").IncomingMessage;
-type ServerResponse = import("./index.js").ServerResponse;
-type HttpServer = import("node:http").Server;
-type Duplex = import("node:stream").Duplex;
-type StatsOptions = import("webpack").StatsOptions;
 type MiddlewareStatsOption = import("webpack").Configuration["stats"];
 type LogLevel = "none" | "error" | "warn" | "info" | "log" | "verbose";
 /**
@@ -488,3 +468,12 @@ type ClientStreamFactory<TClient extends unknown = StreamClient> = (
   logger: Logger,
 ) => ClientStream<TClient>;
 type EventStream = ClientStream;
+import type { StatsError } from "webpack";
+import type { StatsCompilation } from "webpack";
+import type { Stats } from "webpack";
+import type { MultiStats } from "webpack";
+import type { StatsOptions } from "webpack";
+import type { Server as HttpServer } from "node:http";
+import type { IncomingMessage } from "./index.js";
+import type { Duplex } from "node:stream";
+import type { ServerResponse } from "./index.js";

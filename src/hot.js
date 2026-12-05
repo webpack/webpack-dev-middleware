@@ -1,18 +1,12 @@
-/** @typedef {import("webpack").Compiler} Compiler */
-/** @typedef {import("webpack").MultiCompiler} MultiCompiler */
+// `StatsOptions` is the object form only (no presets/booleans) — it is merged
+// over the middleware's own base options, which string or boolean forms
+// cannot be.
+/** @import { Compiler, MultiCompiler, Stats, MultiStats, StatsCompilation, StatsError, StatsOptions } from "webpack" */
 /** @typedef {ReturnType<Compiler["getInfrastructureLogger"]>} Logger */
-/** @typedef {import("webpack").Stats} Stats */
-/** @typedef {import("webpack").MultiStats} MultiStats */
-/** @typedef {import("webpack").StatsCompilation} StatsCompilation */
-/** @typedef {import("webpack").StatsError} StatsError */
-/** @typedef {import("./index.js").IncomingMessage} IncomingMessage */
-/** @typedef {import("./index.js").ServerResponse} ServerResponse */
-/** @typedef {import("node:http").Server} HttpServer */
-/** @typedef {import("node:stream").Duplex} Duplex */
+/** @import { IncomingMessage, ServerResponse } from "./index.js" */
+/** @import { Server as HttpServer } from "node:http" */
+/** @import { Duplex } from "node:stream" */
 
-// The object form only (no presets/booleans) — it is merged over the
-// middleware's own base options, which string or boolean forms cannot be.
-/** @typedef {import("webpack").StatsOptions} StatsOptions */
 /** @typedef {import("webpack").Configuration["stats"]} MiddlewareStatsOption */
 
 /** @typedef {("none" | "error" | "warn" | "info" | "log" | "verbose")} LogLevel */

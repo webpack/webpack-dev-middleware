@@ -32,17 +32,10 @@ const {
   setStatusCode,
 } = require("./utils");
 
-/** @typedef {import("fs").ReadStream} ReadStream */
-/** @typedef {import("webpack").Compiler} Compiler */
-/** @typedef {import("webpack").Stats} Stats */
-/** @typedef {import("webpack").MultiStats} MultiStats */
-/** @typedef {import("webpack").Asset} Asset */
-/** @typedef {import("./index.js").NextFunction} NextFunction */
-/** @typedef {import("./index.js").IncomingMessage} IncomingMessage */
-/** @typedef {import("./index.js").ServerResponse} ServerResponse */
-/** @typedef {import("./index.js").NormalizedHeaders} NormalizedHeaders */
-/** @typedef {import("./index.js").OutputFileSystem} OutputFileSystem */
-/** @typedef {import("./utils.js").Range} Range */
+/** @import { ReadStream, Stats as FSStats } from "fs" */
+/** @import { Compiler, Stats, MultiStats } from "webpack" */
+/** @import { IncomingMessage, ServerResponse, NormalizedHeaders, OutputFileSystem } from "./index.js" */
+/** @import { Range } from "./utils.js" */
 
 const BYTES_RANGE_REGEXP = /^ *bytes/i;
 
@@ -63,8 +56,6 @@ const memoizedParsePathname = memorize((url) =>
 );
 
 const UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
-
-/** @typedef {import("fs").Stats} FSStats */
 
 /**
  * @typedef {object} Extra

@@ -1,10 +1,6 @@
-/** @typedef {import("node:http").IncomingMessage} IncomingMessage */
-/** @typedef {import("../index.js").ServerResponse} ServerResponse */
-/** @typedef {import("../hot.js").Logger} Logger */
-/** @typedef {import("../hot.js").Payload} Payload */
-/** @typedef {import("../hot.js").EventStream} EventStream */
-/** @typedef {import("../hot.js").StreamClient} StreamClient */
-/** @typedef {import("../hot.js").CorsOption} CorsOption */
+/** @import { IncomingMessage } from "node:http" */
+/** @import { ServerResponse } from "../index.js" */
+/** @import { Logger, EventStream, StreamClient, CorsOption } from "../hot.js" */
 
 const { applyCors, isTokenValid, resolveCors } = require("../utils.js");
 

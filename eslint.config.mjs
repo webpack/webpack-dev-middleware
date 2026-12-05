@@ -61,13 +61,4 @@ export default defineConfig([
       "no-use-before-define": ["error", { functions: false }],
     },
   },
-  {
-    // The declarations in `types/` are generated from these, and a `@typedef`
-    // alias is part of them where an `@import` is not: moving one over would
-    // take a name such as `Compiler` out of the published types.
-    files: ["src/**/*", "client-src/**/*"],
-    rules: {
-      "webpack/prefer-import-tag": "off",
-    },
-  },
 ]);
