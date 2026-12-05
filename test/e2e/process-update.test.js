@@ -97,6 +97,183 @@ describe("update processing (browser)", () => {
     expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
   });
 
+  it("hot-updates the fix after a build error instead of reloading", async () => {
+    app = await createHotApp({
+      code: `
+        const render = () => {
+          document.getElementById("app").textContent = require("./dep");
+        };
+        render();
+        if (module.hot) {
+          module.hot.accept("./dep.js", render);
+        }
+      `,
+      files: { "dep.js": 'module.exports = "v1";' },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+
+    // The broken build still emits an update; the client skips it while the
+    // build has errors and applies it, then the fix, once the build is clean.
+    app.editFile("dep.js", 'module.exports = "oops');
+    await console_.waitFor("errors");
+    app.editFile("dep.js", 'module.exports = "v2";');
+    await waitForAppText(page, "v2");
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+  });
+
+  it("reloads when the check after a throwing accept handler fails", async () => {
+    let manifests = 0;
+    let chunks = 0;
+    app = await createHotApp({
+      code: throwingAcceptApp(),
+      files: { "dep.js": "module.exports = 1;" },
+      setup: (server) => {
+        // The second check finds a manifest whose update chunk is missing.
+        server.get(/\.hot-update\.json$/, (_req, res, next) => {
+          manifests += 1;
+          if (manifests === 1) return next();
+          res.json({ c: ["main"], r: [], m: [] });
+        });
+        // A newer build is announced while the first update downloads, so
+        // the client checks again instead of reloading for the thrown error.
+        server.get(/\.hot-update\.js$/, (_req, res, next) => {
+          chunks += 1;
+          if (chunks > 1) return res.status(404).end();
+          app.instance.context.hot.publish({
+            action: "built",
+            name: "",
+            time: 1,
+            hash: "0000000000000000",
+            errors: [],
+            warnings: [],
+          });
+          setTimeout(next, 1000);
+        });
+      },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+    const navigated = page.waitForNavigation({ timeout: 30000 });
+
+    app.editFile("dep.js", "module.exports = 2;");
+    await console_.waitFor("Update check failed");
+    await navigated;
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+  });
+
+  it("reloads when the newer update leaves a thrown accept handler unfixed", async () => {
+    let chunks = 0;
+    app = await createHotApp({
+      code: `
+        require("./dep");
+        require("./other");
+        document.getElementById("app").textContent = "v1";
+        if (module.hot) {
+          module.hot.accept("./dep.js", () => {
+            throw new Error("accept boom");
+          });
+          module.hot.accept("./other.js", () => {});
+        }
+      `,
+      files: {
+        "dep.js": "module.exports = 1;",
+        "other.js": "module.exports = 1;",
+      },
+      setup: (server) => {
+        // While the update to dep.js downloads, a build that changes only
+        // other.js lands, so applying it never re-runs the throwing handler.
+        server.get(/\.hot-update\.js$/, (_req, _res, next) => {
+          chunks += 1;
+          if (chunks > 1) return next();
+          const built = app.nextBuild();
+          app.editFile("other.js", "module.exports = 2;");
+          built.then(() => setTimeout(next, 1000));
+        });
+      },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+    const navigated = page.waitForNavigation({ timeout: 30000 });
+
+    app.editFile("dep.js", "module.exports = 2;");
+    await navigated;
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+  });
+
+  it("hot-updates when the newer update replaces the module whose accept handler threw", async () => {
+    let chunks = 0;
+    /**
+     * @param {string} text text the parent renders
+     * @param {string} handler body of its accept handler for ./dep.js
+     * @returns {string} source of a self-accepting parent
+     */
+    const parent = (text, handler) => `
+      require("./dep");
+      document.getElementById("app").textContent = "${text}";
+      module.hot.accept();
+      module.hot.accept("./dep.js", () => { ${handler} });
+    `;
+    app = await createHotApp({
+      code: 'require("./parent");',
+      files: {
+        "dep.js": "module.exports = 1;",
+        "parent.js": parent("v1", 'throw new Error("accept boom");'),
+      },
+      setup: (server) => {
+        // While the update to dep.js downloads, a build lands that replaces
+        // the parent, and with it the accept handler that is about to throw.
+        server.get(/\.hot-update\.js$/, (_req, _res, next) => {
+          chunks += 1;
+          if (chunks > 1) return next();
+          const built = app.nextBuild();
+          app.editFile("parent.js", parent("v2", ""));
+          built.then(() => setTimeout(next, 1000));
+        });
+      },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+
+    app.editFile("dep.js", "module.exports = 2;");
+    await console_.waitFor("accept-errored");
+    await waitForAppText(page, "v2");
+    await console_.waitFor("App is up to date");
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+  });
+
   it("stays on the broken state when apply is hmr-only and an accept handler throws", async () => {
     app = await createHotApp({
       query: "?apply=hmr-only",
