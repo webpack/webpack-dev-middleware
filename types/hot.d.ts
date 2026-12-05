@@ -91,13 +91,13 @@ declare function formatErrors(errors: (string | StatsError)[]): string[];
  * Publish one event per bundle. Bundles whose hash did not change are
  * published as `sync`, so their clients do not fetch a hot-update manifest
  * that was never emitted.
- * @param {StatsCompilation[]} bundles bundles from the current build
- * @param {StatsCompilation[] | null} previousBundles bundles from the previous build (null on the first build, which publishes everything as `built`)
+ * @param {(StatsCompilation | Payload)[]} bundles bundles from the current build, as stats or as payloads
+ * @param {(StatsCompilation | Payload)[] | null} previousBundles bundles from the previous build (null on the first build, which publishes everything as `built`)
  * @param {EventStream} eventStream event stream
  */
 declare function publishBundles(
-  bundles: StatsCompilation[],
-  previousBundles: StatsCompilation[] | null,
+  bundles: (StatsCompilation | Payload)[],
+  previousBundles: (StatsCompilation | Payload)[] | null,
   eventStream: EventStream,
 ): void;
 /**

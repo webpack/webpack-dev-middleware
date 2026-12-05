@@ -18,6 +18,8 @@ const {
 
 const noop = () => {};
 
+// Published as part of `types/`, which an `@import` would leave out.
+/* eslint-disable webpack/prefer-import-tag */
 /** @typedef {import("schema-utils/declarations/validate").Schema} Schema */
 /** @typedef {import("webpack").Compiler} Compiler */
 /** @typedef {import("webpack").MultiCompiler} MultiCompiler */
@@ -31,6 +33,7 @@ const noop = () => {};
 /** @typedef {import("./hot").HotOptions} HotOptions */
 /** @typedef {import("./hot").HotInstance} HotInstance */
 /** @typedef {import("./utils").MimeTypes} MimeTypes */
+/* eslint-enable webpack/prefer-import-tag */
 
 // eslint-disable-next-line jsdoc/reject-any-type
 /** @typedef {any} EXPECTED_ANY */
@@ -42,6 +45,8 @@ const noop = () => {};
  * @property {{ webpack?: { devMiddleware?: Context<IncomingMessage, ServerResponse> } }=} locals locals
  */
 
+// Published as part of `types/`, which an `@import` would leave out.
+// eslint-disable-next-line webpack/prefer-import-tag
 /** @typedef {import("http").IncomingMessage} IncomingMessage */
 /** @typedef {import("http").ServerResponse & ExtendedServerResponse} ServerResponse */
 
@@ -307,6 +312,9 @@ const internalValidate = (compiler, options) => {
 
   const { validate } = require("schema-utils");
 
+  // Reached only once the precompiled check above has failed, for the
+  // message that says what is wrong.
+  // eslint-disable-next-line performance/require-precompiled-schema
   validate(/** @type {Schema} */ (require("./options.json")), options, {
     name: "Dev Middleware",
     baseDataPath: "options",
@@ -344,10 +352,10 @@ function normalizeOptions(options, logger) {
     // caller changing theirs after the middleware exists must not change the
     // header it sends.
     ...(options.cache &&
-    typeof options.cache.control === "object" &&
-    options.cache.control !== null
-      ? { control: { ...options.cache.control } }
-      : {}),
+      typeof options.cache.control === "object" &&
+      options.cache.control !== null && {
+        control: { ...options.cache.control },
+      }),
   };
   /** @type {EXPECTED_ANY} */
   const mime = { ...options.mime };
@@ -390,7 +398,7 @@ function normalizeStatsOptions(statsOptions) {
   if (typeof statsOptions === "undefined") {
     statsOptions = { preset: "normal" };
   } else if (typeof statsOptions === "boolean") {
-    statsOptions = statsOptions ? { preset: "normal" } : { preset: "none" };
+    statsOptions = { preset: statsOptions ? "normal" : "none" };
   } else if (typeof statsOptions === "string") {
     statsOptions = { preset: statsOptions };
   }
@@ -713,9 +721,12 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
     const run = (/** @type {EXPECTED_ANY} */ fileSystem) =>
       new Promise((resolve) => {
         if (fileSystem[name]) {
-          fileSystem[name](targetPath, (/** @type {Error | null} */ err) => {
-            resolve(err || null);
-          });
+          fileSystem[name](
+            targetPath,
+            (/** @type {Error | null} */ err = null) => {
+              resolve(err);
+            },
+          );
         } else {
           resolve(undefined);
         }
@@ -1200,13 +1211,13 @@ function hapiWrapper(usePlugin = false) {
 
       const devMiddleware = wdm(compiler, rest, usePlugin);
 
-      // @ts-expect-error
+      // @ts-expect-error -- the hapi server's type is the caller's, and hapi is not a dependency
       if (!server.decorations.server.includes("webpackDevMiddleware")) {
-        // @ts-expect-error
+        // @ts-expect-error -- as above
         server.decorate("server", "webpackDevMiddleware", devMiddleware);
       }
 
-      // @ts-expect-error
+      // @ts-expect-error -- as above
       // eslint-disable-next-line id-length
       server.ext("onRequest", (request, h) =>
         new Promise((resolve, reject) => {

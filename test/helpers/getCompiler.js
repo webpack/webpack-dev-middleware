@@ -2,8 +2,7 @@ import webpack from "webpack";
 
 import defaultConfig from "../fixtures/webpack.config";
 
-/** @typedef {import("webpack").Configuration} Configuration */
-/** @typedef {import("webpack").Compiler} Compiler */
+/** @import { Compiler, Configuration } from "webpack" */
 
 /**
  * @param {Configuration} config config

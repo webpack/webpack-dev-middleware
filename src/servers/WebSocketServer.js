@@ -1,12 +1,8 @@
-/** @typedef {import("node:http").Server} HttpServer */
-/** @typedef {import("node:http").IncomingMessage} IncomingMessage */
-/** @typedef {import("node:stream").Duplex} Duplex */
-/** @typedef {import("ws").WebSocket} WebSocket */
+/** @import { Server as HttpServer, IncomingMessage } from "node:http" */
+/** @import { Duplex } from "node:stream" */
+/** @import { WebSocket } from "ws" */
 /** @typedef {typeof import("ws").WebSocketServer} WsServerConstructor */
-/** @typedef {import("../hot.js").Logger} Logger */
-/** @typedef {import("../hot.js").Payload} Payload */
-/** @typedef {import("../hot.js").ClientStream} ClientStream */
-/** @typedef {import("../hot.js").CorsOption} CorsOption */
+/** @import { Logger, ClientStream, CorsOption } from "../hot.js" */
 
 const {
   CORS_LOCAL_ORIGINS,

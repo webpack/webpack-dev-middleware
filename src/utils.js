@@ -12,11 +12,7 @@
 const crypto = require("node:crypto");
 const path = require("node:path");
 
-/** @typedef {import("./index").IncomingMessage} IncomingMessage */
-/** @typedef {import("./index").ServerResponse} ServerResponse */
-/** @typedef {import("./index").OutputFileSystem} OutputFileSystem */
-/** @typedef {import("./index").EXPECTED_ANY} EXPECTED_ANY */
-/** @typedef {import("./index").Logger} Logger */
+/** @import { IncomingMessage, ServerResponse, OutputFileSystem, EXPECTED_ANY, Logger } from "./index.js" */
 
 const matchHtmlRegExp = /["'&<>]/;
 
@@ -76,8 +72,7 @@ function escapeHtml(string) {
   return lastIndex !== index ? html + str.substring(lastIndex, index) : html;
 }
 
-/** @typedef {import("fs").Stats} Stats */
-/** @typedef {import("fs").ReadStream} ReadStream */
+/** @import { Stats, ReadStream } from "fs" */
 
 /**
  * Parse an HTTP Date into a number.
@@ -328,7 +323,7 @@ function memorize(
       return cacheItem.data;
     }
 
-    // @ts-expect-error
+    // @ts-expect-error -- `this` is whatever the memoized function is called with
     let result = fn.apply(this, arguments_);
 
     if (callback) {
@@ -897,8 +892,7 @@ function nodeReadableToWebStream(stream) {
 // the server's, through `hot.cors`.
 // --------------------------------------------------------------------------
 
-/** @typedef {import("./hot.js").CorsOption} CorsOption */
-/** @typedef {import("./hot.js").CorsOrigin} CorsOrigin */
+/** @import { CorsOption, CorsOrigin, HotOptions, HotClientOptions } from "./hot.js" */
 
 // Only the machine the build is running on: `localhost` and anything under it,
 // `127.0.0.1` and `[::1]`, on any port and either scheme. A page on another
@@ -1159,6 +1153,26 @@ function resolveToken(option) {
 function pathMatch(url, expected) {
   if (!url) return false;
 
+  if (url === expected) return true;
+
+  // Every request is asked this while `hot` is on, nearly all of them for
+  // something else. One whose url does not hold the path's last segment
+  // cannot be the endpoint: parsing only drops a host, dot segments, a query
+  // or a fragment, which adds no characters — save for percent-encoding and
+  // the tabs and newlines a url parser strips, which go the long way, on
+  // either side: a path written with `%22` is matched by a `"` that parsing
+  // encodes.
+  const tail = expected.slice(expected.lastIndexOf("/") + 1);
+
+  if (
+    tail &&
+    !tail.includes("%") &&
+    !url.includes(tail) &&
+    !/[\t\n\r%]/.test(url)
+  ) {
+    return false;
+  }
+
   try {
     return new URL(url, "http://localhost").pathname === expected;
   } catch {
@@ -1282,7 +1296,7 @@ function mimeScore(mimeType, source = "default") {
     return 0;
   }
 
-  const [type, subtype] = mimeType.split("/");
+  const [type, subtype] = mimeType.split("/", 2);
   const facet = subtype.replace(/([.]|x-).*/, "$1");
 
   // All else equal, the shorter type wins.
@@ -1450,9 +1464,7 @@ function createMimeTypes(extra) {
 // compilation, so `hot` is the whole of what a configuration needs.
 // --------------------------------------------------------------------------
 
-/** @typedef {import("webpack").Compiler} Compiler */
-/** @typedef {import("./hot.js").HotOptions} HotOptions */
-/** @typedef {import("./hot.js").HotClientOptions} HotClientOptions */
+/** @import { Compiler } from "webpack" */
 
 /**
  * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from
@@ -1528,7 +1540,7 @@ const CLIENT_FILES = [
  */
 function isClientRequest(request, context) {
   // A query belongs to the client, not to which file it is.
-  const [resource] = request.split("?");
+  const [resource] = request.split("?", 1);
 
   if (resource === CLIENT_PACKAGE_REQUEST) {
     return true;
@@ -1567,7 +1579,7 @@ function entriesWithoutClient(compilation) {
     return (
       (module &&
         typeof module.resource === "string" &&
-        CLIENT_FILES.includes(module.resource.split("?")[0])) ||
+        CLIENT_FILES.includes(module.resource.split("?", 1)[0])) ||
       (typeof dependency.request === "string" &&
         isClientRequest(dependency.request, context))
     );
@@ -2048,7 +2060,7 @@ function injectHotClient(compilers, options, logger) {
   // `hot.inject` without the client, or a transport the built-in one cannot
   // speak. Otherwise known once a build finds every page wired its own.
   if (
-    !compilers.some((compiler) => addsClient && isWebTarget(compiler)) ||
+    compilers.every((compiler) => !(addsClient && isWebTarget(compiler))) ||
     transport === undefined
   ) {
     warnAboutToken();

@@ -610,7 +610,7 @@ app.use(middleware(compiler, { hot: { token: true } }));
 
 If you turn it on where no client was injected, the middleware says so rather than leaving you with an unexplained `403`:
 
-```
+```text
 [webpack-dev-middleware] 'hot.token' requires a token on the endpoint, but no
 client entry was added to hand one over, so every client will be refused.
 ```
@@ -722,7 +722,7 @@ An entry point that already has the client is left alone, so this keeps working 
 
 The client is recognized by the file an entry resolves to, so an `entry` function, an alias, a loader and the entries other plugins add are all seen as they are, and by the request `webpack-dev-middleware/client` (with or without a query), for an entry that is compiled lazily. Your own `./src/client/index.js` is your own file. A client imported from inside your own code rather than listed as an entry is not seen, and gets a second copy; `hot.inject: "plugin"` is the way out.
 
-#### Which compilations get the runtime
+### Which compilations get the runtime
 
 Only the ones a browser runs, decided by the compilation's [`target`](https://webpack.js.org/configuration/target/). `HotModuleReplacementPlugin` goes to every compilation the middleware serves, whatever its target: a server bundle hot-reloads itself through `module.hot` too, with [`webpack/hot/poll`](https://github.com/webpack/webpack/blob/main/hot/poll.js) or [`webpack/hot/signal`](https://github.com/webpack/webpack/blob/main/hot/signal.js). In a multi-compiler build, a compilation whose configuration says `devServer: false` gets neither.
 
@@ -746,7 +746,7 @@ So in a multi-compiler build the browser half gets a client and the server-rende
 
 The last row names no platform for the middleware to go on; if it is a browser bundle, add the entry yourself as above.
 
-#### Upgrading a project that wired it up itself
+### Upgrading a project that wired it up itself
 
 Nothing has to change, and both pieces are recognized rather than duplicated:
 
@@ -1107,7 +1107,7 @@ hide(); // without a source: removed unconditionally
 
 The `hot` option replaces [`webpack-hot-middleware`](https://github.com/webpack/webpack-hot-middleware): one middleware serves the assets and the SSE endpoint, and the client runtime ships under `webpack-dev-middleware/client`. The endpoint (`/__webpack_hmr`) and its Server-Sent Events transport are unchanged, so the browser reaches the new server the same way; the payloads, option names and a few defaults need a look.
 
-See [migration-from-webpack-hot-middleware.md](migration-from-webpack-hot-middleware.md) — it walks the whole move: prerequisites, the server and webpack-configuration changes, every option mapped, the behavior differences worth knowing, the other frameworks, troubleshooting, and a checklist.
+See [migration-from-webpack-hot-middleware.md](./migration-from-webpack-hot-middleware.md) — it walks the whole move: prerequisites, the server and webpack-configuration changes, every option mapped, the behavior differences worth knowing, the other frameworks, troubleshooting, and a checklist.
 
 ## HMR notes and troubleshooting
 
@@ -1144,7 +1144,7 @@ A page can choose its own [`apply`](#client-options) mode with a url parameter,
 without changing anything the project is configured with — useful when you are
 working _in_ a page that keeps reloading under you:
 
-```
+```text
 http://localhost:3000/?webpack-dev-middleware-apply=nothing
 http://localhost:3000/?webpack-dev-middleware-apply=reload
 http://localhost:3000/?webpack-dev-middleware-apply=false
@@ -2142,7 +2142,6 @@ Please take a moment to read our contributing guidelines if you haven't yet done
 [size-url]: https://packagephobia.com/result?p=webpack-dev-middleware
 [docs-url]: https://webpack.js.org/guides/development/#using-webpack-dev-middleware
 [hash-url]: https://twitter.com/search?q=webpack
-[middleware-url]: https://github.com/webpack/webpack-dev-middleware
 [stack-url]: https://stackoverflow.com/questions/tagged/webpack-dev-middleware
 [chat-url]: https://github.com/webpack/webpack/discussions
 [wjo-url]: https://github.com/webpack/webpack.js.org

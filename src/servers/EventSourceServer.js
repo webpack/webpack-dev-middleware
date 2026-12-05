@@ -1,10 +1,6 @@
-/** @typedef {import("node:http").IncomingMessage} IncomingMessage */
-/** @typedef {import("../index.js").ServerResponse} ServerResponse */
-/** @typedef {import("../hot.js").Logger} Logger */
-/** @typedef {import("../hot.js").Payload} Payload */
-/** @typedef {import("../hot.js").EventStream} EventStream */
-/** @typedef {import("../hot.js").StreamClient} StreamClient */
-/** @typedef {import("../hot.js").CorsOption} CorsOption */
+/** @import { IncomingMessage } from "node:http" */
+/** @import { ServerResponse } from "../index.js" */
+/** @import { Logger, EventStream, StreamClient, CorsOption } from "../hot.js" */
 
 const { applyCors, isTokenValid, resolveCors } = require("../utils.js");
 
@@ -119,7 +115,7 @@ function createEventStream(heartbeat, logger, cors, token = false) {
         "Content-Type": "text/event-stream;charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         // While behind nginx, the event stream should not be buffered:
-        // http://nginx.org/docs/http/ngx_http_proxy_module.html#proxy_buffering
+        // https://nginx.org/docs/http/ngx_http_proxy_module.html#proxy_buffering
         "X-Accel-Buffering": "no",
       };
 

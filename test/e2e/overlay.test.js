@@ -1486,13 +1486,11 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
       return {
         host: Boolean(host),
-        card: host
-          ? Boolean(
-              host.contentDocument.querySelector(
-                "#embedder-chosen-overlay-card",
-              ),
-            )
-          : false,
+        card:
+          Boolean(host) &&
+          Boolean(
+            host.contentDocument.querySelector("#embedder-chosen-overlay-card"),
+          ),
         // Nothing may be left under the default id, or a package embedding
         // this one would ship two ids and its users would query the wrong one.
         default: Boolean(

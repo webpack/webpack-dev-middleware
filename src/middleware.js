@@ -32,17 +32,10 @@ const {
   setStatusCode,
 } = require("./utils");
 
-/** @typedef {import("fs").ReadStream} ReadStream */
-/** @typedef {import("webpack").Compiler} Compiler */
-/** @typedef {import("webpack").Stats} Stats */
-/** @typedef {import("webpack").MultiStats} MultiStats */
-/** @typedef {import("webpack").Asset} Asset */
-/** @typedef {import("./index.js").NextFunction} NextFunction */
-/** @typedef {import("./index.js").IncomingMessage} IncomingMessage */
-/** @typedef {import("./index.js").ServerResponse} ServerResponse */
-/** @typedef {import("./index.js").NormalizedHeaders} NormalizedHeaders */
-/** @typedef {import("./index.js").OutputFileSystem} OutputFileSystem */
-/** @typedef {import("./utils.js").Range} Range */
+/** @import { ReadStream, Stats as FSStats } from "fs" */
+/** @import { Compiler, Stats, MultiStats } from "webpack" */
+/** @import { IncomingMessage, ServerResponse, NormalizedHeaders, OutputFileSystem } from "./index.js" */
+/** @import { Range } from "./utils.js" */
 
 const BYTES_RANGE_REGEXP = /^ *bytes/i;
 
@@ -63,8 +56,6 @@ const memoizedParsePathname = memorize((url) =>
 );
 
 const UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
-
-/** @typedef {import("fs").Stats} FSStats */
 
 /**
  * @typedef {object} Extra
@@ -111,6 +102,72 @@ function isNotFoundError(error) {
 }
 
 /**
+ * @param {OutputFileSystem} outputFileSystem output file system
+ * @param {string} filename filename
+ * @returns {Promise<FSStats | undefined>} its stats, or undefined when there is no such file
+ */
+function stat(outputFileSystem, filename) {
+  return new Promise((resolve, reject) => {
+    outputFileSystem.stat(filename, (error, stats) => {
+      if (!error) {
+        resolve(/** @type {FSStats} */ (stats));
+      } else if (isNotFoundError(error)) {
+        resolve(undefined);
+      } else {
+        reject(error);
+      }
+    });
+  });
+}
+
+/**
+ * Where a compilation's assets are asked for and where they are read from.
+ * Both are templated, so each takes a pass through webpack's `assetPath` hook
+ * — the same answer for every request to one compilation, so it is worked out
+ * once. Keyed weakly: the entry goes with the compilation.
+ * @typedef {{ publicPathname: string, outputPath: string } | null} CompilationPaths
+ */
+
+/** @typedef {Parameters<import("webpack").Compilation["getPath"]>[0]} TemplatePath */
+
+/** @type {WeakMap<import("webpack").Compilation, Map<TemplatePath, CompilationPaths>>} */
+const compilationPaths = new WeakMap();
+
+/**
+ * @param {import("webpack").Compilation} compilation compilation
+ * @param {TemplatePath} publicPath the `publicPath` option, or the compilation's own
+ * @returns {CompilationPaths} its paths, or null when its public path is not a url
+ */
+function getCompilationPaths(compilation, publicPath) {
+  let byPublicPath = compilationPaths.get(compilation);
+
+  if (!byPublicPath) {
+    byPublicPath = new Map();
+    compilationPaths.set(compilation, byPublicPath);
+  }
+
+  let paths = byPublicPath.get(publicPath);
+
+  if (paths === undefined) {
+    try {
+      paths = {
+        publicPathname: memoizedParsePathname(
+          publicPath === "auto" ? "/" : compilation.getPath(publicPath),
+        ),
+        // The `output.path` is always present and always absolute
+        outputPath: compilation.getPath(compilation.outputOptions.path || ""),
+      };
+    } catch {
+      paths = null;
+    }
+
+    byPublicPath.set(publicPath, paths);
+  }
+
+  return paths;
+}
+
+/**
  * @template {IncomingMessage} Request
  * @template {ServerResponse} Response
  * @param {import("./index.js").FilledContext<Request, Response>} context context
@@ -138,203 +195,122 @@ async function getFilenameFromUrl(context, url) {
 
   const index =
     options.index === false
-      ? /** @type {string[]} */ ([])
-      : typeof options.index === "undefined" || options.index === true
-        ? ["index.html"]
-        : [options.index];
+      ? undefined
+      : typeof options.index === "string"
+        ? options.index
+        : "index.html";
 
   for (const { compilation } of allStats) {
     if (compilation.options.devServer === false) {
       continue;
     }
 
-    /** @type {string} */
-    let publicPathPathname;
+    const paths = getCompilationPaths(
+      compilation,
+      options.publicPath || compilation.options.output.publicPath || "",
+    );
 
-    const publicPath =
-      options.publicPath || compilation.options.output.publicPath || "";
-
-    try {
-      publicPathPathname = memoizedParsePathname(
-        publicPath === "auto" ? "/" : compilation.getPath(publicPath),
-      );
-    } catch {
+    if (
+      !paths ||
+      !pathname ||
+      !paths.publicPathname ||
+      !pathname.startsWith(paths.publicPathname)
+    ) {
       continue;
     }
 
-    /** @type {string | undefined} */
-    let filename;
+    const { publicPathname, outputPath } = paths;
+
+    // Null byte(s)
+    if (pathname.includes("\0")) {
+      throw new FilenameError("Bad Request", 400);
+    }
+
+    // ".." is malicious
+    if (UP_PATH_REGEXP.test(path.normalize(`./${pathname}`))) {
+      throw new FilenameError("Forbidden", 403);
+    }
+
+    // What is left of the request once the `publicPath` prefix is off, and
+    // what gets joined onto the output root.
+    // `/complex/foo.js` => `foo.js`
+    const relativePathname = pathname.slice(publicPathname.length);
+
+    // A `..` in that remainder walks out of the output root, and the guard
+    // above catches almost none of them: it tests the *normalized* whole
+    // pathname, where `/public/../secret` has become `secret` with no `..`
+    // segment left to match, and `/assets../secret` never had a `..` segment
+    // to begin with — it is a sibling that merely shares the prefix, which a
+    // `publicPath` with no trailing slash makes possible. So the remainder is
+    // checked on its own, before it is joined onto anything.
+    if (UP_PATH_REGEXP.test(path.normalize(`./${relativePathname}`))) {
+      throw new FilenameError("Forbidden", 403);
+    }
+
+    // `foo.js` => `/home/user/my-project/dist/foo.js`
+    let filename = path.join(outputPath, relativePathname);
+
+    // ... and whatever that resolved to has to be inside the output root.
+    // Nothing above is expected to let an escape through any more, which is
+    // the point of keeping this: it is the one check that reasons about the
+    // final path rather than the shape of the request, so it still holds if
+    // some encoding or platform quirk gets past the others.
+    const relative = path.relative(outputPath, filename);
 
     if (
-      pathname &&
-      publicPathPathname &&
-      pathname.startsWith(publicPathPathname)
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
     ) {
-      // Null byte(s)
-      if (pathname.includes("\0")) {
-        throw new FilenameError("Bad Request", 400);
-      }
-
-      // ".." is malicious
-      if (UP_PATH_REGEXP.test(path.normalize(`./${pathname}`))) {
-        throw new FilenameError("Forbidden", 403);
-      }
-
-      // send file logic
-      // The `output.path` is always present and always absolute
-      const outputPath = compilation.getPath(
-        compilation.outputOptions.path || "",
-      );
-
-      // What is left of the request once the `publicPath` prefix is off, and
-      // what gets joined onto the output root.
-      // `/complex/foo.js` => `foo.js`
-      const relativePathname = pathname.slice(publicPathPathname.length);
-
-      // A `..` in that remainder walks out of the output root, and the guard
-      // above catches almost none of them: it tests the *normalized* whole
-      // pathname, where `/public/../secret` has become `secret` with no `..`
-      // segment left to match, and `/assets../secret` never had a `..` segment
-      // to begin with — it is a sibling that merely shares the prefix, which a
-      // `publicPath` with no trailing slash makes possible. So the remainder is
-      // checked on its own, before it is joined onto anything.
-      if (UP_PATH_REGEXP.test(path.normalize(`./${relativePathname}`))) {
-        throw new FilenameError("Forbidden", 403);
-      }
-
-      // `foo.js` => `/home/user/my-project/dist/foo.js`
-      filename = path.join(outputPath, relativePathname);
-
-      // ... and whatever that resolved to has to be inside the output root.
-      // Nothing above is expected to let an escape through any more, which is
-      // the point of keeping this: it is the one check that reasons about the
-      // final path rather than the shape of the request, so it still holds if
-      // some encoding or platform quirk gets past the others.
-      const relative = path.relative(outputPath, filename);
-
-      if (
-        relative === ".." ||
-        relative.startsWith(`..${path.sep}`) ||
-        path.isAbsolute(relative)
-      ) {
-        throw new FilenameError("Forbidden", 403);
-      }
-
-      const { assetsInfo } = compilation;
-      const { outputFileSystem } =
-        /** @type {Compiler & { outputFileSystem: OutputFileSystem }} */
-        (compilation.compiler);
-
-      /**
-       * @param {string} filename filename
-       * @returns {Promise<FilenameWithExtra | undefined>} filename when found, otherwise undefined
-       */
-      const resolveIndex = async (filename) => {
-        if (index.length === 0) {
-          return;
-        }
-
-        filename = path.join(filename, index[0]);
-
-        let stats;
-
-        try {
-          stats = await new Promise((resolve, reject) => {
-            outputFileSystem.stat(filename, (err, res) => {
-              if (err) {
-                reject(err);
-                return;
-              }
-
-              resolve(res);
-            });
-          });
-        } catch (err) {
-          if (isNotFoundError(err)) return;
-          throw err;
-        }
-
-        if (/** @type {FSStats} */ (stats).isDirectory()) {
-          return resolveIndex(filename);
-        }
-
-        const extra = {
-          immutable: assetsInfo
-            ? assetsInfo.get(pathname.slice(publicPathPathname.length))
-                ?.immutable
-            : false,
-          outputFileSystem,
-          stats: /** @type {FSStats} */ (stats),
-        };
-
-        return { filename, extra };
-      };
-
-      /**
-       * @param {string} filename filename
-       * @returns {Promise<FilenameWithExtra | undefined>} filename when found, otherwise undefined
-       */
-      const resolveFile = async (filename) => {
-        let stats;
-
-        try {
-          stats = await new Promise((resolve, reject) => {
-            outputFileSystem.stat(filename, (err, res) => {
-              if (err) {
-                reject(err);
-                return;
-              }
-
-              resolve(res);
-            });
-          });
-        } catch (err) {
-          if (isNotFoundError(err)) return;
-          throw err;
-        }
-
-        if (/** @type {FSStats} */ (stats).isDirectory()) {
-          // Different between `send` and our logic is here, `send` makes a redirect, we just return a file.
-          return resolveIndex(filename);
-        }
-
-        if (filename.endsWith(path.sep)) {
-          return;
-        }
-
-        /** @type {Extra} */
-        const extra = {
-          immutable: assetsInfo
-            ? assetsInfo.get(pathname.slice(publicPathPathname.length))
-                ?.immutable
-            : false,
-          outputFileSystem,
-          stats: /** @type {FSStats} */ (stats),
-        };
-
-        return { filename, extra };
-      };
-
-      // send index logic
-      if (index.length > 0 && pathname.endsWith("/")) {
-        const result = await resolveIndex(filename);
-
-        if (!result) {
-          continue;
-        }
-
-        return result;
-      }
-
-      // send file logic
-      const result = await resolveFile(filename);
-
-      if (!result) {
-        continue;
-      }
-
-      return result;
+      throw new FilenameError("Forbidden", 403);
     }
+
+    const { outputFileSystem } =
+      /** @type {Compiler & { outputFileSystem: OutputFileSystem }} */
+      (compilation.compiler);
+
+    // A directory is answered with its index, as is a path ending in a slash
+    // — unlike `send`, which redirects. An index that is a directory itself
+    // is looked into in turn.
+    let isIndex = pathname.endsWith("/");
+    /** @type {FSStats | undefined} */
+    let fileStats;
+
+    for (;;) {
+      if (isIndex) {
+        if (index === undefined) {
+          break;
+        }
+
+        filename = path.join(filename, index);
+      }
+
+      fileStats = await stat(outputFileSystem, filename);
+
+      if (!fileStats || !fileStats.isDirectory()) {
+        break;
+      }
+
+      fileStats = undefined;
+      isIndex = true;
+    }
+
+    if (!fileStats || (!isIndex && filename.endsWith(path.sep))) {
+      continue;
+    }
+
+    const { assetsInfo } = compilation;
+
+    return {
+      filename,
+      extra: {
+        immutable: assetsInfo
+          ? assetsInfo.get(relativePathname)?.immutable
+          : false,
+        outputFileSystem,
+        stats: fileStats,
+      },
+    };
   }
 }
 
@@ -355,13 +331,15 @@ const parseRangeHeaders = memorize(
    * @returns {-1 | -2 | Range[]} ranges
    */
   (value) => {
-    const [len, rangeHeader] = value.split("|");
+    const [len, rangeHeader] = value.split("|", 2);
 
     return parseRange(Number(len), rangeHeader, { combine: true });
   },
 );
 
 const MAX_MAX_AGE = 31536000000;
+
+const DEFAULT_METHODS = ["GET", "HEAD"];
 
 // The most ranges a `multipart/byteranges` answer is built for, as Apache's
 // `MaxRanges` default: each one costs a read and a part header, and a request
@@ -442,7 +420,7 @@ function wrapper(context) {
       });
     }
 
-    const acceptedMethods = context.options.methods || ["GET", "HEAD"];
+    const acceptedMethods = context.options.methods || DEFAULT_METHODS;
 
     initState(res);
 
@@ -549,7 +527,7 @@ function wrapper(context) {
      * @param {number=} code override code
      * @returns {Promise<void>}
      */
-    async function errorHandler(error, message, code) {
+    async function errorHandler(error, message = error.message, code = 500) {
       switch (error.code) {
         case "ENAMETOOLONG":
         case "ENOENT":
@@ -559,7 +537,7 @@ function wrapper(context) {
           });
           break;
         default:
-          await sendError(message || error.message, code || 500, {
+          await sendError(message, code, {
             modifyResponseData: context.options.modifyResponseData,
           });
           break;

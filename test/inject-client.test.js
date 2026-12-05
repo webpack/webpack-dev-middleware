@@ -1126,7 +1126,7 @@ describe("the entry query the client is given", () => {
     injectHotClient([instance], options, logger);
 
     return (await addedEntries(instance)).map(({ request }) =>
-      Object.fromEntries(new URLSearchParams(request.split("?")[1])),
+      Object.fromEntries(new URLSearchParams(request.split("?", 2)[1])),
     );
   }
 
@@ -1304,7 +1304,7 @@ describe("a client transport of someone else's", () => {
 
     return {
       queries: (await addedEntries(instance)).map(({ request }) =>
-        Object.fromEntries(new URLSearchParams(request.split("?")[1])),
+        Object.fromEntries(new URLSearchParams(request.split("?", 2)[1])),
       ),
       provided,
     };

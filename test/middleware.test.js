@@ -183,9 +183,7 @@ async function frameworkFactory(
       const server = await startServer(name, app);
       const req = isFastify
         ? request(app.server)
-        : isRouter
-          ? request(server)
-          : request(app);
+        : request(isRouter ? server : app);
 
       return [isFastify ? app.server : server, req, instance];
     }
@@ -532,7 +530,7 @@ describe.each([
 
               done();
             }
-          });
+          }, 0);
         });
 
         it("should work with callback", (done) => {
@@ -556,7 +554,7 @@ describe.each([
 
               done();
             }
-          });
+          }, 0);
         });
 
         it("should run callback immediately when state already valid", (done) => {
@@ -586,7 +584,7 @@ describe.each([
 
               done();
             }
-          });
+          }, 0);
         });
       });
 
@@ -622,7 +620,7 @@ describe.each([
 
               done();
             }
-          });
+          }, 0);
         });
 
         it("should work with callback", (done) => {
@@ -646,7 +644,7 @@ describe.each([
 
               done();
             }
-          });
+          }, 0);
         });
       });
 
@@ -1417,7 +1415,7 @@ describe.each([
             .get("/bundle.js")
             .set(
               "Range",
-              `bytes=${Array.from({ length: 201 }).fill("0-9").join(",")}`,
+              `bytes=${Array.from({ length: 201 }, () => "0-9").join(",")}`,
             );
 
           expect(response.statusCode).toBe(200);
@@ -6488,7 +6486,7 @@ describe.each([
             .get("/bundle.js")
             .set(
               "Range",
-              `bytes=${Array.from({ length: 201 }).fill("0-9").join(",")}`,
+              `bytes=${Array.from({ length: 201 }, () => "0-9").join(",")}`,
             );
 
           expect(response.statusCode).toBe(200);

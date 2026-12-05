@@ -1,8 +1,7 @@
 import { getCommitInfo, getPullRequestInfo } from "@changesets/get-github-info";
 
-/** @typedef {import("@changesets/types").ChangelogFunctions} ChangelogFunctions */
-/** @typedef {import("@changesets/get-github-info").CommitInfo} CommitInfo */
-/** @typedef {import("@changesets/get-github-info").PullRequestInfo} PullRequestInfo */
+/** @import { ChangelogFunctions } from "@changesets/types" */
+/** @import { CommitInfo, PullRequestInfo } from "@changesets/get-github-info" */
 
 /**
  * @typedef {object} Links

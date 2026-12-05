@@ -2,9 +2,15 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import configs from "eslint-config-webpack/configs.js";
 
 export default defineConfig([
-  globalIgnores(["client/**/*", "examples/**/*", "src/options.check.js"]),
+  globalIgnores([
+    "client/**/*",
+    "examples/**/*",
+    "src/options.check.js",
+    // Written by changesets, release by release.
+    "CHANGELOG.md",
+  ]),
   {
-    extends: [configs["recommended-dirty"]],
+    extends: [configs["node-recommended-dirty"]],
     ignores: ["client-src/**/*"],
   },
   {
@@ -19,6 +25,31 @@ export default defineConfig([
     files: [".changeset/changelog-generator.mjs"],
     rules: {
       "import/no-unresolved": "off",
+    },
+  },
+  {
+    // TypeScript reads its configuration as JSON with comments.
+    files: ["tsconfig*.json"],
+    language: "json/jsonc",
+  },
+  {
+    files: ["**/*.md"],
+    rules: {
+      // GitHub's alerts, `> [!WARNING]` and the like, read as label references.
+      "markdown/no-missing-label-refs": [
+        "error",
+        {
+          allowLabels: ["!NOTE", "!TIP", "!IMPORTANT", "!WARNING", "!CAUTION"],
+        },
+      ],
+    },
+  },
+  {
+    // How a page served over plain HTTP resolves the endpoint is what these
+    // test, so the urls are HTTP on purpose.
+    files: ["test/client-socket-url.test.js"],
+    rules: {
+      "unicorn/prefer-https": "off",
     },
   },
   {

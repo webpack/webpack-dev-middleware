@@ -101,6 +101,29 @@ function attachClient(eventStream, reqOverrides = {}) {
 
 describe("hot middleware (unit)", () => {
   describe("pathMatch", () => {
+    it("takes the long way for a url whose parsing could spell the path", () => {
+      // Percent-encoding, and the tabs and newlines a url parser strips.
+      expect(pathMatch("/__webpack_hm%72", "/__webpack_hmr")).toBe(false);
+      expect(pathMatch("/__web\tpack_hmr", "/__webpack_hmr")).toBe(true);
+      expect(pathMatch("/__web\npack_hmr?x=1", "/__webpack_hmr")).toBe(true);
+    });
+
+    it("turns down a url without the path's last segment at once", () => {
+      expect(pathMatch("/main.js", "/__webpack_hmr")).toBe(false);
+      expect(pathMatch("/assets/main.js?v=1", "/hmr/events")).toBe(false);
+    });
+
+    it("matches a path written with percent-encoding that parsing adds", () => {
+      expect(pathMatch('/hmr"events', "/hmr%22events")).toBe(true);
+      expect(pathMatch("/hmr%22events", "/hmr%22events")).toBe(true);
+      expect(pathMatch("/main.js", "/hmr%22events")).toBe(false);
+    });
+
+    it("parses a url that holds the segment elsewhere", () => {
+      expect(pathMatch("/x?__webpack_hmr", "/__webpack_hmr")).toBe(false);
+      expect(pathMatch("/a/../__webpack_hmr", "/__webpack_hmr")).toBe(true);
+    });
+
     it("matches exact pathname", () => {
       expect(pathMatch("/__webpack_hmr", "/__webpack_hmr")).toBe(true);
     });
@@ -1702,7 +1725,7 @@ describe("createHot over a WebSocket", () => {
         answered.push(hot.handleUpgrade(req, socket, head));
 
         // What a server would do with an upgrade nobody claimed.
-        if (!answered[answered.length - 1]) {
+        if (!answered.at(-1)) {
           socket.destroy();
         }
       });
@@ -2302,6 +2325,38 @@ describe("createHot over a transport of your own", () => {
     compiler.emitDone(makeFakeStats());
 
     expect(stream.published.map((p) => p.action)).toContain("built");
+
+    hot.close();
+  });
+
+  it("catches a client up on the build as it was, whatever the transport did with it", () => {
+    const compiler = makeFakeCompiler();
+    const stream = createRecordingStream();
+    const { publish } = stream;
+
+    // A transport is free to do what it likes with a payload once it has it.
+    stream.publish = (payload) => {
+      publish(payload);
+      payload.errors.length = 0;
+      payload.warnings.length = 0;
+    };
+
+    const hot = createHot(compiler, { transport: () => stream });
+
+    stream.connect({ sent: [] });
+    compiler.emitDone(makeFakeStats({ errors: ["broken"], warnings: ["odd"] }));
+
+    const client = { sent: [] };
+
+    stream.connect(client);
+
+    expect(client.sent).toStrictEqual([
+      expect.objectContaining({
+        action: "sync",
+        errors: ["broken"],
+        warnings: ["odd"],
+      }),
+    ]);
 
     hot.close();
   });

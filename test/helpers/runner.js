@@ -17,9 +17,11 @@ const isPlugin = process.argv.includes("--plugin");
  * @param {string[]} accumulator accumulator
  */
 function fillConfigEntries(NSKey, accumulator) {
-  for (const key of Object.keys(process.env).filter(
-    (key) => key.indexOf(NSKey) === 0,
-  )) {
+  for (const key of Object.keys(process.env)) {
+    if (key.indexOf(NSKey) !== 0) {
+      continue;
+    }
+
     let value = process.env[key];
     const keys = key.replace(NSKey, "").split("_");
 
@@ -63,12 +65,12 @@ function createConfig(data) {
    * @returns {import("webpack").Configuration} result
    */
   function reduceObject(arr) {
-    if (arr.length > 1) {
+    while (arr.length > 1) {
       const temp = [];
       temp.push(arr.pop());
       temp.push(arr.pop());
 
-      return reduceObject([...arr, getObject(temp.reverse())]);
+      arr.push(getObject(temp.reverse()));
     }
 
     return arr[0];
@@ -141,7 +143,7 @@ function normalizeStatsOptions(compiler, statsOptions) {
   if (typeof statsOptions === "undefined") {
     statsOptions = { preset: "normal" };
   } else if (typeof statsOptions === "boolean") {
-    statsOptions = statsOptions ? { preset: "normal" } : { preset: "none" };
+    statsOptions = { preset: statsOptions ? "normal" : "none" };
   } else if (typeof statsOptions === "string") {
     statsOptions = { preset: statsOptions };
   }

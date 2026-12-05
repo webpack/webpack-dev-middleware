@@ -17,21 +17,13 @@ declare namespace wrapper {
     ready,
     FilenameWithExtra,
     SendErrorOptions,
-    ReadStream,
-    Compiler,
-    Stats,
-    MultiStats,
-    Asset,
-    NextFunction,
-    IncomingMessage,
-    ServerResponse,
-    NormalizedHeaders,
-    OutputFileSystem,
-    Range,
-    FSStats,
     Extra,
+    CompilationPaths,
+    TemplatePath,
   };
 }
+import type { IncomingMessage } from "./index.js";
+import type { ServerResponse } from "./index.js";
 /**
  * @template {IncomingMessage} Request
  * @template {ServerResponse} Response
@@ -90,18 +82,6 @@ type SendErrorOptions<
   modifyResponseData?:
     import("./index").ModifyResponseData<Request, Response> | undefined;
 };
-type ReadStream = import("fs").ReadStream;
-type Compiler = import("webpack").Compiler;
-type Stats = import("webpack").Stats;
-type MultiStats = import("webpack").MultiStats;
-type Asset = import("webpack").Asset;
-type NextFunction = import("./index.js").NextFunction;
-type IncomingMessage = import("./index.js").IncomingMessage;
-type ServerResponse = import("./index.js").ServerResponse;
-type NormalizedHeaders = import("./index.js").NormalizedHeaders;
-type OutputFileSystem = import("./index.js").OutputFileSystem;
-type Range = import("./utils.js").Range;
-type FSStats = import("fs").Stats;
 type Extra = {
   /**
    * stats
@@ -116,3 +96,16 @@ type Extra = {
    */
   outputFileSystem: OutputFileSystem;
 };
+/**
+ * Where a compilation's assets are asked for and where they are read from.
+ * Both are templated, so each takes a pass through webpack's `assetPath` hook
+ * — the same answer for every request to one compilation, so it is worked out
+ * once. Keyed weakly: the entry goes with the compilation.
+ */
+type CompilationPaths = {
+  publicPathname: string;
+  outputPath: string;
+} | null;
+type TemplatePath = Parameters<import("webpack").Compilation["getPath"]>[0];
+import type { Stats as FSStats } from "fs";
+import type { OutputFileSystem } from "./index.js";

@@ -18,6 +18,8 @@ import resolveSocketUrl from "./utils/socket-url.js";
 import stripAnsi from "./utils/strip-ansi.js";
 import withToken from "./utils/with-token.js";
 
+// Published as part of `types/`, which an `@import` would leave out.
+// eslint-disable-next-line webpack/prefer-import-tag
 /** @typedef {import("./utils/log.js").LogLevel} LogLevel */
 
 /**
@@ -283,10 +285,8 @@ function foldLegacyOptions(overrides) {
       const timeout = Number(overrides.timeout);
 
       options.connect = {
-        ...(overrides.reconnect !== undefined && retries >= 0
-          ? { retries }
-          : {}),
-        ...(overrides.timeout !== undefined && timeout > 0 ? { timeout } : {}),
+        ...(overrides.reconnect !== undefined && retries >= 0 && { retries }),
+        ...(overrides.timeout !== undefined && timeout > 0 && { timeout }),
       };
     }
   }
@@ -507,8 +507,8 @@ function setOverrides(overrides) {
       // never compares greater), and a negative retry count is not a count;
       // either one is dropped rather than applied.
       options.connect = {
-        ...(typeof retries === "number" && retries >= 0 ? { retries } : {}),
-        ...(typeof timeout === "number" && timeout > 0 ? { timeout } : {}),
+        ...(typeof retries === "number" && retries >= 0 && { retries }),
+        ...(typeof timeout === "number" && timeout > 0 && { timeout }),
       };
     }
   }
