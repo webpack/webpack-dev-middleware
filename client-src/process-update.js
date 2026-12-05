@@ -14,8 +14,12 @@ let lastHash;
 let ownName;
 /** @type {Record<string, number>} */
 const failureStatuses = { abort: 1, fail: 1 };
-// Whether the update being applied threw in a module or accept handler.
-let errored = false;
+// Modules whose update threw in a module or accept handler, keyed by the
+// module whose next update re-runs that handler; it is cleared then.
+/** @type {Record<string, true>} */
+const failedModules = {};
+/** @type {Record<string, true>} */
+let failedNow = {};
 let loggedRuntimeMissing = false;
 
 /** @type {webpack.ApplyOptions} */
@@ -38,7 +42,12 @@ const applyOptions = {
     log.warn(
       `Ignored an error while updating module ${event.moduleId} (${event.type})`,
     );
-    errored = true;
+    const failedId =
+      event.type === "accept-errored" ||
+      event.type === "accept-error-handler-errored"
+        ? event.dependencyId
+        : event.moduleId;
+    failedNow[failedId] = true;
   },
 };
 
@@ -123,7 +132,7 @@ export default function applyUpdate(hash, options, name) {
     log.warn(`Update check failed: ${err.stack || err.message}`);
     // The check meant to replace an update whose handlers threw failed, so
     // that error stays in the app: reload as the errored update would have.
-    if (errored) {
+    if (Object.keys(failedModules).length > 0) {
       performReload();
     }
   };
@@ -192,13 +201,17 @@ export default function applyUpdate(hash, options, name) {
           return undefined;
         }
 
-        errored = false;
+        failedNow = {};
         return hot.apply(applyOptions).then((renewedModules) => {
+          for (const moduleId of renewedModules || []) {
+            delete failedModules[moduleId];
+          }
+          Object.assign(failedModules, failedNow);
           if (!upToDate()) {
             // A newer build waits, and applying it re-runs the handlers that
             // threw: an update from a build with errors is fixed this way.
             check();
-          } else if (errored && reload) {
+          } else if (Object.keys(failedModules).length > 0 && reload) {
             // An error thrown inside an accept handler leaves the app in an
             // undefined state — fall back to a full page reload.
             performReload();

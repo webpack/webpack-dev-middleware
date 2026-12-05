@@ -178,6 +178,53 @@ describe("update processing (browser)", () => {
     expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
   });
 
+  it("reloads when the newer update leaves a thrown accept handler unfixed", async () => {
+    let chunks = 0;
+    app = await createHotApp({
+      code: `
+        require("./dep");
+        require("./other");
+        document.getElementById("app").textContent = "v1";
+        if (module.hot) {
+          module.hot.accept("./dep.js", () => {
+            throw new Error("accept boom");
+          });
+          module.hot.accept("./other.js", () => {});
+        }
+      `,
+      files: {
+        "dep.js": "module.exports = 1;",
+        "other.js": "module.exports = 1;",
+      },
+      setup: (server) => {
+        // While the update to dep.js downloads, a build that changes only
+        // other.js lands, so applying it never re-runs the throwing handler.
+        server.get(/\.hot-update\.js$/, (_req, _res, next) => {
+          chunks += 1;
+          if (chunks > 1) return next();
+          const built = app.nextBuild();
+          app.editFile("other.js", "module.exports = 2;");
+          built.then(() => setTimeout(next, 1000));
+        });
+      },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+    const navigated = page.waitForNavigation({ timeout: 30000 });
+
+    app.editFile("dep.js", "module.exports = 2;");
+    await navigated;
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+  });
+
   it("stays on the broken state when apply is hmr-only and an accept handler throws", async () => {
     app = await createHotApp({
       query: "?apply=hmr-only",
