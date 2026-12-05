@@ -1,13 +1,23 @@
-// `StatsOptions` is the object form only (no presets/booleans) — it is merged
-// over the middleware's own base options, which string or boolean forms
-// cannot be.
-/** @import { Compiler, MultiCompiler, Stats, MultiStats, StatsCompilation, StatsError, StatsOptions } from "webpack" */
+// Published as part of `types/hot.d.ts`, which the README points to for
+// `ClientStreamFactory`; an `@import` would leave these out of it.
+/* eslint-disable webpack/prefer-import-tag */
+/** @typedef {import("webpack").Compiler} Compiler */
+/** @typedef {import("webpack").MultiCompiler} MultiCompiler */
 /** @typedef {ReturnType<Compiler["getInfrastructureLogger"]>} Logger */
-/** @import { IncomingMessage, ServerResponse } from "./index.js" */
-/** @import { Server as HttpServer } from "node:http" */
-/** @import { Duplex } from "node:stream" */
+/** @typedef {import("webpack").Stats} Stats */
+/** @typedef {import("webpack").MultiStats} MultiStats */
+/** @typedef {import("webpack").StatsCompilation} StatsCompilation */
+/** @typedef {import("webpack").StatsError} StatsError */
+/** @typedef {import("./index.js").IncomingMessage} IncomingMessage */
+/** @typedef {import("./index.js").ServerResponse} ServerResponse */
+/** @typedef {import("node:http").Server} HttpServer */
+/** @typedef {import("node:stream").Duplex} Duplex */
 
+// The object form only (no presets/booleans) — it is merged over the
+// middleware's own base options, which string or boolean forms cannot be.
+/** @typedef {import("webpack").StatsOptions} StatsOptions */
 /** @typedef {import("webpack").Configuration["stats"]} MiddlewareStatsOption */
+/* eslint-enable webpack/prefer-import-tag */
 
 /** @typedef {("none" | "error" | "warn" | "info" | "log" | "verbose")} LogLevel */
 
