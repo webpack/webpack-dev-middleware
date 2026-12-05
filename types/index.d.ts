@@ -18,8 +18,8 @@ declare function wdm<
 declare namespace wdm {
   export {
     hapiWrapper,
-    koaWrapper,
     honoWrapper,
+    koaWrapper,
     Schema,
     Compiler,
     MultiCompiler,
@@ -106,10 +106,10 @@ declare function hapiWrapper<
  * @template {ServerResponse} [ResponseInternal=ServerResponse]
  * @param {Compiler | MultiCompiler} compiler compiler
  * @param {Options<RequestInternal, ResponseInternal>=} options options
- * @param {boolean=} usePlugin whether to use as webpack plugin
- * @returns {((ctx: EXPECTED_ANY, next: EXPECTED_FUNCTION) => Promise<void> | void) & { devMiddleware: API<RequestInternal, ResponseInternal> }} koa wrapper
+ * @param {boolean=} usePlugin true when need to use as a plugin, otherwise false
+ * @returns {((ctx: EXPECTED_ANY, next: EXPECTED_FUNCTION) => Promise<void> | void) & { devMiddleware: API<RequestInternal, ResponseInternal> }} hono wrapper
  */
-declare function koaWrapper<
+declare function honoWrapper<
   RequestInternal extends IncomingMessage = import("node:http").IncomingMessage,
   ResponseInternal extends ServerResponse = ServerResponse,
 >(
@@ -124,10 +124,10 @@ declare function koaWrapper<
  * @template {ServerResponse} [ResponseInternal=ServerResponse]
  * @param {Compiler | MultiCompiler} compiler compiler
  * @param {Options<RequestInternal, ResponseInternal>=} options options
- * @param {boolean=} usePlugin true when need to use as a plugin, otherwise false
- * @returns {((ctx: EXPECTED_ANY, next: EXPECTED_FUNCTION) => Promise<void> | void) & { devMiddleware: API<RequestInternal, ResponseInternal> }} hono wrapper
+ * @param {boolean=} usePlugin whether to use as webpack plugin
+ * @returns {((ctx: EXPECTED_ANY, next: EXPECTED_FUNCTION) => Promise<void> | void) & { devMiddleware: API<RequestInternal, ResponseInternal> }} koa wrapper
  */
-declare function honoWrapper<
+declare function koaWrapper<
   RequestInternal extends IncomingMessage = import("node:http").IncomingMessage,
   ResponseInternal extends ServerResponse = ServerResponse,
 >(

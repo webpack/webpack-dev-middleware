@@ -1261,8 +1261,6 @@ function hapiWrapper(usePlugin = false) {
   };
 }
 
-wdm.hapiWrapper = hapiWrapper;
-
 /**
  * @template {IncomingMessage} [RequestInternal=IncomingMessage]
  * @template {ServerResponse} [ResponseInternal=ServerResponse]
@@ -1403,8 +1401,6 @@ function koaWrapper(compiler, options = {}, usePlugin = false) {
 
   return webpackDevMiddleware;
 }
-
-wdm.koaWrapper = koaWrapper;
 
 /**
  * @template {IncomingMessage} [RequestInternal=IncomingMessage]
@@ -1709,6 +1705,8 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
   return webpackDevMiddleware;
 }
 
-wdm.honoWrapper = honoWrapper;
-
 module.exports = wdm;
+// Set on `module.exports` itself, so the named imports from ES modules see them.
+module.exports.hapiWrapper = hapiWrapper;
+module.exports.honoWrapper = honoWrapper;
+module.exports.koaWrapper = koaWrapper;
