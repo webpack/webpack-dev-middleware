@@ -406,8 +406,11 @@ function bundlePayload(stats, action) {
     action,
     time: stats.time,
     hash: stats.hash,
-    warnings: formatErrors(stats.warnings || []),
-    errors: formatErrors(stats.errors || []),
+    // Copied, as every payload is its own: one made from another — the last
+    // build's, kept to catch a client up — shares no array a transport could
+    // change under it.
+    warnings: [...formatErrors(stats.warnings || [])],
+    errors: [...formatErrors(stats.errors || [])],
   };
 }
 
@@ -588,7 +591,7 @@ function createHot(compiler, userOptions, statsOption) {
     // Catch a new client up wherever it joined from, as `sync` events carrying
     // the last hashes.
     for (const payload of latestBundles) {
-      eventStream.publishTo(client, { ...payload, action: "sync" });
+      eventStream.publishTo(client, bundlePayload(payload, "sync"));
     }
   });
 

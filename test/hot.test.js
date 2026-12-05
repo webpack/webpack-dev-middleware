@@ -113,6 +113,12 @@ describe("hot middleware (unit)", () => {
       expect(pathMatch("/assets/main.js?v=1", "/hmr/events")).toBe(false);
     });
 
+    it("matches a path written with percent-encoding that parsing adds", () => {
+      expect(pathMatch('/hmr"events', "/hmr%22events")).toBe(true);
+      expect(pathMatch("/hmr%22events", "/hmr%22events")).toBe(true);
+      expect(pathMatch("/main.js", "/hmr%22events")).toBe(false);
+    });
+
     it("parses a url that holds the segment elsewhere", () => {
       expect(pathMatch("/x?__webpack_hmr", "/__webpack_hmr")).toBe(false);
       expect(pathMatch("/a/../__webpack_hmr", "/__webpack_hmr")).toBe(true);
@@ -2319,6 +2325,38 @@ describe("createHot over a transport of your own", () => {
     compiler.emitDone(makeFakeStats());
 
     expect(stream.published.map((p) => p.action)).toContain("built");
+
+    hot.close();
+  });
+
+  it("catches a client up on the build as it was, whatever the transport did with it", () => {
+    const compiler = makeFakeCompiler();
+    const stream = createRecordingStream();
+    const { publish } = stream;
+
+    // A transport is free to do what it likes with a payload once it has it.
+    stream.publish = (payload) => {
+      publish(payload);
+      payload.errors.length = 0;
+      payload.warnings.length = 0;
+    };
+
+    const hot = createHot(compiler, { transport: () => stream });
+
+    stream.connect({ sent: [] });
+    compiler.emitDone(makeFakeStats({ errors: ["broken"], warnings: ["odd"] }));
+
+    const client = { sent: [] };
+
+    stream.connect(client);
+
+    expect(client.sent).toStrictEqual([
+      expect.objectContaining({
+        action: "sync",
+        errors: ["broken"],
+        warnings: ["odd"],
+      }),
+    ]);
 
     hot.close();
   });
