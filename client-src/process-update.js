@@ -14,8 +14,8 @@ let lastHash;
 let ownName;
 /** @type {Record<string, number>} */
 const failureStatuses = { abort: 1, fail: 1 };
-// Set per applyUpdate() call from the client's `reload` option.
-let reloadOnErrored = false;
+// Whether the update being applied threw in a module or accept handler.
+let errored = false;
 let loggedRuntimeMissing = false;
 
 /** @type {webpack.ApplyOptions} */
@@ -38,12 +38,7 @@ const applyOptions = {
     log.warn(
       `Ignored an error while updating module ${event.moduleId} (${event.type})`,
     );
-    // An error thrown inside an accept handler leaves the app in an
-    // undefined state — fall back to a full page reload.
-    if (reloadOnErrored) {
-      log.warn("Reloading page");
-      reloadPage();
-    }
+    errored = true;
   },
 };
 
@@ -101,8 +96,6 @@ export default function applyUpdate(hash, options, name) {
   }
 
   const { reload } = options;
-
-  reloadOnErrored = Boolean(reload);
 
   /**
    * Trigger a full page reload when HMR cannot apply the update.
@@ -194,8 +187,18 @@ export default function applyUpdate(hash, options, name) {
           return undefined;
         }
 
+        errored = false;
         return hot.apply(applyOptions).then((renewedModules) => {
-          if (!upToDate()) check();
+          if (!upToDate()) {
+            // A newer build waits, and applying it re-runs the handlers that
+            // threw: an update from a build with errors is fixed this way.
+            check();
+          } else if (errored && reload) {
+            // An error thrown inside an accept handler leaves the app in an
+            // undefined state — fall back to a full page reload.
+            performReload();
+            return;
+          }
           logUpdates(updatedModules, renewedModules);
         });
       })

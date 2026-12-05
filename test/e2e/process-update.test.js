@@ -97,6 +97,39 @@ describe("update processing (browser)", () => {
     expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
   });
 
+  it("hot-updates the fix after a build error instead of reloading", async () => {
+    app = await createHotApp({
+      code: `
+        const render = () => {
+          document.getElementById("app").textContent = require("./dep");
+        };
+        render();
+        if (module.hot) {
+          module.hot.accept("./dep.js", render);
+        }
+      `,
+      files: { "dep.js": 'module.exports = "v1";' },
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await page.evaluate(() => {
+      globalThis.__notReloaded = true;
+    });
+
+    // The broken build still emits an update; the client skips it while the
+    // build has errors and applies it, then the fix, once the build is clean.
+    app.editFile("dep.js", 'module.exports = "oops');
+    await console_.waitFor("errors");
+    app.editFile("dep.js", 'module.exports = "v2";');
+    await waitForAppText(page, "v2");
+
+    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+  });
+
   it("stays on the broken state when apply is hmr-only and an accept handler throws", async () => {
     app = await createHotApp({
       query: "?apply=hmr-only",
