@@ -16,10 +16,11 @@ let ownName;
 const failureStatuses = { abort: 1, fail: 1 };
 // Handlers that threw while applying an update, each as the modules whose
 // renewal replaces or re-runs it: the module itself, or for an accept
-// handler both the accepting module and the dependency it accepts.
-/** @type {(string | number)[][]} */
+// handler both the accepting module and the dependency it accepts. Ids are
+// strings: the runtime reports one module's id as a number or a string.
+/** @type {string[][]} */
 let failedHandlers = [];
-/** @type {(string | number)[][]} */
+/** @type {string[][]} */
 let failedNow = [];
 let loggedRuntimeMissing = false;
 
@@ -46,8 +47,8 @@ const applyOptions = {
     failedNow.push(
       event.type === "accept-errored" ||
         event.type === "accept-error-handler-errored"
-        ? [event.moduleId, event.dependencyId]
-        : [event.moduleId],
+        ? [String(event.moduleId), String(event.dependencyId)]
+        : [String(event.moduleId)],
     );
   },
 };
@@ -204,7 +205,7 @@ export default function applyUpdate(hash, options, name) {
 
         failedNow = [];
         return hot.apply(applyOptions).then((renewedModules) => {
-          const renewed = renewedModules || [];
+          const renewed = (renewedModules || []).map(String);
           failedHandlers = failedHandlers
             .filter((ids) => ids.every((id) => renewed.indexOf(id) === -1))
             .concat(failedNow);
