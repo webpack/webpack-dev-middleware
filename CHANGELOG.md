@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.7.1
+
+### Patch Changes
+
+- fix: add the hot client to a build with no entry point, as `entry: {}`, as an entry every entry point gets, which 8.7.0 had stopped doing. Rspack, which panics on an entry added to a build that has none, is left without one as before. (by [@alexander-akait](https://github.com/alexander-akait) in [#2528](https://github.com/webpack/webpack-dev-middleware/pull/2528))
+
 ## 8.7.0
 
 ### Minor Changes
