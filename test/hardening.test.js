@@ -1,0 +1,745 @@
+import fs from "node:fs";
+import http from "node:http";
+import http2 from "node:http2";
+import net from "node:net";
+import path from "node:path";
+import { Readable } from "node:stream";
+
+import { createAdaptorServer } from "@hono/node-server";
+import { Hono } from "hono";
+import { WebSocketServer } from "ws";
+
+import openEditorUrl from "../client-src/utils/open-editor-url";
+import ownServerUrl from "../client-src/utils/own-server-url";
+import middleware from "../src";
+import { createEventStream } from "../src/hot";
+import { etag as entityTag, isUpgradeAllowed, resolveCors } from "../src/utils";
+
+import webpackConfig from "./fixtures/webpack.config";
+import getCompiler from "./helpers/getCompiler";
+
+// Requests a server must survive, or must not hold on to: each one here once
+// ended the process, or kept a file, a stream or a client alive.
+
+// eslint-disable-next-line jsdoc/reject-any-type
+/** @typedef {any} EXPECTED_ANY */
+
+const WS_HANDSHAKE =
+  "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+
+/**
+ * @param {string} name output folder
+ * @param {EXPECTED_ANY=} extra configuration on top of the fixture's
+ * @returns {EXPECTED_ANY} compiler
+ */
+function compilerFor(name, extra = {}) {
+  return getCompiler({
+    ...webpackConfig,
+    output: {
+      ...webpackConfig.output,
+      path: path.resolve(__dirname, `./outputs/hardening-${name}`),
+    },
+    ...extra,
+  });
+}
+
+/**
+ * A logger that keeps the last "(N active)" count it was told.
+ * @returns {{ console: EXPECTED_ANY, active: () => number }} logger
+ */
+function activeCounter() {
+  let active = 0;
+  const record = (...args) => {
+    const match = /\((\d+) active\)/.exec(args.join(" "));
+
+    if (match) {
+      active = Number(match[1]);
+    }
+  };
+
+  return {
+    console: {
+      log: record,
+      info: record,
+      warn: () => {},
+      error: () => {},
+      debug: () => {},
+      trace: () => {},
+      group: () => {},
+      groupEnd: () => {},
+      groupCollapsed: () => {},
+      status: () => {},
+      profile: () => {},
+      profileEnd: () => {},
+      clear: () => {},
+    },
+    active: () => active,
+  };
+}
+
+/**
+ * @param {EXPECTED_ANY} server server
+ * @returns {Promise<number>} port
+ */
+function listen(server) {
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve(server.address().port));
+  });
+}
+
+/**
+ * @param {EXPECTED_ANY} instance middleware
+ * @returns {Promise<void>} resolved once the first build is done
+ */
+function waitUntilValid(instance) {
+  return new Promise((resolve) => {
+    instance.waitUntilValid(() => resolve());
+  });
+}
+
+/**
+ * @param {EXPECTED_ANY} instance middleware
+ * @param {EXPECTED_ANY} server server
+ * @returns {Promise<void>} resolved once both are closed
+ */
+function closeAll(instance, server) {
+  return new Promise((resolve) => {
+    if (typeof server.closeAllConnections === "function") {
+      server.closeAllConnections();
+    }
+
+    server.close(() => {
+      instance.close(() => resolve());
+    });
+  });
+}
+
+/**
+ * @param {number} ms milliseconds
+ * @returns {Promise<void>} resolved after them
+ */
+const delay = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+describe("hardening", () => {
+  /** @type {Error[]} */
+  let uncaught;
+  const onUncaught = (/** @type {Error} */ error) => {
+    uncaught.push(error);
+  };
+
+  beforeEach(() => {
+    uncaught = [];
+    process.on("uncaughtException", onUncaught);
+    process.on("unhandledRejection", onUncaught);
+  });
+
+  afterEach(() => {
+    process.removeListener("uncaughtException", onUncaught);
+    process.removeListener("unhandledRejection", onUncaught);
+  });
+
+  describe("attach(server)", () => {
+    it("closes an upgrade outside hot.path, and survives it being reset", async () => {
+      const instance = middleware(compilerFor("ws-attach"), {
+        hot: { transport: "ws" },
+      });
+      const server = http.createServer((req, res) =>
+        instance(req, res, () => {
+          res.statusCode = 404;
+          res.end();
+        }),
+      );
+
+      instance.attach(server);
+
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const closedByServer = await new Promise((resolve) => {
+        const socket = net.connect(port, "127.0.0.1", () => {
+          socket.write(`GET /anything HTTP/1.1\r\nHost: x\r\n${WS_HANDSHAKE}`);
+        });
+
+        socket.on("error", () => {});
+        socket.on("close", () => resolve(true));
+        setTimeout(() => {
+          socket.resetAndDestroy();
+          resolve(false);
+        }, 1000);
+      });
+
+      await delay(100);
+
+      expect(closedByServer).toBe(true);
+      expect(uncaught).toEqual([]);
+
+      await closeAll(instance, server);
+    });
+
+    it("leaves an upgrade outside hot.path to another listener", async () => {
+      const instance = middleware(compilerFor("ws-attach-other"), {
+        hot: { transport: "ws" },
+      });
+      const server = http.createServer();
+
+      instance.attach(server);
+      server.on("upgrade", (req, socket) => {
+        socket.end("HTTP/1.1 418 I'm a teapot\r\nContent-Length: 0\r\n\r\n");
+      });
+
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const answer = await new Promise((resolve) => {
+        const socket = net.connect(port, "127.0.0.1", () => {
+          socket.write(`GET /other HTTP/1.1\r\nHost: x\r\n${WS_HANDSHAKE}`);
+        });
+
+        socket.on("data", (data) =>
+          resolve(data.toString().split("\r\n", 1)[0]),
+        );
+        socket.on("error", () => resolve("error"));
+      });
+
+      expect(answer).toBe("HTTP/1.1 418 I'm a teapot");
+
+      await closeAll(instance, server);
+    });
+  });
+
+  describe("serving assets", () => {
+    it("closes the stream of a HEAD request", async () => {
+      const instance = middleware(compilerFor("head"));
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const original = ofs.createReadStream;
+      /** @type {EXPECTED_ANY[]} */
+      const streams = [];
+
+      ofs.createReadStream = (...args) => {
+        const stream = original.apply(ofs, args);
+
+        streams.push(stream);
+
+        return stream;
+      };
+
+      const status = await new Promise((resolve) => {
+        http
+          .request({ port, path: "/bundle.js", method: "HEAD" }, (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode));
+          })
+          .end();
+      });
+
+      ofs.createReadStream = original;
+
+      expect(status).toBe(200);
+      expect(streams).toHaveLength(1);
+      expect(streams[0].destroyed).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
+    it("closes a stream modifyResponseData replaced", async () => {
+      /** @type {EXPECTED_ANY} */
+      let replaced;
+      const instance = middleware(compilerFor("modify"), {
+        modifyResponseData: (req, res, data) => {
+          replaced = data;
+
+          return { data: Buffer.from("replaced"), byteLength: 8 };
+        },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const body = await new Promise((resolve) => {
+        http.get({ port, path: "/bundle.js" }, (res) => {
+          let data = "";
+
+          res.on("data", (chunk) => {
+            data += chunk;
+          });
+          res.on("end", () => resolve(data));
+        });
+      });
+
+      expect(body).toBe("replaced");
+      expect(replaced.destroyed).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
+    it("answers a strong ETag read error with a 500 rather than crashing", async () => {
+      const outputFileSystem = {
+        ...fs,
+        createReadStream: (/** @type {string} */ filename, options) => {
+          if (!filename.endsWith("bundle.js")) {
+            return fs.createReadStream(filename, options);
+          }
+
+          const stream = new Readable({ read() {} });
+
+          setImmediate(() => {
+            stream.destroy(
+              Object.assign(new Error("EACCES: permission denied"), {
+                code: "EACCES",
+              }),
+            );
+          });
+
+          return stream;
+        },
+      };
+      const instance = middleware(compilerFor("etag-error"), {
+        writeToDisk: true,
+        outputFileSystem,
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const status = await new Promise((resolve) => {
+        http.get({ port, path: "/bundle.js" }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        });
+      });
+
+      await delay(50);
+
+      expect(status).toBe(500);
+      expect(uncaught).toEqual([]);
+
+      await closeAll(instance, server);
+    });
+
+    it("hashes a strong ETag without holding the file, and streams the body", async () => {
+      const instance = middleware(compilerFor("etag-strong"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const expected = ofs.readFileSync(
+        path.resolve(__dirname, "./outputs/hardening-etag-strong/bundle.js"),
+      );
+      const original = ofs.createReadStream;
+      let opened = 0;
+
+      ofs.createReadStream = (...args) => {
+        opened++;
+
+        return original.apply(ofs, args);
+      };
+
+      const { body, etag } = await new Promise((resolve) => {
+        http.get({ port, path: "/bundle.js" }, (res) => {
+          /** @type {Buffer[]} */
+          const chunks = [];
+
+          res.on("data", (chunk) => chunks.push(chunk));
+          res.on("end", () =>
+            resolve({ body: Buffer.concat(chunks), etag: res.headers.etag }),
+          );
+        });
+      });
+
+      ofs.createReadStream = original;
+
+      expect(body.equals(expected)).toBe(true);
+      expect(etag).toBe((await entityTag(expected)).hash);
+      // Once for the tag, once for the body.
+      expect(opened).toBe(2);
+
+      await closeAll(instance, server);
+    });
+
+    it("does not leak a file when an HTTP/2 request is reset", async () => {
+      const instance = middleware(compilerFor("h2"), { writeToDisk: true });
+      // An asynchronous middleware ahead of this one, as `serve-static` is.
+      const server = http2.createServer((req, res) => {
+        setTimeout(() => instance(req, res, () => {}), 5);
+      });
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const outputFile = path.resolve(
+        __dirname,
+        "./outputs/hardening-h2/bundle.js",
+      );
+      const openDescriptors = () =>
+        fs.readdirSync("/proc/self/fd").filter((fd) => {
+          try {
+            return fs.readlinkSync(`/proc/self/fd/${fd}`) === outputFile;
+          } catch {
+            return false;
+          }
+        }).length;
+
+      const client = http2.connect(`http://127.0.0.1:${port}`);
+
+      for (let i = 0; i < 20; i++) {
+        const req = client.request({ ":path": "/bundle.js" });
+
+        req.on("error", () => {});
+        req.close(http2.constants.NGHTTP2_CANCEL);
+      }
+
+      await delay(500);
+      client.close();
+      await delay(100);
+
+      if (fs.existsSync("/proc/self/fd")) {
+        expect(openDescriptors()).toBe(0);
+      }
+
+      await new Promise((resolve) => {
+        server.close(() => instance.close(resolve));
+      });
+    });
+  });
+
+  describe("the Server-Sent Events endpoint", () => {
+    it("does not register a request pipelined behind the stream", async () => {
+      const counter = activeCounter();
+      const instance = middleware(
+        compilerFor("sse-pipelined", {
+          infrastructureLogging: { level: "log", console: counter.console },
+        }),
+        { hot: true },
+      );
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const socket = net.connect(port, "127.0.0.1", () => {
+        socket.write(
+          "GET /__webpack_hmr HTTP/1.1\r\nHost: x\r\n\r\n".repeat(20),
+        );
+      });
+
+      socket.resume();
+      await delay(300);
+
+      expect(counter.active()).toBe(1);
+
+      socket.destroy();
+      await delay(50);
+      await closeAll(instance, server);
+    });
+
+    it("does not register a reset HTTP/2 stream", async () => {
+      const counter = activeCounter();
+      const instance = middleware(
+        compilerFor("sse-h2", {
+          infrastructureLogging: { level: "log", console: counter.console },
+        }),
+        { hot: true },
+      );
+      const server = http2.createServer((req, res) => {
+        setTimeout(() => instance(req, res, () => {}), 5);
+      });
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const client = http2.connect(`http://127.0.0.1:${port}`);
+
+      for (let i = 0; i < 10; i++) {
+        const req = client.request({ ":path": "/__webpack_hmr" });
+
+        req.on("error", () => {});
+        req.close(http2.constants.NGHTTP2_CANCEL);
+      }
+
+      await delay(300);
+
+      expect(counter.active()).toBe(0);
+
+      client.close();
+      await new Promise((resolve) => {
+        server.close(() => instance.close(resolve));
+      });
+    });
+
+    it("drops a client a listener ends or throws on", async () => {
+      const stream = createEventStream(60000, { log() {}, warn() {} });
+      const server = http.createServer((req, res) => {
+        try {
+          stream.handler(req, res);
+        } catch {
+          // what the middleware hands to `next`
+        }
+      });
+      const port = await listen(server);
+      let mode = "end";
+
+      stream.onConnect((client) => {
+        if (mode === "end") {
+          client.end();
+        } else {
+          throw new Error("refused");
+        }
+      });
+
+      for (const each of ["end", "throw"]) {
+        mode = each;
+
+        await new Promise((resolve) => {
+          http.get({ port, path: "/__webpack_hmr" }, (res) => {
+            res.resume();
+            res.on("end", resolve);
+            res.on("close", resolve);
+          });
+        });
+
+        expect(stream.hasClients()).toBe(false);
+      }
+
+      stream.close();
+      await new Promise((resolve) => {
+        server.close(resolve);
+      });
+    });
+  });
+
+  describe("same origin, for the WebSocket upgrade", () => {
+    const grant = resolveCors(false);
+    /**
+     * @param {boolean} encrypted whether the request came in over TLS
+     * @param {string} origin the origin it carried
+     * @returns {EXPECTED_ANY} request
+     */
+    const request = (encrypted, origin) => ({
+      socket: { encrypted },
+      headers: { host: "127.0.0.2", origin },
+    });
+
+    it("is not the other scheme on the same host", () => {
+      expect(isUpgradeAllowed(grant, request(true, "http://127.0.0.2"))).toBe(
+        false,
+      );
+      expect(isUpgradeAllowed(grant, request(false, "ftp://127.0.0.2"))).toBe(
+        false,
+      );
+    });
+
+    it("is the scheme the request arrived on", () => {
+      expect(isUpgradeAllowed(grant, request(true, "https://127.0.0.2"))).toBe(
+        true,
+      );
+      expect(isUpgradeAllowed(grant, request(false, "http://127.0.0.2"))).toBe(
+        true,
+      );
+      // Through a proxy that terminates TLS.
+      expect(isUpgradeAllowed(grant, request(false, "https://127.0.0.2"))).toBe(
+        true,
+      );
+    });
+  });
+
+  describe("honoWrapper", () => {
+    it("passes on a WebSocket handshake @hono/node-server has no response for", async () => {
+      const instance = middleware.honoWrapper(compilerFor("hono-ws"), {
+        hot: true,
+      });
+      const app = new Hono();
+
+      app.use(instance);
+
+      const server = createAdaptorServer({
+        fetch: app.fetch,
+        websocket: { server: new WebSocketServer({ noServer: true }) },
+      });
+      const port = await listen(server);
+
+      await new Promise((resolve) => {
+        instance.devMiddleware.waitUntilValid(resolve);
+      });
+
+      const answer = await new Promise((resolve) => {
+        const socket = net.connect(port, "127.0.0.1", () => {
+          socket.write(`GET /bundle.js HTTP/1.1\r\nHost: x\r\n${WS_HANDSHAKE}`);
+        });
+
+        socket.on("data", (data) => {
+          resolve(data.toString().split("\r\n", 1)[0]);
+          socket.destroy();
+        });
+        socket.on("error", () => resolve("error"));
+      });
+
+      await delay(50);
+
+      expect(answer).toBe("HTTP/1.1 404 Not Found");
+      expect(uncaught).toEqual([]);
+
+      await closeAll(instance.devMiddleware, server);
+    });
+
+    it("hands onConnect the request's headers, and forgets a client it ends", async () => {
+      const counter = activeCounter();
+      const instance = middleware.honoWrapper(
+        compilerFor("hono-onconnect", {
+          infrastructureLogging: { level: "log", console: counter.console },
+        }),
+        { hot: true },
+      );
+      /** @type {EXPECTED_ANY[]} */
+      const origins = [];
+
+      instance.devMiddleware.onConnect((client, req) => {
+        origins.push(req.headers.origin);
+
+        if (req.headers.origin !== "http://localhost") {
+          client.end();
+        }
+      });
+
+      const app = new Hono();
+
+      app.use(instance);
+
+      const server = createAdaptorServer({ fetch: app.fetch });
+      const port = await listen(server);
+
+      await new Promise((resolve) => {
+        instance.devMiddleware.waitUntilValid(resolve);
+      });
+
+      const body = await new Promise((resolve) => {
+        http.get(
+          {
+            port,
+            path: "/__webpack_hmr",
+            headers: { origin: "http://elsewhere.example" },
+          },
+          (res) => {
+            let data = "";
+
+            res.on("data", (chunk) => {
+              data += chunk;
+            });
+            res.on("end", () => resolve(data));
+          },
+        );
+      });
+
+      await delay(50);
+
+      expect(origins).toEqual(["http://elsewhere.example"]);
+      expect(body).not.toContain("sync");
+      expect(counter.active()).toBe(0);
+
+      await closeAll(instance.devMiddleware, server);
+    });
+
+    it("forgets a client that hangs up behind another wrapper", async () => {
+      const counter = activeCounter();
+      const instance = middleware.honoWrapper(
+        compilerFor("hono-two", {
+          infrastructureLogging: { level: "log", console: counter.console },
+        }),
+        { hot: true },
+      );
+      const earlier = middleware.honoWrapper(compilerFor("hono-two-earlier"));
+      const app = new Hono();
+
+      app.use(earlier);
+      app.use(instance);
+
+      const server = createAdaptorServer({ fetch: app.fetch });
+      const port = await listen(server);
+
+      await new Promise((resolve) => {
+        instance.devMiddleware.waitUntilValid(resolve);
+      });
+
+      for (let i = 0; i < 3; i++) {
+        await new Promise((resolve) => {
+          const req = http.get({ port, path: "/__webpack_hmr" }, (res) => {
+            res.once("data", () => {
+              req.destroy();
+              resolve();
+            });
+          });
+        });
+      }
+
+      await delay(200);
+
+      expect(counter.active()).toBe(0);
+
+      await closeAll(instance.devMiddleware, server);
+      await new Promise((resolve) => {
+        earlier.devMiddleware.close(resolve);
+      });
+    });
+  });
+
+  describe("the client, under a <base href> on another origin", () => {
+    const { self: previous } = globalThis;
+
+    beforeEach(() => {
+      globalThis.self = /** @type {EXPECTED_ANY} */ ({
+        location: { origin: "http://localhost:8080" },
+      });
+    });
+
+    afterEach(() => {
+      globalThis.self = previous;
+    });
+
+    it("resolves a rooted path against the page's own origin", () => {
+      expect(ownServerUrl("/__webpack_hmr?token=a")).toBe(
+        "http://localhost:8080/__webpack_hmr?token=a",
+      );
+    });
+
+    it("leaves every other url as it is", () => {
+      for (const url of [
+        "http://elsewhere.example/__webpack_hmr",
+        "//elsewhere.example/__webpack_hmr",
+        "/\\elsewhere.example/__webpack_hmr",
+        "__webpack_hmr",
+      ]) {
+        expect(ownServerUrl(url)).toBe(url);
+      }
+    });
+
+    it("leaves a rooted path as it is where the page has no origin", () => {
+      globalThis.self = /** @type {EXPECTED_ANY} */ ({
+        location: { origin: "null" },
+      });
+
+      expect(ownServerUrl("/__webpack_hmr")).toBe("/__webpack_hmr");
+    });
+
+    it("sends the overlay's token to the page's own origin", () => {
+      expect(openEditorUrl("/__open-editor", "./app.js:1:7", "abc")).toBe(
+        "http://localhost:8080/__open-editor?fileName=.%2Fapp.js%3A1%3A7&token=abc",
+      );
+    });
+  });
+});

@@ -19,6 +19,8 @@ const HOT_DEFAULT_CORS_WS = CORS_LOCAL_ORIGINS;
 // that has not answered the previous ping is dropped rather than pinged again.
 const WS_DEFAULT_HEARTBEAT = 10 * 1000;
 
+const noop = () => {};
+
 /**
  * `ws` is only needed by `transport: "ws"`, so it is an optional dependency and
  * is required here rather than at the top of the module.
@@ -276,7 +278,20 @@ function createWebSocketStream(
       }
 
       upgradeListener = (req, socket, head) => {
-        handleUpgrade(req, socket, head);
+        if (handleUpgrade(req, socket, head)) {
+          return;
+        }
+
+        // Not this endpoint's. By the time `upgrade` is emitted Node has
+        // taken its own `error` listener off the socket, so a reset on one
+        // nobody answers would be an uncaught exception that ends the
+        // process. Another `upgrade` listener may still answer it, so it is
+        // only guarded here, and closed when there is no one else to.
+        socket.on("error", noop);
+
+        if (server.listenerCount("upgrade") <= 1) {
+          socket.destroy();
+        }
       };
 
       attachedServer = server;

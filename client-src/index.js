@@ -11,6 +11,7 @@ import * as indicator from "./indicator.js";
 import configureOverlay from "./overlay.js";
 import applyUpdate from "./process-update.js";
 import { log, setLogLevel, setLogName } from "./utils/log.js";
+import ownServerUrl from "./utils/own-server-url.js";
 import reloadPage from "./utils/reload.js";
 import sendMessage from "./utils/send-message.js";
 import socketOptions from "./utils/socket-options.js";
@@ -605,7 +606,12 @@ function getClient() {
 function createClientSocket() {
   return createSocket(
     getClient(),
-    withToken(/** @type {string} */ (options.path), options.token),
+    // Rooted paths are this page's server, so resolved against its origin
+    // rather than the document's base url, which may name another one.
+    withToken(
+      ownServerUrl(/** @type {string} */ (options.path)),
+      options.token,
+    ),
     {
       ...socketOptions(options),
       onDisconnect: () => {

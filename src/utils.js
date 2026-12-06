@@ -224,14 +224,12 @@ async function entityTag(entity) {
   if (!Buffer.isBuffer(entity)) {
     let byteLength = 0;
 
-    /** @type {Buffer[]} */
-    const buffers = [];
-
+    // Hashed as it is read, and not kept: holding every chunk would hold the
+    // whole file in memory for each request that asks for it.
     await new Promise((resolve, reject) => {
       entity
         .on("data", (chunk) => {
           sha1.update(chunk);
-          buffers.push(/** @type {Buffer} */ (chunk));
           byteLength += /** @type {Buffer} */ (chunk).byteLength;
         })
         .on("end", () => {
@@ -241,7 +239,6 @@ async function entityTag(entity) {
     });
 
     return {
-      buffer: Buffer.concat(buffers),
       hash: `"${byteLength.toString(16)}-${sha1.digest("base64").slice(0, 27)}"`,
     };
   }
@@ -1032,7 +1029,27 @@ function isSameOrigin(req, origin) {
   try {
     // `"null"` — what a sandboxed frame or a `file:` page sends — does not
     // parse, and so is never the same origin as anything.
-    return new URL(origin).host === getRequestHeader(req, "host");
+    const url = new URL(origin);
+
+    // `host` drops the scheme, and the port when it is the scheme's default,
+    // so `http://host` and `https://host` read the same. The scheme is
+    // compared too: a request that arrived over TLS was addressed to an
+    // `https:` origin. One that did not may still have been, through a proxy
+    // that terminates TLS in front of the server, so it allows either.
+    const isSecure = Boolean(
+      req.socket &&
+      /** @type {import("tls").TLSSocket} */ (req.socket).encrypted,
+    );
+
+    if (
+      isSecure
+        ? url.protocol !== "https:"
+        : url.protocol !== "http:" && url.protocol !== "https:"
+    ) {
+      return false;
+    }
+
+    return url.host === getRequestHeader(req, "host");
   } catch {
     return false;
   }

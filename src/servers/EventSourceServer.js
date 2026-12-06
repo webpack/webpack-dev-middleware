@@ -19,6 +19,32 @@ const { applyCors, isTokenValid, resolveCors } = require("../utils.js");
 const HOT_DEFAULT_CORS_SSE = true;
 
 /**
+ * Can nothing written to this response ever reach its client?
+ * @param {IncomingMessage} req the request
+ * @param {ServerResponse} res the response
+ * @returns {boolean} true when the response has no connection to write to
+ */
+function isUnwritable(req, res) {
+  // `null`, not missing: a Node.js response queued behind another on its
+  // connection. A framework's own response may have no `socket` at all.
+  if (res.socket === null) {
+    return true;
+  }
+
+  // HTTP/2: the stream the request and its response share.
+  /** @typedef {{ stream?: { destroyed?: boolean, closed?: boolean } }} WithStream */
+  const stream =
+    /** @type {WithStream} */ (/** @type {unknown} */ (res)).stream ||
+    /** @type {WithStream} */ (/** @type {unknown} */ (req)).stream;
+
+  return Boolean(
+    stream &&
+    typeof stream === "object" &&
+    (stream.destroyed === true || stream.closed === true),
+  );
+}
+
+/**
  * @param {number} heartbeat heartbeat interval in milliseconds
  * @param {Logger} logger logger
  * @param {CorsOption=} cors which origins may read the stream, the local ones by default
@@ -121,6 +147,25 @@ function createEventStream(heartbeat, logger, cors, token = false) {
 
       applyCors(corsGrant, req, headers);
 
+      // A response with nowhere to go yet, or never again, must not become a
+      // client: everything published to it would be queued in memory for as
+      // long as its connection stays open, or forever. That is a request
+      // pipelined behind another on the same HTTP/1.1 connection — the first
+      // is an event stream, which never ends, so its socket is never handed
+      // on — and an HTTP/2 stream that was reset before it got here, whose
+      // request has already emitted its only `close`.
+      if (isUnwritable(req, res)) {
+        if (res.socket === null && !res.writableEnded) {
+          res.writeHead(503, {
+            "Content-Type": "text/plain; charset=utf-8",
+            Connection: "close",
+          });
+          res.end("Service Unavailable");
+        }
+
+        return;
+      }
+
       const { httpVersion, socket } = req;
       const isHttp1 = !(Number.parseInt(httpVersion, 10) >= 2);
 
@@ -168,7 +213,21 @@ function createEventStream(heartbeat, logger, cors, token = false) {
       }
 
       if (onConnectFn) {
-        onConnectFn(res, req);
+        try {
+          onConnectFn(res, req);
+        } catch (error) {
+          // A listener that throws has not said this client may stay, so it
+          // does not: it is not left registered and published to.
+          disconnect();
+
+          throw error;
+        }
+
+        // Turned away by a listener: `client.end()`. Not every framework
+        // emits the request's `close` for a response ended this way.
+        if (res.writableEnded) {
+          disconnect();
+        }
       }
     },
     publish(payload) {

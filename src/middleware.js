@@ -37,6 +37,42 @@ const {
 /** @import { IncomingMessage, ServerResponse, NormalizedHeaders, OutputFileSystem } from "./index.js" */
 /** @import { Range } from "./utils.js" */
 
+/**
+ * @param {unknown} value a body
+ * @returns {boolean} true when it is a stream, which holds what it reads from open
+ */
+function isStream(value) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Buffer.isBuffer(value) &&
+    typeof (/** @type {import("stream").Readable} */ (value).pipe) ===
+      "function" &&
+    typeof (/** @type {import("stream").Readable} */ (value).destroy) ===
+      "function"
+  );
+}
+
+/**
+ * Has the response's connection closed, so nothing written to it can arrive?
+ * An HTTP/2 response is closed with its stream, and says so only there.
+ * @param {{ destroyed?: boolean, stream?: { destroyed?: boolean, closed?: boolean } }} outgoing the Node.js response
+ * @returns {boolean} true when it has closed
+ */
+function isResponseClosed(outgoing) {
+  if (outgoing.destroyed === true) {
+    return true;
+  }
+
+  const { stream } = outgoing;
+
+  return Boolean(
+    stream &&
+    typeof stream === "object" &&
+    (stream.destroyed === true || stream.closed === true),
+  );
+}
+
 const BYTES_RANGE_REGEXP = /^ *bytes/i;
 
 /**
@@ -545,6 +581,17 @@ function wrapper(context) {
     }
 
     /**
+     * Cut the response off, where there is one to cut.
+     */
+    function destroyOutgoing() {
+      const outgoing = getOutgoing(res);
+
+      if (outgoing && typeof outgoing.destroy === "function") {
+        outgoing.destroy();
+      }
+    }
+
+    /**
      * @returns {string | string[] | undefined} something when conditional get exist
      */
     function isConditionalGET() {
@@ -963,15 +1010,36 @@ function wrapper(context) {
           }
         }
 
-        const result = await etag(
-          isStrongETag
-            ? /** @type {Buffer | ReadStream} */ (bufferOrStream)
-            : extra.stats,
-        );
+        /** @type {{ hash: string, buffer?: Buffer }} */
+        let result;
 
-        // Because we already read stream, we can cache buffer to avoid extra read from fs
-        if (result.buffer) {
-          bufferOrStream = result.buffer;
+        // The file is only opened, and read, once the stream is: a file that
+        // can be stat'ed but not read fails here, not above.
+        try {
+          result = await etag(
+            isStrongETag
+              ? /** @type {Buffer | ReadStream} */ (bufferOrStream)
+              : extra.stats,
+          );
+        } catch (error) {
+          if (isStream(bufferOrStream)) {
+            destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
+          }
+
+          await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
+          return;
+        }
+
+        // A stream read for the tag is used up. It is read again for the
+        // body, rather than kept: kept, the whole file would be held in memory
+        // for every request until it is sent, and sent without waiting on the
+        // client — so a client that queues many requests and reads none could
+        // exhaust the server's memory. Read again, the body is piped, and
+        // reads no faster than the client takes it.
+        if (isStream(bufferOrStream)) {
+          bufferOrStream = undefined;
+          offset = 0;
+          len = size;
         }
 
         setResponseHeader(res, "ETag", result.hash);
@@ -1140,6 +1208,8 @@ function wrapper(context) {
       }
 
       if (context.options.modifyResponseData) {
+        const original = bufferOrStream;
+
         ({ data: bufferOrStream, byteLength } =
           context.options.modifyResponseData(
             req,
@@ -1148,6 +1218,12 @@ function wrapper(context) {
             /** @type {number} */
             (byteLength),
           ));
+
+        // Replaced, so nothing will read it: it is closed rather than left
+        // holding its file open.
+        if (original !== bufferOrStream && isStream(original)) {
+          destroyStream(/** @type {ReadStream} */ (original), true);
+        }
       }
 
       setResponseHeader(
@@ -1158,6 +1234,12 @@ function wrapper(context) {
       );
 
       if (method === "HEAD") {
+        // No body, so nothing will read the stream: closed, or every `HEAD`
+        // would hold a file open for the life of the process.
+        if (isStream(bufferOrStream)) {
+          destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
+        }
+
         if (!isPartialContent) {
           setStatusCode(res, 200);
         }
@@ -1180,6 +1262,18 @@ function wrapper(context) {
         return;
       }
 
+      const outgoing = getOutgoing(res);
+
+      // The client went away while the file was being found — an HTTP/2
+      // stream reset, or a request that waited on a build. Piped into a
+      // response that is closed, the stream would wait forever on a `drain`
+      // that never comes, holding its file open, and `finished()` never calls
+      // back for an HTTP/2 response closed before it was asked.
+      if (outgoing && isResponseClosed(outgoing)) {
+        destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
+        return;
+      }
+
       // Error handling
       /** @type {import("fs").ReadStream} */
       (bufferOrStream).on("error", (error) => {
@@ -1196,13 +1290,11 @@ function wrapper(context) {
         // not report the headers as sent, sending the page throws, and the
         // response is cut off here instead of the error going unhandled.
         errorHandler(error).catch(() => {
-          getOutgoing(res).destroy();
+          destroyOutgoing();
         });
       });
 
       pipe(res, /** @type {ReadStream} */ (bufferOrStream));
-
-      const outgoing = getOutgoing(res);
 
       if (outgoing) {
         // Response finished, cleanup
@@ -1219,7 +1311,26 @@ function wrapper(context) {
       }
     }
 
-    ready(context, processRequest, req);
+    // `ready` does not wait on what it calls, so a rejection here would go
+    // unhandled, and end the process. Answered as an error instead, or, when
+    // that is too late, by cutting the response off.
+    ready(
+      context,
+      () =>
+        processRequest().catch((error) => {
+          context.logger.error(
+            `Failed to serve "${getRequestURL(req)}": ${error && error.message}`,
+          );
+
+          return errorHandler(
+            /** @type {NodeJS.ErrnoException} */ (error),
+            "Internal Server Error",
+          ).catch(() => {
+            destroyOutgoing();
+          });
+        }),
+      req,
+    );
   };
 }
 
