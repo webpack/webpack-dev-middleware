@@ -21,9 +21,10 @@ import {
  * client entries it added. A build with real modules is in
  * `inject-client-build.test.js`.
  * @param {EXPECTED_OBJECT} compiler compiler
+ * @param {{ rspack?: boolean }=} options `rspack` for a compilation as Rspack's, which has no dependency factories
  * @returns {Promise<{ name: string | undefined, request: string }[]>} the entries added, and to which entry point
  */
-async function addedEntries(compiler) {
+async function addedEntries(compiler, { rspack = false } = {}) {
   const tap = compiler.hooks.finishMake.taps.find(
     (/** @type {EXPECTED_OBJECT} */ item) =>
       item.name === "webpack-dev-middleware",
@@ -51,6 +52,8 @@ async function addedEntries(compiler) {
       ]),
     ),
     globalEntry: { dependencies: [], includeDependencies: [], options: {} },
+    // webpack's; Rspack's compilation has none.
+    dependencyFactories: rspack ? undefined : new Map(),
     moduleGraph: { getModule: () => undefined },
     /**
      * @param {string} _context context
@@ -1069,6 +1072,35 @@ describe("what injectHotClient leaves alone", () => {
     );
 
     expect(await addedEntries(instance)).toHaveLength(1);
+  });
+
+  it("adds an entry every entry point gets to a build with none", async () => {
+    // As 8.6 did: `entry: {}` is a build that has no client either.
+    const instance = compiler({ entry: {} });
+
+    injectHotClient(
+      [instance],
+      { path: "/__webpack_hmr", transport: "sse" },
+      logger,
+    );
+
+    const added = await addedEntries(instance);
+
+    expect(added).toHaveLength(1);
+    expect(added[0].name).toBeUndefined();
+  });
+
+  it("adds nothing to a build with no entry point in Rspack", async () => {
+    // Rspack panics on an entry added to a build that has none.
+    const instance = compiler({ entry: {} });
+
+    injectHotClient(
+      [instance],
+      { path: "/__webpack_hmr", transport: "sse" },
+      logger,
+    );
+
+    expect(await addedEntries(instance, { rspack: true })).toHaveLength(0);
   });
 
   it("sees the client an entry function returns", async () => {
