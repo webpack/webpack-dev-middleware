@@ -110,6 +110,18 @@ describe("adding the client in a build", () => {
     expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
   });
 
+  it("builds the client in a build with no entry point", async () => {
+    const compilation = await build(create({ entry: {} }));
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(
+      [...compilation.modules].some(
+        (module) =>
+          module.resource && module.resource.split("?", 1)[0] === CLIENT,
+      ),
+    ).toBe(true);
+  });
+
   it("sees the client through an alias", async () => {
     const compilation = await build(
       create({

@@ -1561,7 +1561,7 @@ function isClientRequest(request, context) {
  * `dashboard` where only `landing` has the client still needs one in
  * `dashboard`, or that page connects to nothing.
  * @param {import("webpack").Compilation} compilation compilation, after `make`
- * @returns {string[]} the names that need one
+ * @returns {string[] | null} the names that need one, or null when an entry every entry point gets has it already
  */
 function entriesWithoutClient(compilation) {
   const { context } = compilation.compiler;
@@ -1588,7 +1588,7 @@ function entriesWithoutClient(compilation) {
   const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
 
   if (globalEntry && globalEntry.dependencies.some(isClient)) {
-    return [];
+    return null;
   }
 
   return [...compilation.entries]
@@ -1609,6 +1609,29 @@ const HOT_PLUGIN_NAME = "webpack-dev-middleware";
  * @param {{ cannotAdd: () => void, nothingAdded: () => void }} report what to say when an entry point is left without the client, or when every one already had it
  */
 function addClientPerCompilation(compiler, entry, report) {
+  if (entry !== undefined) {
+    // What `EntryPlugin` registers for each compilation, which a configuration
+    // with no entry, as `entry: {}`, applies none of: without it the client's
+    // entry has no factory to be built with. Rspack keeps no such map.
+    const EntryDependency = compiler.webpack.EntryPlugin.createDependency(
+      entry,
+      { name: undefined },
+    ).constructor;
+
+    compiler.hooks.compilation.tap(
+      HOT_PLUGIN_NAME,
+      (compilation, { normalModuleFactory }) => {
+        const { dependencyFactories } = /** @type {EXPECTED_ANY} */ (
+          compilation
+        );
+
+        if (dependencyFactories && !dependencyFactories.has(EntryDependency)) {
+          dependencyFactories.set(EntryDependency, normalModuleFactory);
+        }
+      },
+    );
+  }
+
   compiler.hooks.finishMake.tapAsync(HOT_PLUGIN_NAME, (compilation, done) => {
     // A child compiler's compilation, such as html-webpack-plugin's, is not a
     // page.
@@ -1620,9 +1643,21 @@ function addClientPerCompilation(compiler, entry, report) {
 
     const names = [...compilation.entries.keys()];
     const missing = entriesWithoutClient(compilation);
+    // No entry point at all, as with `entry: {}`, is one without the client
+    // too: it goes in as an entry every entry point gets, as an entry a plugin
+    // adds later would.
+    // Rspack builds no entry it was not configured with, and panics on one
+    // added to a build that has none, so there it is left without, as before.
+    const needsClient =
+      missing !== null &&
+      (missing.length > 0 ||
+        (names.length === 0 &&
+          Boolean(
+            /** @type {EXPECTED_ANY} */ (compilation).dependencyFactories,
+          )));
 
-    if (entry === undefined || missing.length === 0) {
-      if (entry === undefined && missing.length > 0) {
+    if (entry === undefined || !needsClient) {
+      if (entry === undefined && needsClient) {
         report.cannotAdd();
       } else if (entry !== undefined && names.length > 0) {
         report.nothingAdded();
@@ -1635,7 +1670,10 @@ function addClientPerCompilation(compiler, entry, report) {
 
     // None has it: one entry every entry point gets. Some have it: a global
     // one would give those a second copy, so the others are named.
-    const targets = missing.length === names.length ? [undefined] : missing;
+    const targets =
+      /** @type {string[]} */ (missing).length === names.length
+        ? [undefined]
+        : /** @type {string[]} */ (missing);
 
     Promise.all(
       targets.map(
