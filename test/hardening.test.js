@@ -3,7 +3,7 @@ import http from "node:http";
 import http2 from "node:http2";
 import net from "node:net";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 
 import { createAdaptorServer } from "@hono/node-server";
 import { Hono } from "hono";
@@ -824,6 +824,184 @@ describe("hardening", () => {
 
       expect(range).toMatchObject({ status: 206, length: "1" });
       expect(range.body).toHaveLength(1);
+
+      await closeAll(instance, server);
+    });
+  });
+
+  describe("review", () => {
+    /**
+     * @param {number} port port
+     * @param {string} urlPath path
+     * @param {Record<string, string>=} headers headers
+     * @returns {Promise<{ status: number, headers: EXPECTED_ANY, body: Buffer, complete: boolean }>} response
+     */
+    const fetchBody = (port, urlPath, headers = {}) =>
+      new Promise((resolve) => {
+        http
+          .get({ port, path: urlPath, headers }, (res) => {
+            /** @type {Buffer[]} */
+            const chunks = [];
+
+            res.on("data", (chunk) => chunks.push(chunk));
+            res.on("end", () =>
+              resolve({
+                status: /** @type {number} */ (res.statusCode),
+                headers: res.headers,
+                body: Buffer.concat(chunks),
+                complete: res.complete,
+              }),
+            );
+            res.on("error", () =>
+              resolve({
+                status: /** @type {number} */ (res.statusCode),
+                headers: res.headers,
+                body: Buffer.concat(chunks),
+                complete: false,
+              }),
+            );
+          })
+          .on("error", () =>
+            resolve({
+              status: 0,
+              headers: {},
+              body: Buffer.alloc(0),
+              complete: false,
+            }),
+          );
+      });
+
+    it("keeps the source of a stream modifyResponseData wraps", async () => {
+      const instance = middleware(compilerFor("wrap"), {
+        modifyResponseData: (req, res, data, byteLength) => ({
+          data: /** @type {EXPECTED_ANY} */ (data).pipe(new PassThrough()),
+          byteLength,
+        }),
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const expected = instance.context.outputFileSystem.readFileSync(
+        path.resolve(__dirname, "./outputs/hardening-wrap/bundle.js"),
+      );
+      const response = await fetchBody(port, "/bundle.js");
+
+      expect(response.status).toBe(200);
+      expect(response.body.equals(expected)).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
+    it("closes the stream when modifyResponseData throws", async () => {
+      /** @type {EXPECTED_ANY} */
+      let handed;
+      const instance = middleware(compilerFor("modify-throws"), {
+        modifyResponseData: (req, res, data, byteLength) => {
+          // The asset, not the error page that answers the failure.
+          if (Buffer.isBuffer(data)) {
+            return { data, byteLength };
+          }
+
+          handed = data;
+
+          throw new Error("hook failed");
+        },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const response = await fetchBody(port, "/bundle.js");
+
+      expect(response.status).toBe(500);
+      expect(handed.destroyed).toBe(true);
+      expect(uncaught).toEqual([]);
+
+      await closeAll(instance, server);
+    });
+
+    it("cuts off a body that changed after its strong ETag was computed", async () => {
+      const instance = middleware(compilerFor("etag-changed"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-etag-changed/bundle.js",
+      );
+      const before = ofs.readFileSync(file);
+      const original = ofs.createReadStream;
+      let opened = 0;
+
+      ofs.createReadStream = (...args) => {
+        opened++;
+
+        // A rebuild writes the file between the read for the tag and the
+        // read for the body: same length, other bytes.
+        if (opened === 2) {
+          ofs.writeFileSync(file, Buffer.alloc(before.byteLength, 120));
+        }
+
+        return original.apply(ofs, args);
+      };
+
+      const response = await fetchBody(port, "/bundle.js");
+
+      ofs.createReadStream = original;
+
+      // Never the new bytes as a whole response under the old tag: an error
+      // when the change is found before anything was sent, otherwise a body
+      // cut off short.
+      expect(response.status === 500 || !response.complete).toBe(true);
+      expect(response.body.equals(Buffer.alloc(before.byteLength, 120))).toBe(
+        false,
+      );
+
+      await closeAll(instance, server);
+    });
+
+    it("falls back to the whole file on a stale If-Range without streams", async () => {
+      const { createReadStream, ...withoutStreams } = fs;
+      const instance = middleware(compilerFor("no-streams"), {
+        outputFileSystem: /** @type {EXPECTED_ANY} */ (withoutStreams),
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const expected = fs.readFileSync(
+        path.resolve(__dirname, "./outputs/hardening-no-streams/bundle.js"),
+      );
+      const whole = await fetchBody(port, "/bundle.js");
+      const range = await fetchBody(port, "/bundle.js", {
+        range: "bytes=1-2",
+      });
+      const stale = await fetchBody(port, "/bundle.js", {
+        range: "bytes=1-2",
+        "if-range": '"stale"',
+      });
+
+      expect(whole.status).toBe(200);
+      expect(whole.body.equals(expected)).toBe(true);
+
+      expect(range.status).toBe(206);
+      expect(range.body.equals(expected.subarray(1, 3))).toBe(true);
+      // The tag is the representation's, whatever part of it was sent.
+      expect(range.headers.etag).toBe(whole.headers.etag);
+
+      expect(stale.status).toBe(200);
+      expect(stale.body.equals(expected)).toBe(true);
+      expect(stale.headers["content-length"]).toBe(String(expected.byteLength));
 
       await closeAll(instance, server);
     });
