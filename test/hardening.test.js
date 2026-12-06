@@ -742,4 +742,90 @@ describe("hardening", () => {
       );
     });
   });
+
+  describe("bugs", () => {
+    /**
+     * @param {number} port port
+     * @param {string} urlPath path
+     * @param {Record<string, string>=} headers headers
+     * @param {string=} method method
+     * @returns {Promise<{ status: number, length: string | undefined, body: string }>} response
+     */
+    const fetchRaw = (port, urlPath, headers = {}, method = "GET") =>
+      new Promise((resolve, reject) => {
+        http
+          .request({ port, path: urlPath, headers, method }, (res) => {
+            let body = "";
+
+            res.on("data", (chunk) => {
+              body += chunk;
+            });
+            res.on("end", () =>
+              resolve({
+                status: /** @type {number} */ (res.statusCode),
+                length: res.headers["content-length"],
+                body,
+              }),
+            );
+          })
+          .on("error", reject)
+          .end();
+      });
+
+    it("answers what it does not serve when mounted with no next", async () => {
+      const instance = middleware(compilerFor("no-next"));
+      // As the README mounts it for `attach`.
+      const server = http.createServer(/** @type {EXPECTED_ANY} */ (instance));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      expect(await fetchRaw(port, "/missing.js")).toEqual({
+        status: 404,
+        length: "9",
+        body: "Not Found",
+      });
+      expect(await fetchRaw(port, "/missing.js", {}, "HEAD")).toEqual({
+        status: 404,
+        length: "9",
+        body: "",
+      });
+      expect((await fetchRaw(port, "/bundle.js")).status).toBe(200);
+      expect(uncaught).toEqual([]);
+
+      await closeAll(instance, server);
+    });
+
+    it("sends one byte for a one-byte file and for the range 0-0", async () => {
+      const instance = middleware(compilerFor("one-byte"));
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const output = path.resolve(__dirname, "./outputs/hardening-one-byte");
+
+      ofs.writeFileSync(path.join(output, "one.txt"), "x");
+      ofs.writeFileSync(path.join(output, "empty.txt"), "");
+
+      expect(await fetchRaw(port, "/one.txt")).toMatchObject({
+        status: 200,
+        length: "1",
+        body: "x",
+      });
+      expect(await fetchRaw(port, "/empty.txt")).toMatchObject({
+        status: 200,
+        length: "0",
+        body: "",
+      });
+
+      const range = await fetchRaw(port, "/bundle.js", { range: "bytes=0-0" });
+
+      expect(range).toMatchObject({ status: 206, length: "1" });
+      expect(range.body).toHaveLength(1);
+
+      await closeAll(instance, server);
+    });
+  });
 });

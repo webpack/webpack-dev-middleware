@@ -613,36 +613,37 @@ function finish(res, data) {
  * @param {string} filename filename
  * @param {OutputFileSystem} outputFileSystem output file system
  * @param {number} start start
- * @param {number} end end
+ * @param {number} end end, inclusive
+ * @param {number=} length how many bytes that is, which `start` and `end` cannot say for an empty file: both are `0` for it, as for a one-byte file or the range `0-0`
  * @returns {{ bufferOrStream: (Buffer | import("fs").ReadStream), byteLength: number }} result with buffer or stream and byte length
  */
-function createReadStreamOrReadFile(filename, outputFileSystem, start, end) {
-  /** @type {string | Buffer | import("fs").ReadStream} */
-  let bufferOrStream;
-  /** @type {number} */
-  let byteLength;
-
+function createReadStreamOrReadFile(
+  filename,
+  outputFileSystem,
+  start,
+  end,
+  length = end - start + 1,
+) {
   // Stream logic
   const isFsSupportsStream =
     typeof outputFileSystem.createReadStream === "function";
 
   if (isFsSupportsStream) {
-    bufferOrStream =
-      /** @type {import("fs").createReadStream} */
-      (outputFileSystem.createReadStream)(filename, {
-        start,
-        end,
-      });
-
-    byteLength = end === 0 ? 0 : end - start + 1;
-  } else {
-    bufferOrStream = outputFileSystem.readFileSync(filename);
-    ({ byteLength } = bufferOrStream);
-
-    byteLength = bufferOrStream.byteLength;
+    return {
+      bufferOrStream:
+        /** @type {import("fs").createReadStream} */
+        (outputFileSystem.createReadStream)(filename, { start, end }),
+      byteLength: length,
+    };
   }
 
-  return { bufferOrStream, byteLength };
+  // Cut to the range, as the stream is: the whole file under the length and
+  // `Content-Range` of a part of it would be a malformed response.
+  const buffer = outputFileSystem
+    .readFileSync(filename)
+    .subarray(start, start + length);
+
+  return { bufferOrStream: buffer, byteLength: buffer.byteLength };
 }
 
 /**
@@ -1945,7 +1946,7 @@ function injectHotClient(compilers, options, logger) {
 
   // A token only reaches the browser on the client entry this adds, so a
   // required one with none added refuses every client. Said rather than left
-  // as a \`403\` with no explanation, once — and without the token itself in
+  // as a `403` with no explanation, once — and without the token itself in
   // it: a minted one is different every run, so printing it would invite
   // pasting a value that is already stale, and infrastructure warnings travel
   // into CI output, where a secret has no business being.

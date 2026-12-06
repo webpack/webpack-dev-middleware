@@ -361,6 +361,47 @@ const statuses = {
   500: "Internal Server Error",
 };
 
+/**
+ * Answer what nothing after the middleware is there to: `404` for a request
+ * it does not serve, the error's own status, or `500`, for an error.
+ * @param {IncomingMessage} req request
+ * @param {ServerResponse} res response
+ * @param {(Error & { statusCode?: number, status?: number })=} err error
+ */
+function finalHandler(req, res, err) {
+  if (getHeadersSent(res)) {
+    const outgoing = getOutgoing(res);
+
+    if (outgoing && typeof outgoing.destroy === "function") {
+      outgoing.destroy();
+    }
+
+    return;
+  }
+
+  let status = 404;
+
+  if (err) {
+    const own = err.statusCode || err.status;
+
+    status = typeof own === "number" && own >= 400 && own < 600 ? own : 500;
+  }
+
+  const body = Buffer.from(statuses[status] || String(status), "utf8");
+
+  for (const name of getResponseHeaders(res)) {
+    removeResponseHeader(res, name);
+  }
+
+  setStatusCode(res, status);
+  setResponseHeader(res, "Content-Type", "text/plain; charset=utf-8");
+  setResponseHeader(res, "Content-Security-Policy", "default-src 'none'");
+  setResponseHeader(res, "X-Content-Type-Options", "nosniff");
+  setResponseHeader(res, "Content-Length", body.byteLength);
+
+  finish(res, getRequestMethod(req) === "HEAD" ? undefined : body);
+}
+
 const parseRangeHeaders = memorize(
   /**
    * @param {string} value value
@@ -418,7 +459,21 @@ function ready(context, callback, req) {
  * @returns {import("./index.js").Middleware<Request, Response>} wrapper
  */
 function wrapper(context) {
-  return async function middleware(req, res, next) {
+  return async function middleware(req, res, nextFn) {
+    // Mounted with nothing after it — `http.createServer(instance)`, as the
+    // README shows for `attach` — there is no `next` to hand a request the
+    // middleware does not serve, or an error, to. It is answered here instead,
+    // as a final handler would.
+    const next =
+      typeof nextFn === "function"
+        ? nextFn
+        : /** @type {import("./index.js").NextFunction} */ (
+            (
+              /** @type {(Error & { statusCode?: number, status?: number })=} */ err,
+            ) => {
+              finalHandler(req, res, err);
+            }
+          );
     // Intercept the Server-Sent Events handshake when the `hot` option is
     // enabled. `GET` only: a `HEAD` (or any other method) would be handed a
     // body and left hanging on a stream it cannot read.
@@ -1001,6 +1056,7 @@ function wrapper(context) {
               extra.outputFileSystem,
               start,
               end,
+              len,
             );
 
             ({ bufferOrStream, byteLength } = result);
@@ -1200,6 +1256,7 @@ function wrapper(context) {
             extra.outputFileSystem,
             start,
             end,
+            len,
           ));
         } catch (error) {
           await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
