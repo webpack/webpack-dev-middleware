@@ -297,6 +297,31 @@ describe("hardening", () => {
       await closeAll(instance, server);
     });
 
+    it("reports a read failure for a HEAD request on a file system without streams", async () => {
+      const instance = middleware(compilerFor("head-no-stream"));
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const { createReadStream, readFileSync } = ofs;
+
+      ofs.createReadStream = undefined;
+      ofs.readFileSync = () => {
+        throw new Error("read failed");
+      };
+
+      const { status } = await fetchBody(port, "/bundle.js", {}, "HEAD");
+
+      ofs.createReadStream = createReadStream;
+      ofs.readFileSync = readFileSync;
+
+      expect(status).toBe(500);
+
+      await closeAll(instance, server);
+    });
+
     it("closes a stream modifyResponseData replaced", async () => {
       /** @type {EXPECTED_ANY} */
       let replaced;

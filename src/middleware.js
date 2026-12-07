@@ -214,9 +214,9 @@ function sentUnchanged(source, outputFileSystem, filename, stats) {
 }
 
 /**
- * Strong `ETag`s, computed once per version of a file — its path, size,
- * modification time and inode — rather than by reading the whole file for
- * every request. Requests that arrive while one is computed share it, and a
+ * Strong `ETag`s, reused while a version of a file — its path, size,
+ * modification time and inode — is unchanged and still cached, rather than
+ * computed by reading the whole file for every request. Requests that arrive while one is computed share it, and a
  * failed one is not kept. Bounded, so old versions fall out.
  * @returns {(filename: string, extra: Extra) => Promise<string>} the tag of a file
  */
@@ -228,10 +228,11 @@ function createStrongTags() {
      * @param {string} key the version
      * @param {string} filename the file
      * @param {OutputFileSystem} outputFileSystem output file system
-     * @param {number} size its size
+     * @param {FSStats} stats the version the tag is for
      * @returns {Promise<string>} its tag
      */
-    (key, filename, outputFileSystem, size) => {
+    (key, filename, outputFileSystem, stats) => {
+      const { size } = stats;
       const { bufferOrStream } = createReadStreamOrReadFile(
         filename,
         outputFileSystem,
@@ -240,9 +241,20 @@ function createStrongTags() {
         size,
       );
 
-      return etag(bufferOrStream).then(
-        ({ hash }) => hash,
-        (error) => {
+      return etag(bufferOrStream)
+        .then(async ({ hash }) => {
+          // Kept only if what was read is the version the key names: a file
+          // written between the stat and the read would otherwise leave its
+          // tag under the old version's key.
+          const now = await stat(outputFileSystem, filename);
+
+          if (!now || !isSameVersion(stats, now)) {
+            throw changedError(filename);
+          }
+
+          return hash;
+        })
+        .catch((error) => {
           cache.delete(key);
 
           if (isStream(bufferOrStream)) {
@@ -250,8 +262,7 @@ function createStrongTags() {
           }
 
           throw error;
-        },
-      );
+        });
     },
     { cache },
   );
@@ -261,7 +272,7 @@ function createStrongTags() {
       `${filename}\0${stats.size}\0${stats.mtime.getTime()}\0${stats.ino}`,
       filename,
       outputFileSystem,
-      stats.size,
+      stats,
     );
 }
 
@@ -1314,8 +1325,14 @@ function wrapper(context) {
         [start, end] = calcStartAndEnd(offset, len);
 
         try {
-          if (method === "HEAD" && !context.options.modifyResponseData) {
-            // Nothing will be sent or handed to a hook: not even opened.
+          if (
+            method === "HEAD" &&
+            !context.options.modifyResponseData &&
+            typeof extra.outputFileSystem.createReadStream === "function"
+          ) {
+            // Nothing will be sent or handed to a hook: not even opened. Only
+            // where the body would be a stream, which a `HEAD` never reads
+            // either; a file system that reads whole still reports a failure.
             byteLength = len;
           } else {
             ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
