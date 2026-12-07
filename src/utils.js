@@ -584,8 +584,11 @@ function pipe(res, bufferOrStream) {
  * @returns {void}
  */
 function send(res, bufferOrString) {
-  // Pseudo API and Express API and Koa API
-  if (typeof res.send === "function") {
+  // The `send` a framework wrapper puts next to its `finish`, for Koa, Hapi,
+  // Hono and the like. Not Express's own: it would add an `ETag` of its own,
+  // even with `etag` off, and answer `304`s by it, which a body sent as a
+  // stream never gets.
+  if (typeof res.send === "function" && typeof res.finish === "function") {
     res.send(bufferOrString);
     return;
   }

@@ -7,6 +7,7 @@ import { PassThrough, Readable } from "node:stream";
 
 import { createAdaptorServer } from "@hono/node-server";
 import { Hono } from "hono";
+import webpack from "webpack";
 import { WebSocketServer } from "ws";
 
 import openEditorUrl from "../client-src/utils/open-editor-url";
@@ -35,6 +36,12 @@ const WS_HANDSHAKE =
 function compilerFor(name, extra = {}) {
   return getCompiler({
     ...webpackConfig,
+    // Over the size up to which files are read whole: these tests are about
+    // what happens to the stream a bigger file is sent as.
+    plugins: [
+      ...(webpackConfig.plugins || []),
+      new webpack.BannerPlugin({ banner: "x".repeat(64 * 1024) }),
+    ],
     output: {
       ...webpackConfig.output,
       path: path.resolve(__dirname, `./outputs/hardening-${name}`),
@@ -257,6 +264,120 @@ describe("hardening", () => {
   });
 
   describe("serving assets", () => {
+    /**
+     * A server for a small file, up to the size that is read whole.
+     * @param {string} name output folder
+     * @param {EXPECTED_ANY=} options middleware options
+     * @returns {Promise<EXPECTED_ANY>} instance, server, port, file system and the file's content
+     */
+    async function smallFileServer(name, options = {}) {
+      const instance = middleware(compilerFor(name), options);
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const content = Buffer.from("small ".repeat(1000));
+
+      ofs.writeFileSync(
+        path.resolve(__dirname, `./outputs/hardening-${name}/small.js`),
+        content,
+      );
+
+      return { instance, server, port, ofs, content };
+    }
+
+    it("reads a small file whole, in one call, rather than streaming it", async () => {
+      const { instance, server, port, ofs, content } =
+        await smallFileServer("small");
+      const { createReadStream } = ofs;
+      let streamed = 0;
+
+      ofs.createReadStream = (...args) => {
+        streamed++;
+
+        return createReadStream.apply(ofs, args);
+      };
+
+      const whole = await fetchBody(port, "/small.js");
+      const part = await fetchBody(port, "/small.js", { range: "bytes=6-10" });
+
+      ofs.createReadStream = createReadStream;
+
+      expect(streamed).toBe(0);
+      expect(whole.status).toBe(200);
+      expect(whole.body.equals(content)).toBe(true);
+      expect(Number(whole.headers["content-length"])).toBe(content.length);
+      expect(part.status).toBe(206);
+      expect(part.text).toBe("small");
+      expect(part.headers["content-range"]).toBe(
+        `bytes 6-10/${content.length}`,
+      );
+
+      await closeAll(instance, server);
+    });
+
+    it("hands modifyResponseData a small file as a buffer", async () => {
+      /** @type {EXPECTED_ANY} */
+      let handed;
+      const { instance, server, port, content } = await smallFileServer(
+        "small-modify",
+        {
+          modifyResponseData: (req, res, data, byteLength) => {
+            handed = data;
+
+            return { data, byteLength };
+          },
+        },
+      );
+
+      const { status, body } = await fetchBody(port, "/small.js");
+
+      expect(status).toBe(200);
+      expect(Buffer.isBuffer(handed)).toBe(true);
+      expect(body.equals(content)).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
+    it("answers a small file shortened before it is read with a 500", async () => {
+      const { instance, server, port, ofs } =
+        await smallFileServer("small-shortened");
+      const { readFile } = ofs;
+
+      // Written shorter by a rebuild between its stat and its read.
+      ofs.readFile = (file, callback) => callback(null, Buffer.from("small"));
+
+      const whole = await fetchBody(port, "/small.js");
+      const part = await fetchBody(port, "/small.js", {
+        range: "bytes=0-99",
+      });
+
+      ofs.readFile = readFile;
+
+      expect(whole.status).toBe(500);
+      expect(part.status).toBe(500);
+
+      await closeAll(instance, server);
+    });
+
+    it("answers a failed read of a small file with a 500", async () => {
+      const { instance, server, port, ofs } =
+        await smallFileServer("small-error");
+      const { readFile } = ofs;
+
+      ofs.readFile = (file, callback) => callback(new Error("read failed"));
+
+      const { status } = await fetchBody(port, "/small.js");
+
+      ofs.readFile = readFile;
+
+      expect(status).toBe(500);
+
+      await closeAll(instance, server);
+    });
+
     it("opens no file for a HEAD request", async () => {
       const instance = middleware(compilerFor("head"));
       const server = http.createServer((req, res) => instance(req, res));
@@ -1130,8 +1251,12 @@ describe("hardening", () => {
 
         // Written as the first request's tag is read, then between the second
         // request's tag and its body.
+        // Fixed times a minute apart: two writes in one millisecond would
+        // otherwise leave the file at the same version.
         if (++reads === 1 || reads === 3) {
-          ofs.utimesSync(file, new Date(), new Date(Date.now() + 60000));
+          const modified = new Date(Date.now() + reads * 60000);
+
+          ofs.utimesSync(file, modified, modified);
         }
 
         return content;
