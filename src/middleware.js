@@ -78,53 +78,6 @@ function destroyOutgoing(res) {
   }
 }
 
-/**
- * Pass a body through, but hold its last chunk back until the file is known
- * to be the one its strong `ETag` was computed from — the file is read once
- * for the tag and again for the body, and a rebuild can write it in between.
- * Changed, the stream fails before its last chunk, so the response is cut off
- * short rather than sent whole under the tag of another version.
- * @param {import("stream").Readable} source the body
- * @param {OutputFileSystem} outputFileSystem output file system
- * @param {string} filename the file
- * @param {FSStats} stats the file as it was before the tag was computed
- * @returns {import("stream").Readable} the body, checked
- */
-function sentUnchanged(source, outputFileSystem, filename, stats) {
-  /** @type {Buffer | undefined} */
-  let held;
-
-  const checked = new Transform({
-    transform(chunk, encoding, callback) {
-      const previous = held;
-
-      held = chunk;
-      callback(null, previous);
-    },
-    flush(callback) {
-      outputFileSystem.stat(filename, (error, now) => {
-        if (error) {
-          callback(error);
-        } else if (!now || !isSameVersion(stats, now)) {
-          callback(
-            new Error(
-              `"${filename}" changed while it was being sent, so it no longer matches its strong ETag.`,
-            ),
-          );
-        } else {
-          callback(null, held);
-        }
-      });
-    },
-  });
-
-  // Destroying either end destroys the other, so the file is closed however
-  // the body ends.
-  pipeline(source, checked, () => {});
-
-  return checked;
-}
-
 const BYTES_RANGE_REGEXP = /^ *bytes/i;
 
 /**
@@ -206,6 +159,110 @@ function stat(outputFileSystem, filename) {
       }
     });
   });
+}
+
+/**
+ * An error for a body that is not the version its strong `ETag` describes.
+ * @param {string} filename the file
+ * @returns {Error} the error
+ */
+function changedError(filename) {
+  return new Error(
+    `"${filename}" changed while it was being sent, so it no longer matches its strong ETag.`,
+  );
+}
+
+/**
+ * Pass a body through, but hold its last chunk back until the file is known
+ * to be the one its strong `ETag` describes — the tag comes from an earlier
+ * read, and a rebuild can write the file in between. Changed, the stream
+ * fails before its last chunk, so the response is cut off short rather than
+ * sent whole under the tag of another version.
+ * @param {import("stream").Readable} source the body
+ * @param {OutputFileSystem} outputFileSystem output file system
+ * @param {string} filename the file
+ * @param {FSStats} stats the file as it was before the tag was computed
+ * @returns {import("stream").Readable} the body, checked
+ */
+function sentUnchanged(source, outputFileSystem, filename, stats) {
+  /** @type {Buffer | undefined} */
+  let held;
+
+  const checked = new Transform({
+    transform(chunk, encoding, callback) {
+      const previous = held;
+
+      held = chunk;
+      callback(null, previous);
+    },
+    flush(callback) {
+      stat(outputFileSystem, filename).then(
+        (now) =>
+          now && isSameVersion(stats, now)
+            ? callback(null, held)
+            : callback(changedError(filename)),
+        callback,
+      );
+    },
+  });
+
+  // Destroying either end destroys the other, so the file is closed however
+  // the body ends.
+  pipeline(source, checked, () => {});
+
+  return checked;
+}
+
+/**
+ * Strong `ETag`s, computed once per version of a file — its path, size,
+ * modification time and inode — rather than by reading the whole file for
+ * every request. Requests that arrive while one is computed share it, and a
+ * failed one is not kept. Bounded, so old versions fall out.
+ * @returns {(filename: string, extra: Extra) => Promise<string>} the tag of a file
+ */
+function createStrongTags() {
+  /** @type {Map<string, { data: Promise<string> }>} */
+  const cache = new Map();
+  const tagOf = memorize(
+    /**
+     * @param {string} key the version
+     * @param {string} filename the file
+     * @param {OutputFileSystem} outputFileSystem output file system
+     * @param {number} size its size
+     * @returns {Promise<string>} its tag
+     */
+    (key, filename, outputFileSystem, size) => {
+      const { bufferOrStream } = createReadStreamOrReadFile(
+        filename,
+        outputFileSystem,
+        0,
+        Math.max(size - 1, 0),
+        size,
+      );
+
+      return etag(bufferOrStream).then(
+        ({ hash }) => hash,
+        (error) => {
+          cache.delete(key);
+
+          if (isStream(bufferOrStream)) {
+            destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
+          }
+
+          throw error;
+        },
+      );
+    },
+    { cache },
+  );
+
+  return (filename, { stats, outputFileSystem }) =>
+    tagOf(
+      `${filename}\0${stats.size}\0${stats.mtime.getTime()}\0${stats.ino}`,
+      filename,
+      outputFileSystem,
+      stats.size,
+    );
 }
 
 /**
@@ -503,6 +560,8 @@ function ready(context, callback, req) {
  * @returns {import("./index.js").Middleware<Request, Response>} wrapper
  */
 function wrapper(context) {
+  const strongTag = createStrongTags();
+
   return async function middleware(req, res, nextFn) {
     // Mounted with nothing after it — `http.createServer(instance)`, as the
     // README shows for `attach` — there is no `next` to hand a request the
@@ -1055,76 +1114,31 @@ function wrapper(context) {
       let bufferOrStream;
       /** @type {number | undefined} */
       let byteLength;
-      // The whole file, when a strong `ETag` was computed from it without
-      // streams: the body is cut from it rather than read again.
-      /** @type {Buffer | undefined} */
-      let wholeBuffer;
-      // Whether a strong `ETag` was computed from a stream, so the body is read
-      // again and has to be checked against the version that was tagged.
-      let isTaggedFromStream = false;
+      // Whether the body has to be checked against the version of the file
+      // its strong `ETag` describes, which came from another read.
+      let isStronglyTagged = false;
 
       const rangeHeader = getRangeHeader();
 
       if (context.options.cache.etag && !getResponseHeader(res, "ETag")) {
-        const isStrongETag = context.options.cache.etag === "strong";
+        isStronglyTagged = context.options.cache.etag === "strong";
 
-        // TODO cache strong etag generation?
-        if (isStrongETag) {
-          // The whole file, whatever range was asked for: the tag validates
-          // the representation, so a `206` carries the same one as a `200`,
-          // and an `If-Range` that turns the range down still has the whole
-          // file to fall back on.
-          [start, end] = calcStartAndEnd(0, size);
+        let hash;
 
-          try {
-            ({ bufferOrStream } = createReadStreamOrReadFile(
-              filename,
-              extra.outputFileSystem,
-              start,
-              end,
-              size,
-            ));
-          } catch (error) {
-            await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
-            return;
-          }
-        }
-
-        /** @type {{ hash: string }} */
-        let result;
-
-        // The file is only opened, and read, once the stream is: a file that
-        // can be stat'ed but not read fails here, not above.
+        // A strong tag is of the whole file, whatever range was asked for: it
+        // validates the representation, so a `206` carries the same one as a
+        // `200`. The file is only opened and read once its stream is, so a
+        // file that can be stat'ed but not read fails here.
         try {
-          result = await etag(
-            isStrongETag
-              ? /** @type {Buffer | ReadStream} */ (bufferOrStream)
-              : extra.stats,
-          );
+          hash = isStronglyTagged
+            ? await strongTag(filename, extra)
+            : (await etag(extra.stats)).hash;
         } catch (error) {
-          if (isStream(bufferOrStream)) {
-            destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
-          }
-
           await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
           return;
         }
 
-        // A stream read for the tag is used up. It is read again for the
-        // body, rather than kept: kept, the whole file would be held in memory
-        // for every request until it is sent, and sent without waiting on the
-        // client — so a client that queues many requests and reads none could
-        // exhaust the server's memory. Read again, the body is piped, and
-        // reads no faster than the client takes it.
-        if (isStream(bufferOrStream)) {
-          isTaggedFromStream = true;
-        } else if (Buffer.isBuffer(bufferOrStream)) {
-          wholeBuffer = bufferOrStream;
-        }
-
-        bufferOrStream = undefined;
-
-        setResponseHeader(res, "ETag", result.hash);
+        setResponseHeader(res, "ETag", hash);
       }
 
       if (
@@ -1229,9 +1243,6 @@ function wrapper(context) {
                 size,
                 /** @type {string | undefined} */
                 (getResponseHeader(res, "Content-Type")),
-                // Whole when a strong `ETag` read it already without
-                // streams, so each part is cut from it rather than read again.
-                wholeBuffer,
               ));
           } catch (error) {
             await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
@@ -1268,36 +1279,43 @@ function wrapper(context) {
         }
       }
 
-      // When strong Etag generation is enabled we already read file, so we can skip extra fs call
+      // Already the body when it is `multipart/byteranges`.
       if (!bufferOrStream) {
         [start, end] = calcStartAndEnd(offset, len);
 
-        if (wholeBuffer) {
-          bufferOrStream = wholeBuffer.subarray(start, start + len);
-          byteLength = bufferOrStream.byteLength;
-        } else {
-          try {
-            ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
-              filename,
-              extra.outputFileSystem,
-              start,
-              end,
-              len,
-            ));
-          } catch (error) {
-            await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
-            return;
-          }
+        try {
+          ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
+            filename,
+            extra.outputFileSystem,
+            start,
+            end,
+            len,
+          ));
+        } catch (error) {
+          await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
+          return;
         }
       }
 
-      if (isTaggedFromStream && method !== "HEAD" && isStream(bufferOrStream)) {
-        bufferOrStream = sentUnchanged(
-          /** @type {import("stream").Readable} */ (bufferOrStream),
-          extra.outputFileSystem,
-          filename,
-          extra.stats,
-        );
+      // A strong tag came from another read, and a rebuild can write the file
+      // in between: the body is checked against the version it describes. A
+      // stream, as it is sent; a buffer, read whole already, before it is.
+      if (isStronglyTagged && method !== "HEAD") {
+        if (isStream(bufferOrStream)) {
+          bufferOrStream = sentUnchanged(
+            /** @type {import("stream").Readable} */ (bufferOrStream),
+            extra.outputFileSystem,
+            filename,
+            extra.stats,
+          );
+        } else {
+          const now = await stat(extra.outputFileSystem, filename);
+
+          if (!now || !isSameVersion(extra.stats, now)) {
+            await errorHandler(changedError(filename));
+            return;
+          }
+        }
       }
 
       // The stream `modifyResponseData` was handed, when it handed back

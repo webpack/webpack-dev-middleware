@@ -979,5 +979,55 @@ describe("hardening", () => {
 
       await closeAll(instance, server);
     });
+
+    it("computes a strong ETag once per version of a file", async () => {
+      const instance = middleware(compilerFor("etag-cache"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-etag-cache/bundle.js",
+      );
+      const original = ofs.createReadStream;
+      let opened = 0;
+
+      ofs.createReadStream = (...args) => {
+        opened++;
+
+        return original.apply(ofs, args);
+      };
+
+      const first = await fetchBody(port, "/bundle.js");
+      const [second, third] = await Promise.all([
+        fetchBody(port, "/bundle.js"),
+        fetchBody(port, "/bundle.js"),
+      ]);
+
+      // One read for the tag, then one for each body.
+      expect(opened).toBe(4);
+      expect(second.headers.etag).toBe(first.headers.etag);
+      expect(third.headers.etag).toBe(first.headers.etag);
+
+      await delay(5);
+      ofs.writeFileSync(file, "changed");
+
+      const changed = await fetchBody(port, "/bundle.js");
+
+      ofs.createReadStream = original;
+
+      expect(changed.text).toBe("changed");
+      expect(changed.headers.etag).toBe(
+        (await entityTag(Buffer.from("changed"))).hash,
+      );
+      expect(changed.headers.etag).not.toBe(first.headers.etag);
+
+      await closeAll(instance, server);
+    });
   });
 });

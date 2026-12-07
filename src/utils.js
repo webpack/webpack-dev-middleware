@@ -653,13 +653,12 @@ function createReadStreamOrReadFile(
  *
  * Streamed one range after another when the file system can stream, so a
  * request for a few slices of a large asset reads only those; a buffer when it
- * cannot, or when the whole file was already read for a strong `ETag`.
+ * cannot.
  * @param {string} filename filename
  * @param {OutputFileSystem} outputFileSystem output file system
  * @param {Range[]} ranges the ranges, in the order asked for
  * @param {number} size the size of the whole file
  * @param {string | undefined} contentType the file's own `Content-Type`
- * @param {Buffer=} buffer the whole file, when it was already read
  * @returns {{ bufferOrStream: (Buffer | import("stream").Readable), byteLength: number, boundary: string }} the body, its length and the boundary between its parts
  */
 function createMultipartByteranges(
@@ -668,7 +667,6 @@ function createMultipartByteranges(
   ranges,
   size,
   contentType,
-  buffer,
 ) {
   const boundary = crypto.randomBytes(12).toString("hex");
   const heads = ranges.map((range, index) =>
@@ -685,10 +683,8 @@ function createMultipartByteranges(
     byteLength += heads[index].byteLength + (range.end - range.start + 1);
   }
 
-  const canStream = typeof outputFileSystem.createReadStream === "function";
-
-  if (buffer || !canStream) {
-    const whole = buffer || outputFileSystem.readFileSync(filename);
+  if (typeof outputFileSystem.createReadStream !== "function") {
+    const whole = outputFileSystem.readFileSync(filename);
     /** @type {Buffer[]} */
     const chunks = [];
 
@@ -1035,6 +1031,11 @@ function resolveCors(cors) {
   return (origin) => matchOrigin(origin, allowed);
 }
 
+// The schemes an `Origin` may have to be this server's own: over TLS, only
+// `https:`; otherwise either, for a proxy that terminates TLS in front of it.
+const SECURE_SCHEMES = ["https:"];
+const ANY_SCHEMES = ["http:", "https:"];
+
 /**
  * Is this request's origin the one it was sent to?
  *
@@ -1053,18 +1054,15 @@ function isSameOrigin(req, origin) {
     const url = new URL(origin);
 
     // `host` drops the scheme, and the port when it is the scheme's default,
-    // so `http://host` and `https://host` read the same. The scheme is
-    // compared too: a request that arrived over TLS was addressed to an
-    // `https:` origin. One that did not may still have been, through a proxy
-    // that terminates TLS in front of the server, so it allows either.
+    // so `http://host` and `https://host` read the same: the scheme is
+    // compared on its own.
     const isSecure = Boolean(
       /** @type {import("tls").TLSSocket | undefined} */ (req.socket)
         ?.encrypted,
     );
-    const schemes = isSecure ? ["https:"] : ["http:", "https:"];
 
     return (
-      schemes.includes(url.protocol) &&
+      (isSecure ? SECURE_SCHEMES : ANY_SCHEMES).includes(url.protocol) &&
       url.host === getRequestHeader(req, "host")
     );
   } catch {
