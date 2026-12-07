@@ -3324,6 +3324,11 @@ describe.each([
 
               return brokenStream;
             };
+
+          // Small files are read whole, with `readFile`: failed the same way.
+          instance.context.outputFileSystem.readFile = (file, callback) => {
+            callback(new Error("test"));
+          };
         });
 
         afterAll(async () => {
@@ -3392,6 +3397,14 @@ describe.each([
               throw error;
             };
           instance.context.outputFileSystem.createReadStream = null;
+
+          // Small files are read whole, with `readFile`: failed the same way.
+          instance.context.outputFileSystem.readFile = (file, callback) => {
+            const error = new Error("test");
+
+            error.code = "ENAMETOOLONG";
+            callback(error);
+          };
         });
 
         afterAll(async () => {
@@ -3467,6 +3480,14 @@ describe.each([
 
               return brokenStream;
             };
+
+          // Small files are read whole, with `readFile`: failed the same way.
+          instance.context.outputFileSystem.readFile = (file, callback) => {
+            const error = new Error("test");
+
+            error.code = "ENAMETOOLONG";
+            callback(error);
+          };
         });
 
         afterAll(async () => {
@@ -3617,6 +3638,11 @@ describe.each([
               throw new Error("test");
             };
           instance.context.outputFileSystem.createReadStream = null;
+
+          // Small files are read whole, with `readFile`: failed the same way.
+          instance.context.outputFileSystem.readFile = (file, callback) => {
+            callback(new Error("test"));
+          };
         });
 
         afterAll(async () => {
@@ -3883,6 +3909,25 @@ describe.each([
 
               return originalMethod(...args);
             };
+
+          const originalReadFile = instance.context.outputFileSystem.readFile;
+
+          // Small files are read whole, with `readFile`: failed the same way.
+          instance.context.outputFileSystem.readFile = function readFile(
+            file,
+            ...args
+          ) {
+            if (file.endsWith("image.svg")) {
+              const error = new Error("test");
+
+              error.code = "ENAMETOOLONG";
+              args[args.length - 1](error);
+
+              return;
+            }
+
+            originalReadFile.call(this, file, ...args);
+          };
         });
 
         afterAll(async () => {
@@ -4219,6 +4264,25 @@ describe.each([
 
               return originalMethod(...args);
             };
+
+          const originalReadFile = instance.context.outputFileSystem.readFile;
+
+          // Small files are read whole, with `readFile`: failed the same way.
+          instance.context.outputFileSystem.readFile = function readFile(
+            file,
+            ...args
+          ) {
+            if (file.endsWith("image.svg")) {
+              const error = new Error("test");
+
+              error.code = "ENAMETOOLONG";
+              args[args.length - 1](error);
+
+              return;
+            }
+
+            originalReadFile.call(this, file, ...args);
+          };
         });
 
         beforeEach(() => {

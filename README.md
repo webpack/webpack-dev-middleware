@@ -332,10 +332,11 @@ const configuration = {/* Webpack configuration */};
 const compiler = webpack(configuration);
 
 middleware(compiler, {
-  // Note - if you send the `Range` header you will have `ReadStream`,
-  // and for more than one range a `Readable` (not a `ReadStream`: it has no `path`)
-  // of the `multipart/byteranges` body
-  // Also `data` can be `string` or `Buffer`
+  // Note - `data` is a `Buffer` for a file up to 64 KiB, which is read whole,
+  // and a `ReadStream` of the file, or of the range the `Range` header asks
+  // for, for a bigger one. For more than one range it is a `Readable` (not a
+  // `ReadStream`: it has no `path`) of the `multipart/byteranges` body.
+  // Handle both: `data` can also be a `string`
   modifyResponseData: (req, res, data, byteLength) =>
     // Your logic
     // Don't use `res.end()` or `res.send()` here

@@ -175,6 +175,27 @@ function stat(outputFileSystem, filename) {
   });
 }
 
+// Files up to one stream chunk are read whole, in one call: setting up and
+// running a stream costs more than the read itself.
+const SMALL_FILE_SIZE = 64 * 1024;
+
+/**
+ * @param {OutputFileSystem} outputFileSystem output file system
+ * @param {string} filename the file
+ * @returns {Promise<Buffer>} its content
+ */
+function readFile(outputFileSystem, filename) {
+  return new Promise((resolve, reject) => {
+    outputFileSystem.readFile(filename, (error, content) => {
+      if (error) {
+        reject(error);
+      } else {
+        resolve(/** @type {Buffer} */ (content));
+      }
+    });
+  });
+}
+
 /**
  * An error for a body that is not the version its strong `ETag` describes.
  * @param {string} filename the file
@@ -1360,6 +1381,14 @@ function wrapper(context) {
             // where the body would be a stream, which a `HEAD` never reads
             // either; a file system that reads whole still reports a failure.
             byteLength = len;
+          } else if (
+            size <= SMALL_FILE_SIZE &&
+            typeof extra.outputFileSystem.readFile === "function"
+          ) {
+            bufferOrStream = (
+              await readFile(extra.outputFileSystem, filename)
+            ).subarray(start, start + len);
+            byteLength = bufferOrStream.byteLength;
           } else {
             ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
               filename,
