@@ -78,53 +78,6 @@ function destroyOutgoing(res) {
   }
 }
 
-/**
- * Pass a body through, but hold its last chunk back until the file is known
- * to be the one its strong `ETag` was computed from — the file is read once
- * for the tag and again for the body, and a rebuild can write it in between.
- * Changed, the stream fails before its last chunk, so the response is cut off
- * short rather than sent whole under the tag of another version.
- * @param {import("stream").Readable} source the body
- * @param {OutputFileSystem} outputFileSystem output file system
- * @param {string} filename the file
- * @param {FSStats} stats the file as it was before the tag was computed
- * @returns {import("stream").Readable} the body, checked
- */
-function sentUnchanged(source, outputFileSystem, filename, stats) {
-  /** @type {Buffer | undefined} */
-  let held;
-
-  const checked = new Transform({
-    transform(chunk, encoding, callback) {
-      const previous = held;
-
-      held = chunk;
-      callback(null, previous);
-    },
-    flush(callback) {
-      outputFileSystem.stat(filename, (error, now) => {
-        if (error) {
-          callback(error);
-        } else if (!now || !isSameVersion(stats, now)) {
-          callback(
-            new Error(
-              `"${filename}" changed while it was being sent, so it no longer matches its strong ETag.`,
-            ),
-          );
-        } else {
-          callback(null, held);
-        }
-      });
-    },
-  });
-
-  // Destroying either end destroys the other, so the file is closed however
-  // the body ends.
-  pipeline(source, checked, () => {});
-
-  return checked;
-}
-
 const BYTES_RANGE_REGEXP = /^ *bytes/i;
 
 /**
@@ -209,6 +162,121 @@ function stat(outputFileSystem, filename) {
 }
 
 /**
+ * An error for a body that is not the version its strong `ETag` describes.
+ * @param {string} filename the file
+ * @returns {Error} the error
+ */
+function changedError(filename) {
+  return new Error(
+    `"${filename}" changed while it was being sent, so it no longer matches its strong ETag.`,
+  );
+}
+
+/**
+ * Pass a body through, but hold its last chunk back until the file is known
+ * to be the one its strong `ETag` describes — the tag comes from an earlier
+ * read, and a rebuild can write the file in between. Changed, the stream
+ * fails before its last chunk, so the response is cut off short rather than
+ * sent whole under the tag of another version.
+ * @param {import("stream").Readable} source the body
+ * @param {OutputFileSystem} outputFileSystem output file system
+ * @param {string} filename the file
+ * @param {FSStats} stats the file as it was before the tag was computed
+ * @returns {import("stream").Readable} the body, checked
+ */
+function sentUnchanged(source, outputFileSystem, filename, stats) {
+  /** @type {Buffer | undefined} */
+  let held;
+
+  const checked = new Transform({
+    transform(chunk, encoding, callback) {
+      const previous = held;
+
+      held = chunk;
+      callback(null, previous);
+    },
+    flush(callback) {
+      stat(outputFileSystem, filename).then(
+        (now) =>
+          now && isSameVersion(stats, now)
+            ? callback(null, held)
+            : callback(changedError(filename)),
+        callback,
+      );
+    },
+  });
+
+  // Destroying either end destroys the other, so the file is closed however
+  // the body ends.
+  pipeline(source, checked, () => {});
+
+  return checked;
+}
+
+/**
+ * Strong `ETag`s, reused while a version of a file — its path, size,
+ * modification time and inode — is unchanged and still cached, rather than
+ * computed by reading the whole file for every request. Requests that arrive while one is computed share it, and a
+ * failed one is not kept. Bounded, so old versions fall out.
+ * @returns {(filename: string, extra: Extra) => Promise<string>} the tag of a file
+ */
+function createStrongTags() {
+  /** @type {Map<string, { data: Promise<string> }>} */
+  const cache = new Map();
+  const tagOf = memorize(
+    /**
+     * @param {string} key the version
+     * @param {string} filename the file
+     * @param {OutputFileSystem} outputFileSystem output file system
+     * @param {FSStats} stats the version the tag is for
+     * @returns {Promise<string>} its tag
+     */
+    (key, filename, outputFileSystem, stats) => {
+      const { size } = stats;
+      const { bufferOrStream } = createReadStreamOrReadFile(
+        filename,
+        outputFileSystem,
+        0,
+        Math.max(size - 1, 0),
+        size,
+      );
+
+      return etag(bufferOrStream)
+        .then(async ({ hash }) => {
+          // Kept only if what was read is the version the key names: a file
+          // written between the stat and the read would otherwise leave its
+          // tag under the old version's key.
+          const now = await stat(outputFileSystem, filename);
+
+          if (!now || !isSameVersion(stats, now)) {
+            throw changedError(filename);
+          }
+
+          return hash;
+        })
+        .catch((error) => {
+          cache.delete(key);
+
+          if (isStream(bufferOrStream)) {
+            destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
+          }
+
+          throw error;
+        });
+    },
+    { cache },
+  );
+
+  return (filename, { stats, outputFileSystem }) =>
+    tagOf(
+      `${filename}\0${stats.size}\0${stats.mtime.getTime()}\0${stats.ino}`,
+      filename,
+      outputFileSystem,
+      stats,
+    );
+}
+
+/**
  * Where a compilation's assets are asked for and where they are read from.
  * Both are templated, so each takes a pass through webpack's `assetPath` hook
  * — the same answer for every request to one compilation, so it is worked out
@@ -254,6 +322,69 @@ function getCompilationPaths(compilation, publicPath) {
 
   return paths;
 }
+
+/**
+ * The file a request's pathname names under a compilation's output root, or
+ * why it may not be served. Pure, and asked again for every request to the
+ * same asset, so remembered — the error too, as a value to throw.
+ */
+const memoizedResolvePath = memorize(
+  /**
+   * @param {string} key cache key
+   * @param {string} pathname decoded request pathname
+   * @param {NonNullable<CompilationPaths>} paths the compilation's paths
+   * @returns {string | FilenameError} the file, or the error to answer with
+   */
+  (key, pathname, paths) => {
+    const { publicPathname, outputPath } = paths;
+
+    // Null byte(s)
+    if (pathname.includes("\0")) {
+      return new FilenameError("Bad Request", 400);
+    }
+
+    // ".." is malicious
+    if (UP_PATH_REGEXP.test(path.normalize(`./${pathname}`))) {
+      return new FilenameError("Forbidden", 403);
+    }
+
+    // What is left of the request once the `publicPath` prefix is off, and
+    // what gets joined onto the output root.
+    // `/complex/foo.js` => `foo.js`
+    const relativePathname = pathname.slice(publicPathname.length);
+
+    // A `..` in that remainder walks out of the output root, and the guard
+    // above catches almost none of them: it tests the *normalized* whole
+    // pathname, where `/public/../secret` has become `secret` with no `..`
+    // segment left to match, and `/assets../secret` never had a `..` segment
+    // to begin with — it is a sibling that merely shares the prefix, which a
+    // `publicPath` with no trailing slash makes possible. So the remainder is
+    // checked on its own, before it is joined onto anything.
+    if (UP_PATH_REGEXP.test(path.normalize(`./${relativePathname}`))) {
+      return new FilenameError("Forbidden", 403);
+    }
+
+    // `foo.js` => `/home/user/my-project/dist/foo.js`
+    const filename = path.join(outputPath, relativePathname);
+
+    // ... and whatever that resolved to has to be inside the output root.
+    // Nothing above is expected to let an escape through any more, which is
+    // the point of keeping this: it is the one check that reasons about the
+    // final path rather than the shape of the request, so it still holds if
+    // some encoding or platform quirk gets past the others.
+    const relative = path.relative(outputPath, filename);
+
+    if (
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      return new FilenameError("Forbidden", 403);
+    }
+
+    return filename;
+  },
+);
 
 /**
  * @template {IncomingMessage} Request
@@ -307,51 +438,17 @@ async function getFilenameFromUrl(context, url) {
       continue;
     }
 
-    const { publicPathname, outputPath } = paths;
+    const resolvedPath = memoizedResolvePath(
+      `${paths.outputPath}\0${paths.publicPathname}\0${pathname}`,
+      pathname,
+      paths,
+    );
 
-    // Null byte(s)
-    if (pathname.includes("\0")) {
-      throw new FilenameError("Bad Request", 400);
+    if (resolvedPath instanceof FilenameError) {
+      throw resolvedPath;
     }
 
-    // ".." is malicious
-    if (UP_PATH_REGEXP.test(path.normalize(`./${pathname}`))) {
-      throw new FilenameError("Forbidden", 403);
-    }
-
-    // What is left of the request once the `publicPath` prefix is off, and
-    // what gets joined onto the output root.
-    // `/complex/foo.js` => `foo.js`
-    const relativePathname = pathname.slice(publicPathname.length);
-
-    // A `..` in that remainder walks out of the output root, and the guard
-    // above catches almost none of them: it tests the *normalized* whole
-    // pathname, where `/public/../secret` has become `secret` with no `..`
-    // segment left to match, and `/assets../secret` never had a `..` segment
-    // to begin with — it is a sibling that merely shares the prefix, which a
-    // `publicPath` with no trailing slash makes possible. So the remainder is
-    // checked on its own, before it is joined onto anything.
-    if (UP_PATH_REGEXP.test(path.normalize(`./${relativePathname}`))) {
-      throw new FilenameError("Forbidden", 403);
-    }
-
-    // `foo.js` => `/home/user/my-project/dist/foo.js`
-    let filename = path.join(outputPath, relativePathname);
-
-    // ... and whatever that resolved to has to be inside the output root.
-    // Nothing above is expected to let an escape through any more, which is
-    // the point of keeping this: it is the one check that reasons about the
-    // final path rather than the shape of the request, so it still holds if
-    // some encoding or platform quirk gets past the others.
-    const relative = path.relative(outputPath, filename);
-
-    if (
-      relative === ".." ||
-      relative.startsWith(`..${path.sep}`) ||
-      path.isAbsolute(relative)
-    ) {
-      throw new FilenameError("Forbidden", 403);
-    }
+    let filename = resolvedPath;
 
     const { outputFileSystem } =
       /** @type {Compiler & { outputFileSystem: OutputFileSystem }} */
@@ -393,7 +490,8 @@ async function getFilenameFromUrl(context, url) {
       filename,
       extra: {
         immutable: assetsInfo
-          ? assetsInfo.get(relativePathname)?.immutable
+          ? assetsInfo.get(pathname.slice(paths.publicPathname.length))
+              ?.immutable
           : false,
         outputFileSystem,
         stats: fileStats,
@@ -503,6 +601,8 @@ function ready(context, callback, req) {
  * @returns {import("./index.js").Middleware<Request, Response>} wrapper
  */
 function wrapper(context) {
+  const strongTag = createStrongTags();
+
   return async function middleware(req, res, nextFn) {
     // Mounted with nothing after it — `http.createServer(instance)`, as the
     // README shows for `attach` — there is no `next` to hand a request the
@@ -1055,76 +1155,31 @@ function wrapper(context) {
       let bufferOrStream;
       /** @type {number | undefined} */
       let byteLength;
-      // The whole file, when a strong `ETag` was computed from it without
-      // streams: the body is cut from it rather than read again.
-      /** @type {Buffer | undefined} */
-      let wholeBuffer;
-      // Whether a strong `ETag` was computed from a stream, so the body is read
-      // again and has to be checked against the version that was tagged.
-      let isTaggedFromStream = false;
+      // Whether the body has to be checked against the version of the file
+      // its strong `ETag` describes, which came from another read.
+      let isStronglyTagged = false;
 
       const rangeHeader = getRangeHeader();
 
       if (context.options.cache.etag && !getResponseHeader(res, "ETag")) {
-        const isStrongETag = context.options.cache.etag === "strong";
+        isStronglyTagged = context.options.cache.etag === "strong";
 
-        // TODO cache strong etag generation?
-        if (isStrongETag) {
-          // The whole file, whatever range was asked for: the tag validates
-          // the representation, so a `206` carries the same one as a `200`,
-          // and an `If-Range` that turns the range down still has the whole
-          // file to fall back on.
-          [start, end] = calcStartAndEnd(0, size);
+        let hash;
 
-          try {
-            ({ bufferOrStream } = createReadStreamOrReadFile(
-              filename,
-              extra.outputFileSystem,
-              start,
-              end,
-              size,
-            ));
-          } catch (error) {
-            await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
-            return;
-          }
-        }
-
-        /** @type {{ hash: string }} */
-        let result;
-
-        // The file is only opened, and read, once the stream is: a file that
-        // can be stat'ed but not read fails here, not above.
+        // A strong tag is of the whole file, whatever range was asked for: it
+        // validates the representation, so a `206` carries the same one as a
+        // `200`. The file is only opened and read once its stream is, so a
+        // file that can be stat'ed but not read fails here.
         try {
-          result = await etag(
-            isStrongETag
-              ? /** @type {Buffer | ReadStream} */ (bufferOrStream)
-              : extra.stats,
-          );
+          hash = isStronglyTagged
+            ? await strongTag(filename, extra)
+            : (await etag(extra.stats)).hash;
         } catch (error) {
-          if (isStream(bufferOrStream)) {
-            destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
-          }
-
           await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
           return;
         }
 
-        // A stream read for the tag is used up. It is read again for the
-        // body, rather than kept: kept, the whole file would be held in memory
-        // for every request until it is sent, and sent without waiting on the
-        // client — so a client that queues many requests and reads none could
-        // exhaust the server's memory. Read again, the body is piped, and
-        // reads no faster than the client takes it.
-        if (isStream(bufferOrStream)) {
-          isTaggedFromStream = true;
-        } else if (Buffer.isBuffer(bufferOrStream)) {
-          wholeBuffer = bufferOrStream;
-        }
-
-        bufferOrStream = undefined;
-
-        setResponseHeader(res, "ETag", result.hash);
+        setResponseHeader(res, "ETag", hash);
       }
 
       if (
@@ -1229,9 +1284,6 @@ function wrapper(context) {
                 size,
                 /** @type {string | undefined} */
                 (getResponseHeader(res, "Content-Type")),
-                // Whole when a strong `ETag` read it already without
-                // streams, so each part is cut from it rather than read again.
-                wholeBuffer,
               ));
           } catch (error) {
             await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
@@ -1268,15 +1320,21 @@ function wrapper(context) {
         }
       }
 
-      // When strong Etag generation is enabled we already read file, so we can skip extra fs call
+      // Already the body when it is `multipart/byteranges`.
       if (!bufferOrStream) {
         [start, end] = calcStartAndEnd(offset, len);
 
-        if (wholeBuffer) {
-          bufferOrStream = wholeBuffer.subarray(start, start + len);
-          byteLength = bufferOrStream.byteLength;
-        } else {
-          try {
+        try {
+          if (
+            method === "HEAD" &&
+            !context.options.modifyResponseData &&
+            typeof extra.outputFileSystem.createReadStream === "function"
+          ) {
+            // Nothing will be sent or handed to a hook: not even opened. Only
+            // where the body would be a stream, which a `HEAD` never reads
+            // either; a file system that reads whole still reports a failure.
+            byteLength = len;
+          } else {
             ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
               filename,
               extra.outputFileSystem,
@@ -1284,20 +1342,32 @@ function wrapper(context) {
               end,
               len,
             ));
-          } catch (error) {
-            await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
-            return;
           }
+        } catch (error) {
+          await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
+          return;
         }
       }
 
-      if (isTaggedFromStream && method !== "HEAD" && isStream(bufferOrStream)) {
-        bufferOrStream = sentUnchanged(
-          /** @type {import("stream").Readable} */ (bufferOrStream),
-          extra.outputFileSystem,
-          filename,
-          extra.stats,
-        );
+      // A strong tag came from another read, and a rebuild can write the file
+      // in between: the body is checked against the version it describes. A
+      // stream, as it is sent; a buffer, read whole already, before it is.
+      if (isStronglyTagged && method !== "HEAD") {
+        if (isStream(bufferOrStream)) {
+          bufferOrStream = sentUnchanged(
+            /** @type {import("stream").Readable} */ (bufferOrStream),
+            extra.outputFileSystem,
+            filename,
+            extra.stats,
+          );
+        } else {
+          const now = await stat(extra.outputFileSystem, filename);
+
+          if (!now || !isSameVersion(extra.stats, now)) {
+            await errorHandler(changedError(filename));
+            return;
+          }
+        }
       }
 
       // The stream `modifyResponseData` was handed, when it handed back

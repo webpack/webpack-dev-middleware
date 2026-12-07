@@ -257,7 +257,7 @@ describe("hardening", () => {
   });
 
   describe("serving assets", () => {
-    it("closes the stream of a HEAD request", async () => {
+    it("opens no file for a HEAD request", async () => {
       const instance = middleware(compilerFor("head"));
       const server = http.createServer((req, res) => instance(req, res));
       const port = await listen(server);
@@ -277,13 +277,47 @@ describe("hardening", () => {
         return stream;
       };
 
-      const { status } = await fetchBody(port, "/bundle.js", {}, "HEAD");
+      const { status, headers } = await fetchBody(
+        port,
+        "/bundle.js",
+        {},
+        "HEAD",
+      );
 
       ofs.createReadStream = original;
 
       expect(status).toBe(200);
-      expect(streams).toHaveLength(1);
-      expect(streams[0].destroyed).toBe(true);
+      expect(Number(headers["content-length"])).toBe(
+        ofs.statSync(
+          path.resolve(__dirname, "./outputs/hardening-head/bundle.js"),
+        ).size,
+      );
+      expect(streams).toHaveLength(0);
+
+      await closeAll(instance, server);
+    });
+
+    it("reports a read failure for a HEAD request on a file system without streams", async () => {
+      const instance = middleware(compilerFor("head-no-stream"));
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const { createReadStream, readFileSync } = ofs;
+
+      ofs.createReadStream = undefined;
+      ofs.readFileSync = () => {
+        throw new Error("read failed");
+      };
+
+      const { status } = await fetchBody(port, "/bundle.js", {}, "HEAD");
+
+      ofs.createReadStream = createReadStream;
+      ofs.readFileSync = readFileSync;
+
+      expect(status).toBe(500);
 
       await closeAll(instance, server);
     });
@@ -976,6 +1010,56 @@ describe("hardening", () => {
       const { status, complete } = /** @type {EXPECTED_ANY} */ (response);
 
       expect(status === 500 || !complete).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
+    it("computes a strong ETag once per version of a file", async () => {
+      const instance = middleware(compilerFor("etag-cache"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-etag-cache/bundle.js",
+      );
+      const original = ofs.createReadStream;
+      let opened = 0;
+
+      ofs.createReadStream = (...args) => {
+        opened++;
+
+        return original.apply(ofs, args);
+      };
+
+      const first = await fetchBody(port, "/bundle.js");
+      const [second, third] = await Promise.all([
+        fetchBody(port, "/bundle.js"),
+        fetchBody(port, "/bundle.js"),
+      ]);
+
+      // One read for the tag, then one for each body.
+      expect(opened).toBe(4);
+      expect(second.headers.etag).toBe(first.headers.etag);
+      expect(third.headers.etag).toBe(first.headers.etag);
+
+      await delay(5);
+      ofs.writeFileSync(file, "changed");
+
+      const changed = await fetchBody(port, "/bundle.js");
+
+      ofs.createReadStream = original;
+
+      expect(changed.text).toBe("changed");
+      expect(changed.headers.etag).toBe(
+        (await entityTag(Buffer.from("changed"))).hash,
+      );
+      expect(changed.headers.etag).not.toBe(first.headers.etag);
 
       await closeAll(instance, server);
     });

@@ -1453,6 +1453,8 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     // is handed the request as it is: an `onConnect` listener reading
     // `req.headers.origin` must see the request's headers, not throw on them.
     if (typeof (/** @type {EXPECTED_ANY} */ (req).headers) === "undefined") {
+      // Read anew on every access, so it never disagrees with
+      // `req.getHeader()` after something changes the raw headers.
       Object.defineProperty(req, "headers", {
         configurable: true,
         enumerable: true,
