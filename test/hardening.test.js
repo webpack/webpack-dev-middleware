@@ -1005,5 +1005,55 @@ describe("hardening", () => {
 
       await closeAll(instance, server);
     });
+
+    it("answers a failure of the stream modifyResponseData wrapped", async () => {
+      const instance = middleware(compilerFor("wrap-changed"), {
+        cache: { etag: "strong" },
+        modifyResponseData: (req, res, data, byteLength) => ({
+          data: Buffer.isBuffer(data)
+            ? data
+            : /** @type {EXPECTED_ANY} */ (data).pipe(new PassThrough()),
+          byteLength,
+        }),
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-wrap-changed/bundle.js",
+      );
+      const before = ofs.readFileSync(file);
+      const original = ofs.createReadStream;
+      let opened = 0;
+
+      ofs.createReadStream = (...args) => {
+        opened++;
+
+        if (opened === 2) {
+          ofs.writeFileSync(file, Buffer.alloc(before.byteLength, 120));
+        }
+
+        return original.apply(ofs, args);
+      };
+
+      const response = await Promise.race([
+        fetchBody(port, "/bundle.js"),
+        delay(3000).then(() => "hung"),
+      ]);
+
+      ofs.createReadStream = original;
+
+      expect(response).not.toBe("hung");
+
+      const { status, complete } = /** @type {EXPECTED_ANY} */ (response);
+
+      expect(status === 500 || !complete).toBe(true);
+
+      await closeAll(instance, server);
+    });
   });
 });

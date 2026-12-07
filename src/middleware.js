@@ -1430,9 +1430,22 @@ function wrapper(context) {
         return;
       }
 
-      // Error handling
-      /** @type {import("fs").ReadStream} */
-      (bufferOrStream).on("error", (error) => {
+      let isFailed = false;
+
+      /**
+       * A failure of the body, or of the stream a `modifyResponseData` hook
+       * made it from: `pipe()` does not pass an error on from one to the
+       * other, so the body would otherwise wait forever on a source that has
+       * stopped. Answered once, whichever of the two failed first.
+       * @param {Error} error error
+       */
+      const onBodyError = (error) => {
+        if (isFailed) {
+          return;
+        }
+
+        isFailed = true;
+
         context.logger.error("Stream error:", error);
         // clean up stream early
         closeBody();
@@ -1442,10 +1455,18 @@ function wrapper(context) {
         // send. `sendError` cuts such a response off; where a framework does
         // not report the headers as sent, sending the page throws, and the
         // response is cut off here instead of the error going unhandled.
-        errorHandler(error).catch(() => {
+        errorHandler(/** @type {NodeJS.ErrnoException} */ (error)).catch(() => {
           destroyOutgoing();
         });
-      });
+      };
+
+      // Error handling
+      /** @type {import("fs").ReadStream} */
+      (bufferOrStream).on("error", onBodyError);
+
+      if (source) {
+        source.on("error", onBodyError);
+      }
 
       pipe(res, /** @type {ReadStream} */ (bufferOrStream));
 
