@@ -1063,5 +1063,164 @@ describe("hardening", () => {
 
       await closeAll(instance, server);
     });
+
+    it("does not keep a strong ETag for a file written while it was hashed", async () => {
+      const instance = middleware(compilerFor("etag-race"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-etag-race/bundle.js",
+      );
+      const original = ofs.createReadStream;
+      let opened = 0;
+
+      ofs.createReadStream = (...args) => {
+        const stream = original.apply(ofs, args);
+
+        // Written as the tag is read: its version is not the one stat'ed.
+        if (++opened === 1) {
+          ofs.utimesSync(file, new Date(), new Date(Date.now() + 60000));
+        }
+
+        return stream;
+      };
+
+      const raced = await fetchBody(port, "/bundle.js");
+      const next = await fetchBody(port, "/bundle.js");
+
+      ofs.createReadStream = original;
+
+      expect(raced.status).toBe(500);
+      // The failed tag was not kept: computed again, from the new version.
+      expect(next.status).toBe(200);
+      expect(next.headers.etag).toBe(
+        (await entityTag(ofs.readFileSync(file))).hash,
+      );
+
+      await closeAll(instance, server);
+    });
+
+    it("checks a body read whole against its strong ETag", async () => {
+      const instance = middleware(compilerFor("etag-buffer"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-etag-buffer/bundle.js",
+      );
+      const { createReadStream, readFileSync } = ofs;
+      let reads = 0;
+
+      ofs.createReadStream = undefined;
+      ofs.readFileSync = (...args) => {
+        const content = readFileSync.apply(ofs, args);
+
+        // Written as the first request's tag is read, then between the second
+        // request's tag and its body.
+        if (++reads === 1 || reads === 3) {
+          ofs.utimesSync(file, new Date(), new Date(Date.now() + 60000));
+        }
+
+        return content;
+      };
+
+      const tagged = await fetchBody(port, "/bundle.js");
+      const sent = await fetchBody(port, "/bundle.js");
+
+      ofs.createReadStream = createReadStream;
+      ofs.readFileSync = readFileSync;
+
+      expect(tagged.status).toBe(500);
+      expect(sent.status).toBe(500);
+      expect(reads).toBe(3);
+
+      await closeAll(instance, server);
+    });
+
+    it("tells file versions apart by mtime where there is no mtimeMs", async () => {
+      const instance = middleware(compilerFor("etag-mtime"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const original = ofs.stat;
+
+      ofs.stat = (filename, callback) =>
+        original.call(ofs, filename, (error, stats) => {
+          if (stats) {
+            Object.defineProperty(stats, "mtimeMs", { value: undefined });
+          }
+
+          callback(error, stats);
+        });
+
+      const first = await fetchBody(port, "/bundle.js");
+      const second = await fetchBody(port, "/bundle.js");
+
+      ofs.stat = original;
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(first.complete).toBe(true);
+      expect(second.headers.etag).toBe(first.headers.etag);
+
+      await closeAll(instance, server);
+    });
+
+    it("drops cached strong ETags with every build", async () => {
+      const instance = middleware(compilerFor("etag-build"), {
+        cache: { etag: "strong" },
+      });
+      const server = http.createServer((req, res) => instance(req, res));
+      const port = await listen(server);
+
+      await waitUntilValid(instance);
+
+      const ofs = instance.context.outputFileSystem;
+      const original = ofs.createReadStream;
+      let opened = 0;
+
+      ofs.createReadStream = (...args) => {
+        opened++;
+
+        return original.apply(ofs, args);
+      };
+
+      await fetchBody(port, "/bundle.js");
+      await fetchBody(port, "/bundle.js");
+
+      // One read for the tag, then one for each body.
+      expect(opened).toBe(3);
+
+      instance.invalidate();
+      await waitUntilValid(instance);
+
+      const rebuilt = await fetchBody(port, "/bundle.js");
+
+      ofs.createReadStream = original;
+
+      // The tag is read again after the build.
+      expect(opened).toBe(5);
+      expect(rebuilt.status).toBe(200);
+
+      await closeAll(instance, server);
+    });
   });
 });

@@ -50,16 +50,30 @@ function isStream(value) {
   );
 }
 
+/** @typedef {{ size: number | bigint, mtime: Date, mtimeMs?: number | bigint, ino?: number | bigint }} FileVersion */
+
+/**
+ * When the file was last written, as precisely as its file system says:
+ * `mtimeMs` keeps the fraction of a millisecond that `mtime` drops.
+ * @param {FileVersion} stats stats
+ * @returns {number | bigint} the modification time
+ */
+function modifiedAt(stats) {
+  return typeof stats.mtimeMs === "undefined"
+    ? stats.mtime.getTime()
+    : stats.mtimeMs;
+}
+
 /**
  * Is the file still the version described by these stats?
- * @param {{ size: number | bigint, mtime: Date, ino?: number | bigint }} before the file as it was
- * @param {{ size: number | bigint, mtime: Date, ino?: number | bigint }} now the file as it is
+ * @param {FileVersion} before the file as it was
+ * @param {FileVersion} now the file as it is
  * @returns {boolean} true when nothing says it was written since
  */
 function isSameVersion(before, now) {
   return (
     now.size === before.size &&
-    now.mtime.getTime() === before.mtime.getTime() &&
+    modifiedAt(now) === modifiedAt(before) &&
     (typeof now.ino !== "number" ||
       typeof before.ino !== "number" ||
       now.ino === before.ino)
@@ -216,9 +230,10 @@ function sentUnchanged(source, outputFileSystem, filename, stats) {
 /**
  * Strong `ETag`s, reused while a version of a file — its path, size,
  * modification time and inode — is unchanged and still cached, rather than
- * computed by reading the whole file for every request. Requests that arrive while one is computed share it, and a
- * failed one is not kept. Bounded, so old versions fall out.
- * @returns {(filename: string, extra: Extra) => Promise<string>} the tag of a file
+ * computed by reading the whole file for every request. Requests that arrive
+ * while one is computed share it, and a failed one is not kept. Bounded, so
+ * old versions fall out, and emptied with every build.
+ * @returns {(filename: string, extra: Extra, build: unknown) => Promise<string>} the tag of a file, from a cache emptied when `build` changes
  */
 function createStrongTags() {
   /** @type {Map<string, { data: Promise<string> }>} */
@@ -267,13 +282,24 @@ function createStrongTags() {
     { cache },
   );
 
-  return (filename, { stats, outputFileSystem }) =>
-    tagOf(
-      `${filename}\0${stats.size}\0${stats.mtime.getTime()}\0${stats.ino}`,
+  /** @type {unknown} */
+  let currentBuild;
+
+  return (filename, { stats, outputFileSystem }, build) => {
+    // Every tag is dropped with each build: a file system whose timestamps
+    // are too coarse to tell two writes apart cannot keep an old one alive.
+    if (build !== currentBuild) {
+      currentBuild = build;
+      cache.clear();
+    }
+
+    return tagOf(
+      `${filename}\0${stats.size}\0${modifiedAt(stats)}\0${stats.ino}`,
       filename,
       outputFileSystem,
       stats,
     );
+  };
 }
 
 /**
@@ -1172,7 +1198,7 @@ function wrapper(context) {
         // file that can be stat'ed but not read fails here.
         try {
           hash = isStronglyTagged
-            ? await strongTag(filename, extra)
+            ? await strongTag(filename, extra, context.stats)
             : (await etag(extra.stats)).hash;
         } catch (error) {
           await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
