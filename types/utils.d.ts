@@ -175,13 +175,12 @@ export function createMimeTypes(
  *
  * Streamed one range after another when the file system can stream, so a
  * request for a few slices of a large asset reads only those; a buffer when it
- * cannot, or when the whole file was already read for a strong `ETag`.
+ * cannot.
  * @param {string} filename filename
  * @param {OutputFileSystem} outputFileSystem output file system
  * @param {Range[]} ranges the ranges, in the order asked for
  * @param {number} size the size of the whole file
  * @param {string | undefined} contentType the file's own `Content-Type`
- * @param {Buffer=} buffer the whole file, when it was already read
  * @returns {{ bufferOrStream: (Buffer | import("stream").Readable), byteLength: number, boundary: string }} the body, its length and the boundary between its parts
  */
 export function createMultipartByteranges(
@@ -190,7 +189,6 @@ export function createMultipartByteranges(
   ranges: Range[],
   size: number,
   contentType: string | undefined,
-  buffer?: Buffer | undefined,
 ): {
   bufferOrStream: Buffer | import("stream").Readable;
   byteLength: number;
