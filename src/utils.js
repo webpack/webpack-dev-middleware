@@ -204,7 +204,7 @@ function getValueContentRangeHeader(type, size, range) {
 /**
  * Generate a tag for a stat.
  * @param {Stats} stats stats
- * @returns {{ hash: string, buffer?: Buffer }} etag
+ * @returns {{ hash: string }} etag
  */
 function statTag(stats) {
   const mtime = stats.mtime.getTime().toString(16);
@@ -216,7 +216,7 @@ function statTag(stats) {
 /**
  * Generate an entity tag.
  * @param {Buffer | ReadStream} entity entity
- * @returns {Promise<{ hash: string, buffer?: Buffer }>} etag
+ * @returns {Promise<{ hash: string }>} etag
  */
 async function entityTag(entity) {
   const sha1 = crypto.createHash("sha1");
@@ -224,14 +224,12 @@ async function entityTag(entity) {
   if (!Buffer.isBuffer(entity)) {
     let byteLength = 0;
 
-    /** @type {Buffer[]} */
-    const buffers = [];
-
+    // Hashed as it is read, and not kept: holding every chunk would hold the
+    // whole file in memory for each request that asks for it.
     await new Promise((resolve, reject) => {
       entity
         .on("data", (chunk) => {
           sha1.update(chunk);
-          buffers.push(/** @type {Buffer} */ (chunk));
           byteLength += /** @type {Buffer} */ (chunk).byteLength;
         })
         .on("end", () => {
@@ -241,7 +239,6 @@ async function entityTag(entity) {
     });
 
     return {
-      buffer: Buffer.concat(buffers),
       hash: `"${byteLength.toString(16)}-${sha1.digest("base64").slice(0, 27)}"`,
     };
   }
@@ -263,7 +260,7 @@ async function entityTag(entity) {
 /**
  * Create a simple ETag.
  * @param {Buffer | ReadStream | Stats} entity entity
- * @returns {Promise<{ hash: string, buffer?: Buffer }>} etag
+ * @returns {Promise<{ hash: string }>} etag
  */
 async function etag(entity) {
   const isStrong =
@@ -616,36 +613,37 @@ function finish(res, data) {
  * @param {string} filename filename
  * @param {OutputFileSystem} outputFileSystem output file system
  * @param {number} start start
- * @param {number} end end
+ * @param {number} end end, inclusive
+ * @param {number=} length how many bytes that is, which `start` and `end` cannot say for an empty file: both are `0` for it, as for a one-byte file or the range `0-0`
  * @returns {{ bufferOrStream: (Buffer | import("fs").ReadStream), byteLength: number }} result with buffer or stream and byte length
  */
-function createReadStreamOrReadFile(filename, outputFileSystem, start, end) {
-  /** @type {string | Buffer | import("fs").ReadStream} */
-  let bufferOrStream;
-  /** @type {number} */
-  let byteLength;
-
+function createReadStreamOrReadFile(
+  filename,
+  outputFileSystem,
+  start,
+  end,
+  length = end - start + 1,
+) {
   // Stream logic
   const isFsSupportsStream =
     typeof outputFileSystem.createReadStream === "function";
 
   if (isFsSupportsStream) {
-    bufferOrStream =
-      /** @type {import("fs").createReadStream} */
-      (outputFileSystem.createReadStream)(filename, {
-        start,
-        end,
-      });
-
-    byteLength = end === 0 ? 0 : end - start + 1;
-  } else {
-    bufferOrStream = outputFileSystem.readFileSync(filename);
-    ({ byteLength } = bufferOrStream);
-
-    byteLength = bufferOrStream.byteLength;
+    return {
+      bufferOrStream:
+        /** @type {import("fs").createReadStream} */
+        (outputFileSystem.createReadStream)(filename, { start, end }),
+      byteLength: length,
+    };
   }
 
-  return { bufferOrStream, byteLength };
+  // Cut to the range, as the stream is: the whole file under the length and
+  // `Content-Range` of a part of it would be a malformed response.
+  const buffer = outputFileSystem
+    .readFileSync(filename)
+    .subarray(start, start + length);
+
+  return { bufferOrStream: buffer, byteLength: buffer.byteLength };
 }
 
 /**
@@ -740,6 +738,26 @@ function destroyStream(stream, suppress) {
     stream.removeAllListeners("error");
     stream.addListener("error", () => {});
   }
+}
+
+/**
+ * Has this request's or response's connection closed, so nothing written to
+ * it can arrive? Under HTTP/2 that is said only by the stream the two share.
+ * @param {{ destroyed?: boolean, stream?: unknown }} message the request or the response
+ * @returns {boolean} true when it has closed
+ */
+function isConnectionClosed(message) {
+  const { stream } =
+    /** @type {{ stream?: { destroyed?: boolean, closed?: boolean } }} */ (
+      message
+    );
+
+  return (
+    message.destroyed === true ||
+    (typeof stream === "object" &&
+      stream !== null &&
+      (stream.destroyed === true || stream.closed === true))
+  );
 }
 
 /**
@@ -1032,7 +1050,23 @@ function isSameOrigin(req, origin) {
   try {
     // `"null"` — what a sandboxed frame or a `file:` page sends — does not
     // parse, and so is never the same origin as anything.
-    return new URL(origin).host === getRequestHeader(req, "host");
+    const url = new URL(origin);
+
+    // `host` drops the scheme, and the port when it is the scheme's default,
+    // so `http://host` and `https://host` read the same. The scheme is
+    // compared too: a request that arrived over TLS was addressed to an
+    // `https:` origin. One that did not may still have been, through a proxy
+    // that terminates TLS in front of the server, so it allows either.
+    const isSecure = Boolean(
+      /** @type {import("tls").TLSSocket | undefined} */ (req.socket)
+        ?.encrypted,
+    );
+    const schemes = isSecure ? ["https:"] : ["http:", "https:"];
+
+    return (
+      schemes.includes(url.protocol) &&
+      url.host === getRequestHeader(req, "host")
+    );
   } catch {
     return false;
   }
@@ -2129,6 +2163,7 @@ module.exports = {
   getValueContentRangeHeader,
   initState,
   injectHotClient,
+  isConnectionClosed,
   isSameOrigin,
   isTokenValid,
   isUpgradeAllowed,

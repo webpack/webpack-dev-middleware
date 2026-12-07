@@ -1,3 +1,5 @@
+import ownServerUrl from "./own-server-url.js";
+
 /**
  * The url the overlay asks to open a file reference.
  *
@@ -24,5 +26,10 @@ export default function openEditorUrl(endpoint, reference, token) {
     query += `&token=${encodeURIComponent(token)}`;
   }
 
-  return `${path}${path.includes("?") ? "&" : "?"}${query}${hash}`;
+  // Resolved against this page's origin, not a `<base href>` that may name
+  // another, since that is the server the token was given for. Anything but
+  // a rooted path comes back as it is.
+  const url = ownServerUrl(path);
+
+  return `${url}${url.includes("?") ? "&" : "?"}${query}${hash}`;
 }

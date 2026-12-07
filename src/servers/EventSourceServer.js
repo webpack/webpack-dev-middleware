@@ -2,7 +2,12 @@
 /** @import { ServerResponse } from "../index.js" */
 /** @import { Logger, EventStream, StreamClient, CorsOption } from "../hot.js" */
 
-const { applyCors, isTokenValid, resolveCors } = require("../utils.js");
+const {
+  applyCors,
+  isConnectionClosed,
+  isTokenValid,
+  resolveCors,
+} = require("../utils.js");
 
 // TODO in the next major release default the Server-Sent Events endpoint to
 // `CORS_LOCAL_ORIGINS` too, so one default covers both transports, and say so
@@ -121,6 +126,28 @@ function createEventStream(heartbeat, logger, cors, token = false) {
 
       applyCors(corsGrant, req, headers);
 
+      // A response with nowhere to go yet, or never again, must not become a
+      // client: everything published to it would be queued in memory for as
+      // long as its connection stays open, or forever. That is a request
+      // pipelined behind another on the same HTTP/1.1 connection — the first
+      // is an event stream, which never ends, so its socket is never handed
+      // on — and an HTTP/2 stream that was reset before it got here, whose
+      // request has already emitted its only `close`. (`null`, not missing:
+      // a framework's own response may have no `socket` at all.)
+      const isQueued = res.socket === null;
+
+      if (isQueued || isConnectionClosed(res)) {
+        if (isQueued) {
+          res.writeHead(503, {
+            "Content-Type": "text/plain; charset=utf-8",
+            Connection: "close",
+          });
+          res.end("Service Unavailable");
+        }
+
+        return;
+      }
+
       const { httpVersion, socket } = req;
       const isHttp1 = !(Number.parseInt(httpVersion, 10) >= 2);
 
@@ -168,7 +195,21 @@ function createEventStream(heartbeat, logger, cors, token = false) {
       }
 
       if (onConnectFn) {
-        onConnectFn(res, req);
+        try {
+          onConnectFn(res, req);
+        } catch (error) {
+          // A listener that throws has not said this client may stay, so it
+          // does not: it is not left registered and published to.
+          disconnect();
+
+          throw error;
+        }
+
+        // Turned away by a listener: `client.end()`. Not every framework
+        // emits the request's `close` for a response ended this way.
+        if (res.writableEnded) {
+          disconnect();
+        }
       }
     },
     publish(payload) {

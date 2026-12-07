@@ -1,6 +1,6 @@
 const path = require("node:path");
 const querystring = require("node:querystring");
-const { finished } = require("node:stream");
+const { Transform, finished, pipeline } = require("node:stream");
 
 const {
   createMultipartByteranges,
@@ -19,6 +19,7 @@ const {
   getStatusCode,
   getValueContentRangeHeader,
   initState,
+  isConnectionClosed,
   memorize,
   parseHttpDate,
   parseRange,
@@ -36,6 +37,93 @@ const {
 /** @import { Compiler, Stats, MultiStats } from "webpack" */
 /** @import { IncomingMessage, ServerResponse, NormalizedHeaders, OutputFileSystem } from "./index.js" */
 /** @import { Range } from "./utils.js" */
+
+/**
+ * @param {unknown} value a body
+ * @returns {boolean} true when it is a stream, which holds what it reads from open
+ */
+function isStream(value) {
+  const stream = /** @type {import("stream").Readable | undefined} */ (value);
+
+  return (
+    typeof stream?.pipe === "function" && typeof stream.destroy === "function"
+  );
+}
+
+/**
+ * Is the file still the version described by these stats?
+ * @param {{ size: number | bigint, mtime: Date, ino?: number | bigint }} before the file as it was
+ * @param {{ size: number | bigint, mtime: Date, ino?: number | bigint }} now the file as it is
+ * @returns {boolean} true when nothing says it was written since
+ */
+function isSameVersion(before, now) {
+  return (
+    now.size === before.size &&
+    now.mtime.getTime() === before.mtime.getTime() &&
+    (typeof now.ino !== "number" ||
+      typeof before.ino !== "number" ||
+      now.ino === before.ino)
+  );
+}
+
+/**
+ * Cut the response off, where there is one to cut.
+ * @param {ServerResponse} res response
+ */
+function destroyOutgoing(res) {
+  const outgoing = getOutgoing(res);
+
+  if (typeof outgoing?.destroy === "function") {
+    outgoing.destroy();
+  }
+}
+
+/**
+ * Pass a body through, but hold its last chunk back until the file is known
+ * to be the one its strong `ETag` was computed from — the file is read once
+ * for the tag and again for the body, and a rebuild can write it in between.
+ * Changed, the stream fails before its last chunk, so the response is cut off
+ * short rather than sent whole under the tag of another version.
+ * @param {import("stream").Readable} source the body
+ * @param {OutputFileSystem} outputFileSystem output file system
+ * @param {string} filename the file
+ * @param {FSStats} stats the file as it was before the tag was computed
+ * @returns {import("stream").Readable} the body, checked
+ */
+function sentUnchanged(source, outputFileSystem, filename, stats) {
+  /** @type {Buffer | undefined} */
+  let held;
+
+  const checked = new Transform({
+    transform(chunk, encoding, callback) {
+      const previous = held;
+
+      held = chunk;
+      callback(null, previous);
+    },
+    flush(callback) {
+      outputFileSystem.stat(filename, (error, now) => {
+        if (error) {
+          callback(error);
+        } else if (!now || !isSameVersion(stats, now)) {
+          callback(
+            new Error(
+              `"${filename}" changed while it was being sent, so it no longer matches its strong ETag.`,
+            ),
+          );
+        } else {
+          callback(null, held);
+        }
+      });
+    },
+  });
+
+  // Destroying either end destroys the other, so the file is closed however
+  // the body ends.
+  pipeline(source, checked, () => {});
+
+  return checked;
+}
 
 const BYTES_RANGE_REGEXP = /^ *bytes/i;
 
@@ -325,6 +413,39 @@ const statuses = {
   500: "Internal Server Error",
 };
 
+/**
+ * Answer what nothing after the middleware is there to: `404` for a request
+ * it does not serve, the error's own status, or `500`, for an error.
+ * @param {IncomingMessage} req request
+ * @param {ServerResponse} res response
+ * @param {(Error & { statusCode?: number, status?: number })=} err error
+ */
+function finalHandler(req, res, err) {
+  if (getHeadersSent(res)) {
+    destroyOutgoing(res);
+
+    return;
+  }
+
+  const own = err && (err.statusCode || err.status);
+  const status =
+    typeof own === "number" && own >= 400 && own < 600 ? own : err ? 500 : 404;
+
+  const body = Buffer.from(statuses[status] || String(status), "utf8");
+
+  for (const name of getResponseHeaders(res)) {
+    removeResponseHeader(res, name);
+  }
+
+  setStatusCode(res, status);
+  setResponseHeader(res, "Content-Type", "text/plain; charset=utf-8");
+  setResponseHeader(res, "Content-Security-Policy", "default-src 'none'");
+  setResponseHeader(res, "X-Content-Type-Options", "nosniff");
+  setResponseHeader(res, "Content-Length", body.byteLength);
+
+  finish(res, getRequestMethod(req) === "HEAD" ? undefined : body);
+}
+
 const parseRangeHeaders = memorize(
   /**
    * @param {string} value value
@@ -382,7 +503,17 @@ function ready(context, callback, req) {
  * @returns {import("./index.js").Middleware<Request, Response>} wrapper
  */
 function wrapper(context) {
-  return async function middleware(req, res, next) {
+  return async function middleware(req, res, nextFn) {
+    // Mounted with nothing after it — `http.createServer(instance)`, as the
+    // README shows for `attach` — there is no `next` to hand a request the
+    // middleware does not serve, or an error, to. It is answered here instead,
+    // as a final handler would.
+    /** @type {import("./index.js").NextFunction} */
+    const next =
+      typeof nextFn === "function"
+        ? nextFn
+        : (err) => finalHandler(req, res, err);
+
     // Intercept the Server-Sent Events handshake when the `hot` option is
     // enabled. `GET` only: a `HEAD` (or any other method) would be handed a
     // body and left hanging on a stream it cannot read.
@@ -924,6 +1055,13 @@ function wrapper(context) {
       let bufferOrStream;
       /** @type {number | undefined} */
       let byteLength;
+      // The whole file, when a strong `ETag` was computed from it without
+      // streams: the body is cut from it rather than read again.
+      /** @type {Buffer | undefined} */
+      let wholeBuffer;
+      // Whether a strong `ETag` was computed from a stream, so the body is read
+      // again and has to be checked against the version that was tagged.
+      let isTaggedFromStream = false;
 
       const rangeHeader = getRangeHeader();
 
@@ -932,47 +1070,59 @@ function wrapper(context) {
 
         // TODO cache strong etag generation?
         if (isStrongETag) {
-          if (rangeHeader) {
-            const parsedRanges =
-              /** @type {-1 | -2 | Range[]} */
-              (parseRangeHeaders(`${size}|${rangeHeader}`));
-
-            if (
-              parsedRanges !== -2 &&
-              parsedRanges !== -1 &&
-              parsedRanges.length === 1
-            ) {
-              [offset, len] = getOffsetAndLenFromRange(parsedRanges[0]);
-            }
-          }
-
-          [start, end] = calcStartAndEnd(offset, len);
+          // The whole file, whatever range was asked for: the tag validates
+          // the representation, so a `206` carries the same one as a `200`,
+          // and an `If-Range` that turns the range down still has the whole
+          // file to fall back on.
+          [start, end] = calcStartAndEnd(0, size);
 
           try {
-            const result = createReadStreamOrReadFile(
+            ({ bufferOrStream } = createReadStreamOrReadFile(
               filename,
               extra.outputFileSystem,
               start,
               end,
-            );
-
-            ({ bufferOrStream, byteLength } = result);
+              size,
+            ));
           } catch (error) {
             await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
             return;
           }
         }
 
-        const result = await etag(
-          isStrongETag
-            ? /** @type {Buffer | ReadStream} */ (bufferOrStream)
-            : extra.stats,
-        );
+        /** @type {{ hash: string }} */
+        let result;
 
-        // Because we already read stream, we can cache buffer to avoid extra read from fs
-        if (result.buffer) {
-          bufferOrStream = result.buffer;
+        // The file is only opened, and read, once the stream is: a file that
+        // can be stat'ed but not read fails here, not above.
+        try {
+          result = await etag(
+            isStrongETag
+              ? /** @type {Buffer | ReadStream} */ (bufferOrStream)
+              : extra.stats,
+          );
+        } catch (error) {
+          if (isStream(bufferOrStream)) {
+            destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
+          }
+
+          await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
+          return;
         }
+
+        // A stream read for the tag is used up. It is read again for the
+        // body, rather than kept: kept, the whole file would be held in memory
+        // for every request until it is sent, and sent without waiting on the
+        // client — so a client that queues many requests and reads none could
+        // exhaust the server's memory. Read again, the body is piped, and
+        // reads no faster than the client takes it.
+        if (isStream(bufferOrStream)) {
+          isTaggedFromStream = true;
+        } else if (Buffer.isBuffer(bufferOrStream)) {
+          wholeBuffer = bufferOrStream;
+        }
+
+        bufferOrStream = undefined;
 
         setResponseHeader(res, "ETag", result.hash);
       }
@@ -1068,12 +1218,6 @@ function wrapper(context) {
           setStatusCode(res, 206);
           removeResponseHeader(res, "Content-Range");
 
-          // Whole when a strong `ETag` read it already (it buffers what it
-          // reads), so each part can be cut from it rather than read again.
-          const whole = Buffer.isBuffer(bufferOrStream)
-            ? bufferOrStream
-            : undefined;
-
           let boundary;
 
           try {
@@ -1085,7 +1229,9 @@ function wrapper(context) {
                 size,
                 /** @type {string | undefined} */
                 (getResponseHeader(res, "Content-Type")),
-                whole,
+                // Whole when a strong `ETag` read it already without
+                // streams, so each part is cut from it rather than read again.
+                wholeBuffer,
               ));
           } catch (error) {
             await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
@@ -1126,29 +1272,86 @@ function wrapper(context) {
       if (!bufferOrStream) {
         [start, end] = calcStartAndEnd(offset, len);
 
-        try {
-          ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
-            filename,
-            extra.outputFileSystem,
-            start,
-            end,
-          ));
-        } catch (error) {
-          await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
-          return;
+        if (wholeBuffer) {
+          bufferOrStream = wholeBuffer.subarray(start, start + len);
+          byteLength = bufferOrStream.byteLength;
+        } else {
+          try {
+            ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
+              filename,
+              extra.outputFileSystem,
+              start,
+              end,
+              len,
+            ));
+          } catch (error) {
+            await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
+            return;
+          }
         }
       }
 
-      if (context.options.modifyResponseData) {
-        ({ data: bufferOrStream, byteLength } =
-          context.options.modifyResponseData(
-            req,
-            res,
-            /** @type {Buffer | import("stream").Readable} */ (bufferOrStream),
-            /** @type {number} */
-            (byteLength),
-          ));
+      if (isTaggedFromStream && method !== "HEAD" && isStream(bufferOrStream)) {
+        bufferOrStream = sentUnchanged(
+          /** @type {import("stream").Readable} */ (bufferOrStream),
+          extra.outputFileSystem,
+          filename,
+          extra.stats,
+        );
       }
+
+      // The stream `modifyResponseData` was handed, when it handed back
+      // another one, which may still be reading from it: closed with the
+      // response rather than before it.
+      /** @type {import("stream").Readable | undefined} */
+      let source;
+
+      if (context.options.modifyResponseData) {
+        const original = bufferOrStream;
+
+        try {
+          ({ data: bufferOrStream, byteLength } =
+            context.options.modifyResponseData(
+              req,
+              res,
+              /** @type {Buffer | import("stream").Readable} */ (
+                bufferOrStream
+              ),
+              /** @type {number} */
+              (byteLength),
+            ));
+        } catch (error) {
+          if (isStream(original)) {
+            destroyStream(/** @type {ReadStream} */ (original), true);
+          }
+
+          throw error;
+        }
+
+        if (original !== bufferOrStream && isStream(original)) {
+          if (isStream(bufferOrStream)) {
+            source = /** @type {import("stream").Readable} */ (original);
+          } else {
+            // Replaced by a buffer, so nothing will read it: closed rather
+            // than left holding its file open.
+            destroyStream(/** @type {ReadStream} */ (original), true);
+          }
+        }
+      }
+
+      /**
+       * Close the body, and the stream it was made from, when they are done
+       * with or will never be read.
+       */
+      const closeBody = () => {
+        if (isStream(bufferOrStream)) {
+          destroyStream(/** @type {ReadStream} */ (bufferOrStream), true);
+        }
+
+        if (source) {
+          destroyStream(/** @type {ReadStream} */ (source), true);
+        }
+      };
 
       setResponseHeader(
         res,
@@ -1158,6 +1361,10 @@ function wrapper(context) {
       );
 
       if (method === "HEAD") {
+        // No body, so nothing will read the stream: closed, or every `HEAD`
+        // would hold a file open for the life of the process.
+        closeBody();
+
         if (!isPartialContent) {
           setStatusCode(res, 200);
         }
@@ -1180,29 +1387,57 @@ function wrapper(context) {
         return;
       }
 
-      // Error handling
-      /** @type {import("fs").ReadStream} */
-      (bufferOrStream).on("error", (error) => {
+      const outgoing = getOutgoing(res);
+
+      // The client went away while the file was being found — an HTTP/2
+      // stream reset, or a request that waited on a build. Piped into a
+      // response that is closed, the stream would wait forever on a `drain`
+      // that never comes, holding its file open, and `finished()` never calls
+      // back for an HTTP/2 response closed before it was asked.
+      if (outgoing && isConnectionClosed(outgoing)) {
+        closeBody();
+        return;
+      }
+
+      let isFailed = false;
+
+      /**
+       * A failure of the body, or of the stream a `modifyResponseData` hook
+       * made it from: `pipe()` does not pass an error on from one to the
+       * other, so the body would otherwise wait forever on a source that has
+       * stopped. Answered once, whichever of the two failed first.
+       * @param {Error} error error
+       */
+      const onBodyError = (error) => {
+        if (isFailed) {
+          return;
+        }
+
+        isFailed = true;
+
         context.logger.error("Stream error:", error);
         // clean up stream early
-        destroyStream(
-          /** @type {import("fs").ReadStream} */ (bufferOrStream),
-          true,
-        );
+        closeBody();
 
         // A stream can fail part way — a `multipart/byteranges` body whose
         // later range cannot be read — when there is no error page left to
         // send. `sendError` cuts such a response off; where a framework does
         // not report the headers as sent, sending the page throws, and the
         // response is cut off here instead of the error going unhandled.
-        errorHandler(error).catch(() => {
-          getOutgoing(res).destroy();
+        errorHandler(/** @type {NodeJS.ErrnoException} */ (error)).catch(() => {
+          destroyOutgoing(res);
         });
-      });
+      };
+
+      // Error handling
+      /** @type {import("fs").ReadStream} */
+      (bufferOrStream).on("error", onBodyError);
+
+      if (source) {
+        source.on("error", onBodyError);
+      }
 
       pipe(res, /** @type {ReadStream} */ (bufferOrStream));
-
-      const outgoing = getOutgoing(res);
 
       if (outgoing) {
         // Response finished, cleanup
@@ -1211,15 +1446,31 @@ function wrapper(context) {
             context.logger.error("Stream error:", err);
           }
 
-          destroyStream(
-            /** @type {import("fs").ReadStream} */ (bufferOrStream),
-            true,
-          );
+          closeBody();
         });
       }
     }
 
-    ready(context, processRequest, req);
+    // `ready` does not wait on what it calls, so a rejection here would go
+    // unhandled, and end the process. Answered as an error instead, or, when
+    // that is too late, by cutting the response off.
+    ready(
+      context,
+      () =>
+        processRequest().catch((error) => {
+          context.logger.error(
+            `Failed to serve "${getRequestURL(req)}": ${error && error.message}`,
+          );
+
+          return errorHandler(
+            /** @type {NodeJS.ErrnoException} */ (error),
+            "Internal Server Error",
+          ).catch(() => {
+            destroyOutgoing(res);
+          });
+        }),
+      req,
+    );
   };
 }
 

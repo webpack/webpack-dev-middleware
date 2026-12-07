@@ -1402,6 +1402,19 @@ function koaWrapper(compiler, options = {}, usePlugin = false) {
   return webpackDevMiddleware;
 }
 
+// Marks the `req.on` a `honoWrapper` installs, so another one on the same
+// request knows it may replace it.
+const HONO_REQ_ON = Symbol("webpack-dev-middleware-hono-req-on");
+
+/**
+ * The Node.js response under Hono, which there is not always one of.
+ * @param {{ env?: EXPECTED_ANY }} context Hono context
+ * @returns {EXPECTED_ANY} the response, or undefined
+ */
+function getHonoOutgoing(context) {
+  return context.env?.outgoing;
+}
+
 /**
  * @template {IncomingMessage} [RequestInternal=IncomingMessage]
  * @template {ServerResponse} [ResponseInternal=ServerResponse]
@@ -1414,14 +1427,40 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
   const devMiddleware = wdm(compiler, options, usePlugin);
 
   /**
-   * @param {{ env: EXPECTED_ANY, body: EXPECTED_ANY, json: EXPECTED_ANY, status: EXPECTED_ANY, set: EXPECTED_ANY, req: RequestInternal & import("./utils").ExpectedIncomingMessage & { header: (name: string) => string }, res: ResponseInternal & import("./utils").ExpectedServerResponse & { headers: EXPECTED_ANY, status: EXPECTED_ANY } }} context context
+   * @param {{ env: EXPECTED_ANY, body: EXPECTED_ANY, json: EXPECTED_ANY, status: EXPECTED_ANY, set: EXPECTED_ANY, req: RequestInternal & import("./utils").ExpectedIncomingMessage & { header: (name?: string) => EXPECTED_ANY }, res: ResponseInternal & import("./utils").ExpectedServerResponse & { headers: EXPECTED_ANY, status: EXPECTED_ANY } }} context context
    * @param {EXPECTED_FUNCTION} next next function
    * @returns {Promise<void>}
    */
   async function webpackDevMiddleware(context, next) {
     const { req, res } = context;
 
+    // `@hono/node-server`, given its `websocket` option, runs every WebSocket
+    // handshake through the whole app to find out whether a route takes it,
+    // and with no Node.js response to answer it on (`env.outgoing`). Nothing
+    // the middleware serves is a WebSocket, so the request is passed on.
+    if (
+      !getHonoOutgoing(context) &&
+      context.req.header("upgrade")?.toLowerCase() === "websocket"
+    ) {
+      await next();
+
+      return;
+    }
+
     context.set("webpack", { devMiddleware: devMiddleware.context });
+
+    // Node.js's `req.headers`, which Hono's request does not have, for what
+    // is handed the request as it is: an `onConnect` listener reading
+    // `req.headers.origin` must see the request's headers, not throw on them.
+    if (typeof (/** @type {EXPECTED_ANY} */ (req).headers) === "undefined") {
+      Object.defineProperty(req, "headers", {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return context.req.header();
+        },
+      });
+    }
 
     /**
      * @returns {string | undefined} method
@@ -1484,13 +1523,13 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     /**
      * @returns {ServerResponse} server response
      */
-    res.getOutgoing = () => context.env.outgoing;
+    res.getOutgoing = () => getHonoOutgoing(context);
 
     res.setState = () => {
       // Do nothing, because we set it before
     };
 
-    res.getHeadersSent = () => context.env.outgoing.headersSent;
+    res.getHeadersSent = () => Boolean(getHonoOutgoing(context)?.headersSent);
 
     let body;
     let isFinished = false;
@@ -1503,6 +1542,16 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     let sseClosed = false;
     /** @type {(() => void)[]} */
     const closeHandlers = [];
+    let closeHandlersRun = false;
+
+    // The request's `close`, emitted once whichever way the stream ends: the
+    // client going away (`cancel()`), or the server ending it (`res.end()`),
+    // as a listener turning a client away does.
+    const runCloseHandlers = () => {
+      if (closeHandlersRun) return;
+      closeHandlersRun = true;
+      for (const fn of closeHandlers) fn();
+    };
 
     /**
      * @param {string} event event name
@@ -1512,12 +1561,20 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     const reqOn = (event, handler) => {
       if (event === "close") {
         closeHandlers.push(handler);
-        if (sseClosed) handler();
+        if (closeHandlersRun) handler();
       }
       return req;
     };
 
-    if (typeof (/** @type {EXPECTED_ANY} */ (req).on) !== "function") {
+    /** @type {EXPECTED_ANY} */
+    (reqOn)[HONO_REQ_ON] = true;
+
+    // Replaced when it is another wrapper's: one that ran earlier on the same
+    // request and passed it on would otherwise keep `close` listeners in a
+    // list only its own stream ever runs, so they would never be called.
+    const currentOn = /** @type {EXPECTED_ANY} */ (req).on;
+
+    if (typeof currentOn !== "function" || currentOn[HONO_REQ_ON]) {
       /** @type {EXPECTED_ANY} */
       (req).on = reqOn;
     }
@@ -1552,7 +1609,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
                 },
                 cancel() {
                   sseClosed = true;
-                  for (const fn of closeHandlers) fn();
+                  runCloseHandlers();
                 },
               });
               isFinished = true;
@@ -1588,6 +1645,8 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
             } catch {
               // already closed
             }
+            // `cancel()` is never called for a stream closed from this side.
+            runCloseHandlers();
           };
 
           Object.defineProperty(res, "writableEnded", {
