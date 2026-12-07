@@ -15,6 +15,7 @@ declare namespace wrapper {
   export {
     getFilenameFromUrl,
     ready,
+    FileVersion,
     FilenameWithExtra,
     SendErrorOptions,
     Extra,
@@ -61,6 +62,12 @@ declare function ready<
   callback: import("./index.js").Callback,
   req?: Request | undefined,
 ): void;
+type FileVersion = {
+  size: number | bigint;
+  mtime: Date;
+  mtimeMs?: number | bigint;
+  ino?: number | bigint;
+};
 type FilenameWithExtra = {
   filename: string;
   extra: Extra;
