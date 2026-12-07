@@ -12,7 +12,7 @@ import configureOverlay from "./overlay.js";
 import applyUpdate from "./process-update.js";
 import { log, setLogLevel, setLogName } from "./utils/log.js";
 import ownServerUrl from "./utils/own-server-url.js";
-import reloadPage from "./utils/reload.js";
+import reloadPage, { listenForWorkerReloads } from "./utils/reload.js";
 import sendMessage from "./utils/send-message.js";
 import socketOptions from "./utils/socket-options.js";
 import resolveSocketUrl from "./utils/socket-url.js";
@@ -1139,6 +1139,14 @@ if (isBrowser()) {
 
     // `true` keeps the badge this package has always shown.
     indicator.configure(options.progress === "linear" ? "linear" : "circular");
+
+    // A worker cannot reload the page that started it, so it asks; the page
+    // reloads in the modes that reload for an update of its own.
+    listenForWorkerReloads(() => {
+      const mode = applyMode();
+
+      return mode === "hmr" || mode === "reload";
+    });
   }
 
   // Only what the transport in use needs has to exist: asking for a WebSocket
