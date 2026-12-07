@@ -34,6 +34,9 @@ jobs:
       - name: Check out the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The pull request as it is, not merged into a base that may have
+          # moved on since: compared with the commit it branched from.
+          ref: ${{ github.event.pull_request.head.sha }}
           path: head
 
       - name: Check out the base branch
@@ -77,8 +80,9 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: |
-          comment=$(gh api "repos/$REPOSITORY/issues/$PULL_REQUEST/comments?per_page=100" \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- webpack-dev-middleware-benchmark -->")))][0].id // empty')
+          # Every page: on a long pull request the report is not on the first.
+          comment=$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_REQUEST/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- webpack-dev-middleware-benchmark -->"))) | .id' | head -n 1)
 
           if [ -n "$comment" ]; then
             gh api -X PATCH "repos/$REPOSITORY/issues/comments/$comment" -F body=@benchmark.md > /dev/null

@@ -145,8 +145,39 @@ async function load(port, agent, scenario, headers, count) {
  * @returns {Promise<EXPECTED_ANY>} its answer
  */
 function ask(child, message) {
-  return new Promise((resolve) => {
-    child.once("message", resolve);
+  return new Promise((resolve, reject) => {
+    // Assigned once the listeners it removes exist.
+    let cleanup = () => {};
+
+    /**
+     * @param {unknown} answer answer
+     */
+    const onMessage = (answer) => {
+      cleanup();
+      resolve(answer);
+    };
+    /**
+     * @param {Error=} error error
+     */
+    const onGone = (error) => {
+      cleanup();
+      reject(
+        error instanceof Error
+          ? error
+          : new Error(`The server exited before answering "${message}"`),
+      );
+    };
+    cleanup = () => {
+      child.off("message", onMessage);
+      child.off("exit", onGone);
+      child.off("disconnect", onGone);
+      child.off("error", onGone);
+    };
+
+    child.on("message", onMessage);
+    child.on("exit", onGone);
+    child.on("disconnect", onGone);
+    child.on("error", onGone);
     child.send(/** @type {EXPECTED_ANY} */ (message));
   });
 }
@@ -228,7 +259,9 @@ async function measure(root, options, scenarios, scale) {
   } finally {
     agent.destroy();
     child.removeAllListeners("exit");
-    child.send("close");
+    if (child.connected) {
+      child.send("close");
+    }
   }
 
   return results;
@@ -368,7 +401,14 @@ if (isMain) {
       json: { type: "string" },
     },
   });
-  const rounds = values.quick ? 1 : Number(values.rounds || 5);
+  const rounds = values.quick ? 1 : Number(values.rounds ?? 5);
+
+  if (!Number.isInteger(rounds) || rounds < 1) {
+    throw new TypeError(
+      `--rounds must be a positive integer, got "${values.rounds}"`,
+    );
+  }
+
   const settings = { rounds, scale: values.quick ? 0.01 : 1 };
   /** @type {Record<string, string>} */
   const roots = {};
