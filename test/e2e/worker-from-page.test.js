@@ -234,10 +234,12 @@ describe("a worker the page starts", () => {
       app.edit("v2");
       await rebuilt;
 
-      await page.waitForFunction(() => !globalThis.__beforeEdit, {
-        polling: 100,
-        timeout: 30000,
-      });
+      // The new page has run its entry once it has the array again.
+      await page.waitForFunction(
+        () =>
+          !globalThis.__beforeEdit && Array.isArray(globalThis.__fromWorker),
+        { polling: 100, timeout: 30000 },
+      );
 
       // A fresh page with a fresh worker, which starts on the new code.
       expect(await waitForMessages(page, 1)).toStrictEqual(["v2"]);

@@ -97,20 +97,30 @@ export default function reloadPage() {
  * @param {() => boolean} shouldReload whether this page's client reloads when an update cannot be applied
  */
 export function listenForWorkerReloads(shouldReload) {
-  const holder = /** @type {Record<string, unknown>} */ (
-    /** @type {unknown} */ (window)
-  );
-
-  if (typeof BroadcastChannel !== "function" || holder[LISTENING_KEY]) {
+  if (typeof BroadcastChannel !== "function") {
     return;
   }
 
+  const holder = /** @type {Record<string, (() => boolean)[] | undefined>} */ (
+    /** @type {unknown} */ (window)
+  );
+  const existing = holder[LISTENING_KEY];
+
+  // One channel per page, but every client's own mode is kept: the page
+  // reloads when any of them would, whatever order the bundles loaded in.
+  if (existing) {
+    existing.push(shouldReload);
+
+    return;
+  }
+
+  const rules = [shouldReload];
   const channel = new BroadcastChannel(RELOAD_CHANNEL);
 
-  holder[LISTENING_KEY] = channel;
+  holder[LISTENING_KEY] = rules;
 
   channel.onmessage = (event) => {
-    if (event.data === RELOAD_MESSAGE && shouldReload()) {
+    if (event.data === RELOAD_MESSAGE && rules.some((rule) => rule())) {
       log.info("A worker could not apply an update. Reloading...");
       reloadPage();
     }

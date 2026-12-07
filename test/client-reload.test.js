@@ -294,6 +294,17 @@ describe("a worker asking the page to reload", () => {
     expect(channels).toHaveLength(1);
   });
 
+  it("reloads when a later client would, though the first would not", () => {
+    const page = fakeWindow();
+    const { channels } = fakeBroadcastChannel();
+
+    loadModule().listenForWorkerReloads(() => false);
+    loadModule().listenForWorkerReloads(() => true);
+    channels[0].onmessage({ data: "reload" });
+
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing without a channel to listen on", () => {
     fakeWindow();
     delete globalThis.BroadcastChannel;
