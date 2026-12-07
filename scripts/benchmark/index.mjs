@@ -26,6 +26,10 @@ import { parseArgs } from "node:util";
 // eslint-disable-next-line jsdoc/reject-any-type
 /** @typedef {any} EXPECTED_ANY */
 
+// The bundle, named with its content hash: the one file `cache.immutable`
+// applies to.
+const IMMUTABLE = "<immutable>";
+
 export const MARKER = "<!-- webpack-dev-middleware-benchmark -->";
 
 const CONCURRENCY = 16;
@@ -33,13 +37,13 @@ const CONCURRENCY = 16;
 /**
  * @typedef {object} Scenario
  * @property {string} name what is measured
- * @property {string} path requested path
+ * @property {string} path requested path, or `IMMUTABLE` for the bundle webpack marks immutable
  * @property {number} requests how many are measured
  * @property {string=} method request method
  * @property {Record<string, string>=} headers request headers
  * @property {number=} status the status every response must have
  * @property {("if-none-match" | "if-modified-since")=} conditional the header to send back the validator of a first response in: its `ETag`, or its `Last-Modified`
- * @property {string=} expectHeader a header every response must have, so an option that is not applied fails rather than measures nothing
+ * @property {Record<string, string | true>=} expectHeaders headers every `200` must have, with this value or any: an option that is not applied fails rather than measures nothing
  * @property {Record<string, EXPECTED_ANY>=} options middleware options
  */
 
@@ -62,35 +66,84 @@ export const SCENARIOS = [
     status: 404,
     requests: 20000,
   },
-  // Each cache option, on a full response and on a `304`.
+  // Each cache option, on a full response.
   {
     name: 'GET 50 KB, `etag: "weak"`',
     path: "/50kb.js",
     options: { cache: { etag: "weak" } },
-    expectHeader: "etag",
+    expectHeaders: { etag: true },
     requests: 20000,
   },
   {
     name: 'GET 50 KB, `etag: "strong"`',
     path: "/50kb.js",
     options: { cache: { etag: "strong" } },
-    expectHeader: "etag",
+    expectHeaders: { etag: true },
     requests: 20000,
   },
   {
     name: "GET 50 KB, `lastModified: true`",
     path: "/50kb.js",
     options: { cache: { lastModified: true } },
-    expectHeader: "last-modified",
+    expectHeaders: { "last-modified": true },
     requests: 20000,
   },
   {
     name: "GET 50 KB, `control: true`",
     path: "/50kb.js",
     options: { cache: { control: true } },
-    expectHeader: "cache-control",
+    expectHeaders: { "cache-control": "public, max-age=31536000" },
     requests: 20000,
   },
+  {
+    name: "GET 50 KB, `control: 60000`",
+    path: "/50kb.js",
+    options: { cache: { control: 60000 } },
+    expectHeaders: { "cache-control": "public, max-age=60" },
+    requests: 20000,
+  },
+  {
+    name: 'GET 50 KB, `control: "max-age=123456"`',
+    path: "/50kb.js",
+    options: { cache: { control: "max-age=123456" } },
+    expectHeaders: { "cache-control": "max-age=123456" },
+    requests: 20000,
+  },
+  {
+    name: "GET 50 KB, `control: { maxAge: 60000, immutable: true }`",
+    path: "/50kb.js",
+    options: { cache: { control: { maxAge: 60000, immutable: true } } },
+    expectHeaders: { "cache-control": "public, max-age=60, immutable" },
+    requests: 20000,
+  },
+  {
+    name: "GET the hashed bundle, `immutable: true`",
+    path: IMMUTABLE,
+    options: { cache: { immutable: true } },
+    expectHeaders: {
+      "cache-control": "public, max-age=31536000, immutable",
+    },
+    requests: 20000,
+  },
+  {
+    name: "GET the hashed bundle, every cache option",
+    path: IMMUTABLE,
+    options: {
+      cache: {
+        etag: "strong",
+        lastModified: true,
+        control: true,
+        immutable: true,
+      },
+    },
+    expectHeaders: {
+      etag: true,
+      "last-modified": true,
+      "cache-control": "public, max-age=31536000, immutable",
+    },
+    requests: 20000,
+  },
+  // Each way to a `304`, and a client that asks to skip it.
   {
     name: 'GET 50 KB, `etag: "weak"`, `If-None-Match` (304)',
     path: "/50kb.js",
@@ -115,7 +168,43 @@ export const SCENARIOS = [
     status: 304,
     requests: 20000,
   },
+  {
+    name: 'GET 50 KB, `etag: "weak"`, `If-None-Match` and `Cache-Control: no-cache` (200)',
+    path: "/50kb.js",
+    options: { cache: { etag: "weak" } },
+    conditional: "if-none-match",
+    headers: { "cache-control": "no-cache" },
+    expectHeaders: { etag: true },
+    requests: 20000,
+  },
 ];
+
+/**
+ * What is wrong with a response, if anything: a status other than the one
+ * expected, or a header its cache option should have added missing.
+ * @param {Scenario} scenario scenario
+ * @param {http.IncomingMessage} res response
+ * @returns {string | undefined} the problem
+ */
+function checkResponse(scenario, res) {
+  const expected = scenario.status || 200;
+
+  if (res.statusCode !== expected) {
+    return `expected ${expected}, got ${res.statusCode}`;
+  }
+
+  if (expected !== 200 || !scenario.expectHeaders) {
+    return;
+  }
+
+  for (const [header, value] of Object.entries(scenario.expectHeaders)) {
+    const actual = res.headers[header];
+
+    if (actual === undefined || (value !== true && actual !== value)) {
+      return `expected ${header}: ${value === true ? "(any)" : value}, got ${actual}`;
+    }
+  }
+}
 
 /**
  * @param {number} port port
@@ -136,24 +225,10 @@ function request(port, agent, scenario, headers) {
         headers,
       },
       (res) => {
-        const expected = scenario.status || 200;
+        const problem = checkResponse(scenario, res);
 
-        if (res.statusCode !== expected) {
-          reject(
-            new Error(
-              `${scenario.name}: expected ${expected}, got ${res.statusCode}`,
-            ),
-          );
-        } else if (
-          scenario.expectHeader &&
-          expected === 200 &&
-          !res.headers[scenario.expectHeader]
-        ) {
-          reject(
-            new Error(
-              `${scenario.name}: the response has no ${scenario.expectHeader} header`,
-            ),
-          );
+        if (problem) {
+          reject(new Error(`${scenario.name}: ${problem}`));
         }
 
         res.on("error", reject);
@@ -258,7 +333,7 @@ async function measure(root, options, scenarios, scale) {
       reject(new Error(`The server for ${root} exited with ${code}`));
     });
   });
-  const { port } = await Promise.race([
+  const { port, immutable } = await Promise.race([
     new Promise((resolve) => {
       child.once("message", resolve);
     }),
@@ -269,7 +344,9 @@ async function measure(root, options, scenarios, scale) {
   const results = [];
 
   try {
-    for (const scenario of scenarios) {
+    for (const listed of scenarios) {
+      const scenario =
+        listed.path === IMMUTABLE ? { ...listed, path: immutable } : listed;
       const count = Math.max(Math.round(scenario.requests * scale), 50);
       /** @type {Record<string, string>} */
       const headers = { ...scenario.headers };

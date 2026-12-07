@@ -6,6 +6,9 @@ import path from "node:path";
 // The request benchmark (`scripts/benchmark/index.mjs`) is run for its report
 // on pull requests; this only checks that it still runs, and that every
 // scenario gets the responses it expects, with a few requests each.
+// Kept in step with `SCENARIOS` in the script.
+const SCENARIO_COUNT = 19;
+
 describe("benchmark", () => {
   it("measures every scenario", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wdm-benchmark-"));
@@ -40,7 +43,7 @@ describe("benchmark", () => {
 
     fs.rmSync(dir, { recursive: true, force: true });
 
-    expect(head).toHaveLength(13);
+    expect(head).toHaveLength(SCENARIO_COUNT);
 
     for (const { rps, cpu, rss } of head) {
       expect(rps).toBeGreaterThan(0);
@@ -49,6 +52,6 @@ describe("benchmark", () => {
     }
 
     expect(report).toMatch(/^<!-- webpack-dev-middleware-benchmark -->/);
-    expect(report.match(/^\| GET|^\| HEAD/gm)).toHaveLength(13);
+    expect(report.match(/^\| GET|^\| HEAD/gm)).toHaveLength(SCENARIO_COUNT);
   }, 150000);
 });

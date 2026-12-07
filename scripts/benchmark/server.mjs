@@ -23,7 +23,8 @@ const compiler = webpack({
   mode: "development",
   context: fixtures,
   entry: "./foo.js",
-  output: { path: outputPath, filename: "bundle.js" },
+  // Hashed, so webpack marks the bundle immutable, as `cache.immutable` needs.
+  output: { path: outputPath, filename: "[name].[contenthash:8].js" },
   infrastructureLogging: { level: "none" },
   stats: "none",
 });
@@ -39,7 +40,7 @@ const server = http.createServer((req, res) => {
 let cpuAtStart;
 
 server.listen(0, "127.0.0.1", () => {
-  instance.waitUntilValid(() => {
+  instance.waitUntilValid((stats) => {
     const ofs = instance.context.outputFileSystem;
 
     for (const [name, size] of [
@@ -53,9 +54,14 @@ server.listen(0, "127.0.0.1", () => {
       );
     }
 
+    const [bundle] = [
+      .../** @type {import("webpack").Stats} */ (stats).compilation.assetsInfo,
+    ].find(([, info]) => info.immutable) || [""];
+
     process.send({
       port: /** @type {import("node:net").AddressInfo} */ (server.address())
         .port,
+      immutable: `/${bundle}`,
     });
   });
 });
