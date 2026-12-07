@@ -341,6 +341,27 @@ describe("hardening", () => {
       await closeAll(instance, server);
     });
 
+    it("answers a small file shortened before it is read with a 500", async () => {
+      const { instance, server, port, ofs } =
+        await smallFileServer("small-shortened");
+      const { readFile } = ofs;
+
+      // Written shorter by a rebuild between its stat and its read.
+      ofs.readFile = (file, callback) => callback(null, Buffer.from("small"));
+
+      const whole = await fetchBody(port, "/small.js");
+      const part = await fetchBody(port, "/small.js", {
+        range: "bytes=0-99",
+      });
+
+      ofs.readFile = readFile;
+
+      expect(whole.status).toBe(500);
+      expect(part.status).toBe(500);
+
+      await closeAll(instance, server);
+    });
+
     it("answers a failed read of a small file with a 500", async () => {
       const { instance, server, port, ofs } =
         await smallFileServer("small-error");

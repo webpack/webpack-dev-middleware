@@ -1388,7 +1388,14 @@ function wrapper(context) {
             bufferOrStream = (
               await readFile(extra.outputFileSystem, filename)
             ).subarray(start, start + len);
-            byteLength = bufferOrStream.byteLength;
+
+            // Shortened by a rebuild since its size was read: an error, not a
+            // body shorter than the `Content-Range` it would go out under.
+            if (bufferOrStream.byteLength !== len) {
+              throw changedError(filename);
+            }
+
+            byteLength = len;
           } else {
             ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
               filename,
