@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.7.3
+
+### Patch Changes
+
+- Compare file versions for the strong `ETag` cache by the precise modification time (`mtimeMs`) where the file system has it, and empty that cache with every build, so two writes within the same millisecond, or a file system with coarse timestamps, cannot leave an outdated tag in use. (by [@alexander-akait](https://github.com/alexander-akait) in [#2534](https://github.com/webpack/webpack-dev-middleware/pull/2534))
+
 ## 8.7.2
 
 ### Patch Changes
