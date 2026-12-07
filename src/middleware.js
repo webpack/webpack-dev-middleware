@@ -313,6 +313,69 @@ function getCompilationPaths(compilation, publicPath) {
 }
 
 /**
+ * The file a request's pathname names under a compilation's output root, or
+ * why it may not be served. Pure, and asked again for every request to the
+ * same asset, so remembered — the error too, as a value to throw.
+ */
+const memoizedResolvePath = memorize(
+  /**
+   * @param {string} key cache key
+   * @param {string} pathname decoded request pathname
+   * @param {NonNullable<CompilationPaths>} paths the compilation's paths
+   * @returns {string | FilenameError} the file, or the error to answer with
+   */
+  (key, pathname, paths) => {
+    const { publicPathname, outputPath } = paths;
+
+    // Null byte(s)
+    if (pathname.includes("\0")) {
+      return new FilenameError("Bad Request", 400);
+    }
+
+    // ".." is malicious
+    if (UP_PATH_REGEXP.test(path.normalize(`./${pathname}`))) {
+      return new FilenameError("Forbidden", 403);
+    }
+
+    // What is left of the request once the `publicPath` prefix is off, and
+    // what gets joined onto the output root.
+    // `/complex/foo.js` => `foo.js`
+    const relativePathname = pathname.slice(publicPathname.length);
+
+    // A `..` in that remainder walks out of the output root, and the guard
+    // above catches almost none of them: it tests the *normalized* whole
+    // pathname, where `/public/../secret` has become `secret` with no `..`
+    // segment left to match, and `/assets../secret` never had a `..` segment
+    // to begin with — it is a sibling that merely shares the prefix, which a
+    // `publicPath` with no trailing slash makes possible. So the remainder is
+    // checked on its own, before it is joined onto anything.
+    if (UP_PATH_REGEXP.test(path.normalize(`./${relativePathname}`))) {
+      return new FilenameError("Forbidden", 403);
+    }
+
+    // `foo.js` => `/home/user/my-project/dist/foo.js`
+    const filename = path.join(outputPath, relativePathname);
+
+    // ... and whatever that resolved to has to be inside the output root.
+    // Nothing above is expected to let an escape through any more, which is
+    // the point of keeping this: it is the one check that reasons about the
+    // final path rather than the shape of the request, so it still holds if
+    // some encoding or platform quirk gets past the others.
+    const relative = path.relative(outputPath, filename);
+
+    if (
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      return new FilenameError("Forbidden", 403);
+    }
+
+    return filename;
+  },
+);
+
+/**
  * @template {IncomingMessage} Request
  * @template {ServerResponse} Response
  * @param {import("./index.js").FilledContext<Request, Response>} context context
@@ -364,51 +427,17 @@ async function getFilenameFromUrl(context, url) {
       continue;
     }
 
-    const { publicPathname, outputPath } = paths;
+    const resolvedPath = memoizedResolvePath(
+      `${paths.outputPath}\0${paths.publicPathname}\0${pathname}`,
+      pathname,
+      paths,
+    );
 
-    // Null byte(s)
-    if (pathname.includes("\0")) {
-      throw new FilenameError("Bad Request", 400);
+    if (resolvedPath instanceof FilenameError) {
+      throw resolvedPath;
     }
 
-    // ".." is malicious
-    if (UP_PATH_REGEXP.test(path.normalize(`./${pathname}`))) {
-      throw new FilenameError("Forbidden", 403);
-    }
-
-    // What is left of the request once the `publicPath` prefix is off, and
-    // what gets joined onto the output root.
-    // `/complex/foo.js` => `foo.js`
-    const relativePathname = pathname.slice(publicPathname.length);
-
-    // A `..` in that remainder walks out of the output root, and the guard
-    // above catches almost none of them: it tests the *normalized* whole
-    // pathname, where `/public/../secret` has become `secret` with no `..`
-    // segment left to match, and `/assets../secret` never had a `..` segment
-    // to begin with — it is a sibling that merely shares the prefix, which a
-    // `publicPath` with no trailing slash makes possible. So the remainder is
-    // checked on its own, before it is joined onto anything.
-    if (UP_PATH_REGEXP.test(path.normalize(`./${relativePathname}`))) {
-      throw new FilenameError("Forbidden", 403);
-    }
-
-    // `foo.js` => `/home/user/my-project/dist/foo.js`
-    let filename = path.join(outputPath, relativePathname);
-
-    // ... and whatever that resolved to has to be inside the output root.
-    // Nothing above is expected to let an escape through any more, which is
-    // the point of keeping this: it is the one check that reasons about the
-    // final path rather than the shape of the request, so it still holds if
-    // some encoding or platform quirk gets past the others.
-    const relative = path.relative(outputPath, filename);
-
-    if (
-      relative === ".." ||
-      relative.startsWith(`..${path.sep}`) ||
-      path.isAbsolute(relative)
-    ) {
-      throw new FilenameError("Forbidden", 403);
-    }
+    let filename = resolvedPath;
 
     const { outputFileSystem } =
       /** @type {Compiler & { outputFileSystem: OutputFileSystem }} */
@@ -450,7 +479,8 @@ async function getFilenameFromUrl(context, url) {
       filename,
       extra: {
         immutable: assetsInfo
-          ? assetsInfo.get(relativePathname)?.immutable
+          ? assetsInfo.get(pathname.slice(paths.publicPathname.length))
+              ?.immutable
           : false,
         outputFileSystem,
         stats: fileStats,
@@ -1284,13 +1314,18 @@ function wrapper(context) {
         [start, end] = calcStartAndEnd(offset, len);
 
         try {
-          ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
-            filename,
-            extra.outputFileSystem,
-            start,
-            end,
-            len,
-          ));
+          if (method === "HEAD" && !context.options.modifyResponseData) {
+            // Nothing will be sent or handed to a hook: not even opened.
+            byteLength = len;
+          } else {
+            ({ bufferOrStream, byteLength } = createReadStreamOrReadFile(
+              filename,
+              extra.outputFileSystem,
+              start,
+              end,
+              len,
+            ));
+          }
         } catch (error) {
           await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
           return;

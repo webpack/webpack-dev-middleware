@@ -257,7 +257,7 @@ describe("hardening", () => {
   });
 
   describe("serving assets", () => {
-    it("closes the stream of a HEAD request", async () => {
+    it("opens no file for a HEAD request", async () => {
       const instance = middleware(compilerFor("head"));
       const server = http.createServer((req, res) => instance(req, res));
       const port = await listen(server);
@@ -277,13 +277,22 @@ describe("hardening", () => {
         return stream;
       };
 
-      const { status } = await fetchBody(port, "/bundle.js", {}, "HEAD");
+      const { status, headers } = await fetchBody(
+        port,
+        "/bundle.js",
+        {},
+        "HEAD",
+      );
 
       ofs.createReadStream = original;
 
       expect(status).toBe(200);
-      expect(streams).toHaveLength(1);
-      expect(streams[0].destroyed).toBe(true);
+      expect(Number(headers["content-length"])).toBe(
+        ofs.statSync(
+          path.resolve(__dirname, "./outputs/hardening-head/bundle.js"),
+        ).size,
+      );
+      expect(streams).toHaveLength(0);
 
       await closeAll(instance, server);
     });
