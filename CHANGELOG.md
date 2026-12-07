@@ -1,5 +1,27 @@
 # Changelog
 
+## 8.7.2
+
+### Patch Changes
+
+- Answer a `HEAD` request without opening the response body when no `modifyResponseData` is set and the file system can stream (an uncached strong `ETag` still reads the file), and remember the checked file path of a requested url instead of normalizing it again on every request. (by [@alexander-akait](https://github.com/alexander-akait) in [#2532](https://github.com/webpack/webpack-dev-middleware/pull/2532))
+
+- Fix requests that could end the dev server process, or leave it holding files, streams and hot clients until it ran out of them, and tighten the origin checks on the hot endpoint: (by [@alexander-akait](https://github.com/alexander-akait) in [#2530](https://github.com/webpack/webpack-dev-middleware/pull/2530))
+  
+  - `attach(server)` closes an upgrade for a path other than `hot.path` that no other `upgrade` listener answers, instead of letting a reset on it crash the process.
+  - `honoWrapper` passes on a WebSocket handshake `@hono/node-server` has no response for, instead of crashing; hands `onConnect` listeners `req.headers`; and forgets a hot client that hangs up behind another wrapper, or that a listener ends with `client.end()`.
+  - The Server-Sent Events endpoint does not register a request pipelined behind the stream or an HTTP/2 stream already reset, and drops a client an `onConnect` listener ends or throws on.
+  - A `HEAD` request, and a body `modifyResponseData` replaces, close the file they opened; a response whose client went away (an HTTP/2 reset, or a request waiting on a build) closes its file instead of piping into it.
+  - A strong `ETag` that fails to read is answered `500` instead of crashing the process, and is hashed without holding the file in memory; any other failure while serving a file is answered rather than left unhandled. The tag is always that of the whole file, so a `206` carries the same one as a `200`, and a body that changed after it was tagged is cut off rather than sent under it.
+  - A same-origin WebSocket handshake over TLS has to come from an `https:` origin.
+  - The hot client resolves a rooted hot endpoint and `openEditorEndpoint` against the page's own origin rather than a `<base href>`, so the token is not sent to another host.
+
+- Send `Content-Length: 1`, not `0`, for a one-byte file and for the range `bytes=0-0`, and cut a body read without streams to the requested range. Answer a request the middleware does not serve with `404`, and an error with its status, when it is mounted with no `next`, as `http.createServer(instance)`, instead of failing with `500`. (by [@alexander-akait](https://github.com/alexander-akait) in [#2530](https://github.com/webpack/webpack-dev-middleware/pull/2530))
+
+- Reuse the strong `ETag` of a file while its version (size, modification time and inode) is unchanged and still in the bounded cache, instead of reading and hashing the whole file for every request, which brings `etag: "strong"` close to the CPU cost of weak ETags. (by [@alexander-akait](https://github.com/alexander-akait) in [#2532](https://github.com/webpack/webpack-dev-middleware/pull/2532))
+
+- Reload the page when a Web Worker it started cannot apply an update, instead of leaving the page on the old code. (by [@alexander-akait](https://github.com/alexander-akait) in [#2533](https://github.com/webpack/webpack-dev-middleware/pull/2533))
+
 ## 8.7.1
 
 ### Patch Changes
