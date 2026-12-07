@@ -204,7 +204,7 @@ function getValueContentRangeHeader(type, size, range) {
 /**
  * Generate a tag for a stat.
  * @param {Stats} stats stats
- * @returns {{ hash: string, buffer?: Buffer }} etag
+ * @returns {{ hash: string }} etag
  */
 function statTag(stats) {
   const mtime = stats.mtime.getTime().toString(16);
@@ -216,7 +216,7 @@ function statTag(stats) {
 /**
  * Generate an entity tag.
  * @param {Buffer | ReadStream} entity entity
- * @returns {Promise<{ hash: string, buffer?: Buffer }>} etag
+ * @returns {Promise<{ hash: string }>} etag
  */
 async function entityTag(entity) {
   const sha1 = crypto.createHash("sha1");
@@ -260,7 +260,7 @@ async function entityTag(entity) {
 /**
  * Create a simple ETag.
  * @param {Buffer | ReadStream | Stats} entity entity
- * @returns {Promise<{ hash: string, buffer?: Buffer }>} etag
+ * @returns {Promise<{ hash: string }>} etag
  */
 async function etag(entity) {
   const isStrong =
@@ -741,6 +741,26 @@ function destroyStream(stream, suppress) {
 }
 
 /**
+ * Has this request's or response's connection closed, so nothing written to
+ * it can arrive? Under HTTP/2 that is said only by the stream the two share.
+ * @param {{ destroyed?: boolean, stream?: unknown }} message the request or the response
+ * @returns {boolean} true when it has closed
+ */
+function isConnectionClosed(message) {
+  const { stream } =
+    /** @type {{ stream?: { destroyed?: boolean, closed?: boolean } }} */ (
+      message
+    );
+
+  return (
+    message.destroyed === true ||
+    (typeof stream === "object" &&
+      stream !== null &&
+      (stream.destroyed === true || stream.closed === true))
+  );
+}
+
+/**
  * @template {ServerResponse & ExpectedServerResponse} Response
  * @param {Response} res res
  * @returns {Response} res res
@@ -1038,19 +1058,15 @@ function isSameOrigin(req, origin) {
     // `https:` origin. One that did not may still have been, through a proxy
     // that terminates TLS in front of the server, so it allows either.
     const isSecure = Boolean(
-      req.socket &&
-      /** @type {import("tls").TLSSocket} */ (req.socket).encrypted,
+      /** @type {import("tls").TLSSocket | undefined} */ (req.socket)
+        ?.encrypted,
     );
+    const schemes = isSecure ? ["https:"] : ["http:", "https:"];
 
-    if (
-      isSecure
-        ? url.protocol !== "https:"
-        : url.protocol !== "http:" && url.protocol !== "https:"
-    ) {
-      return false;
-    }
-
-    return url.host === getRequestHeader(req, "host");
+    return (
+      schemes.includes(url.protocol) &&
+      url.host === getRequestHeader(req, "host")
+    );
   } catch {
     return false;
   }
@@ -1946,7 +1962,7 @@ function injectHotClient(compilers, options, logger) {
 
   // A token only reaches the browser on the client entry this adds, so a
   // required one with none added refuses every client. Said rather than left
-  // as a `403` with no explanation, once — and without the token itself in
+  // as a \`403\` with no explanation, once — and without the token itself in
   // it: a minted one is different every run, so printing it would invite
   // pasting a value that is already stale, and infrastructure warnings travel
   // into CI output, where a secret has no business being.
@@ -2147,6 +2163,7 @@ module.exports = {
   getValueContentRangeHeader,
   initState,
   injectHotClient,
+  isConnectionClosed,
   isSameOrigin,
   isTokenValid,
   isUpgradeAllowed,

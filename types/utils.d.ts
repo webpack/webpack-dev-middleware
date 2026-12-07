@@ -231,11 +231,10 @@ export function escapeHtml(string: string): string;
 /**
  * Create a simple ETag.
  * @param {Buffer | ReadStream | Stats} entity entity
- * @returns {Promise<{ hash: string, buffer?: Buffer }>} etag
+ * @returns {Promise<{ hash: string }>} etag
  */
 export function etag(entity: Buffer | ReadStream | Stats): Promise<{
   hash: string;
-  buffer?: Buffer;
 }>;
 /**
  * A filter as source the client can rebuild from.
@@ -390,6 +389,16 @@ export function injectHotClient(
   },
   logger: Logger,
 ): void;
+/**
+ * Has this request's or response's connection closed, so nothing written to
+ * it can arrive? Under HTTP/2 that is said only by the stream the two share.
+ * @param {{ destroyed?: boolean, stream?: unknown }} message the request or the response
+ * @returns {boolean} true when it has closed
+ */
+export function isConnectionClosed(message: {
+  destroyed?: boolean;
+  stream?: unknown;
+}): boolean;
 /**
  * Is this request's origin the one it was sent to?
  *

@@ -123,6 +123,50 @@ const delay = (ms) =>
     setTimeout(resolve, ms);
   });
 
+/**
+ * A request, and everything about its response the tests look at. Settles
+ * however the response ends — whole, cut off, or never started.
+ * @param {number} port port
+ * @param {string} urlPath path
+ * @param {Record<string, string>=} headers headers
+ * @param {string=} method method
+ * @returns {Promise<{ status: number, headers: EXPECTED_ANY, length: string | undefined, body: Buffer, text: string, complete: boolean }>} response
+ */
+const fetchBody = (port, urlPath, headers = {}, method = "GET") =>
+  new Promise((resolve) => {
+    http
+      .request({ port, path: urlPath, headers, method }, (res) => {
+        /** @type {Buffer[]} */
+        const chunks = [];
+
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("error", () => {});
+        res.on("close", () => {
+          const body = Buffer.concat(chunks);
+
+          resolve({
+            status: /** @type {number} */ (res.statusCode),
+            headers: res.headers,
+            length: res.headers["content-length"],
+            body,
+            text: body.toString(),
+            complete: res.complete,
+          });
+        });
+      })
+      .on("error", () =>
+        resolve({
+          status: 0,
+          headers: {},
+          length: undefined,
+          body: Buffer.alloc(0),
+          text: "",
+          complete: false,
+        }),
+      )
+      .end();
+  });
+
 describe("hardening", () => {
   /** @type {Error[]} */
   let uncaught;
@@ -233,14 +277,7 @@ describe("hardening", () => {
         return stream;
       };
 
-      const status = await new Promise((resolve) => {
-        http
-          .request({ port, path: "/bundle.js", method: "HEAD" }, (res) => {
-            res.resume();
-            res.on("end", () => resolve(res.statusCode));
-          })
-          .end();
-      });
+      const { status } = await fetchBody(port, "/bundle.js", {}, "HEAD");
 
       ofs.createReadStream = original;
 
@@ -266,18 +303,9 @@ describe("hardening", () => {
 
       await waitUntilValid(instance);
 
-      const body = await new Promise((resolve) => {
-        http.get({ port, path: "/bundle.js" }, (res) => {
-          let data = "";
+      const { text } = await fetchBody(port, "/bundle.js");
 
-          res.on("data", (chunk) => {
-            data += chunk;
-          });
-          res.on("end", () => resolve(data));
-        });
-      });
-
-      expect(body).toBe("replaced");
+      expect(text).toBe("replaced");
       expect(replaced.destroyed).toBe(true);
 
       await closeAll(instance, server);
@@ -314,12 +342,7 @@ describe("hardening", () => {
 
       await waitUntilValid(instance);
 
-      const status = await new Promise((resolve) => {
-        http.get({ port, path: "/bundle.js" }, (res) => {
-          res.resume();
-          resolve(res.statusCode);
-        });
-      });
+      const { status } = await fetchBody(port, "/bundle.js");
 
       await delay(50);
 
@@ -351,22 +374,12 @@ describe("hardening", () => {
         return original.apply(ofs, args);
       };
 
-      const { body, etag } = await new Promise((resolve) => {
-        http.get({ port, path: "/bundle.js" }, (res) => {
-          /** @type {Buffer[]} */
-          const chunks = [];
-
-          res.on("data", (chunk) => chunks.push(chunk));
-          res.on("end", () =>
-            resolve({ body: Buffer.concat(chunks), etag: res.headers.etag }),
-          );
-        });
-      });
+      const { body, headers } = await fetchBody(port, "/bundle.js");
 
       ofs.createReadStream = original;
 
       expect(body.equals(expected)).toBe(true);
-      expect(etag).toBe((await entityTag(expected)).hash);
+      expect(headers.etag).toBe((await entityTag(expected)).hash);
       // Once for the tag, once for the body.
       expect(opened).toBe(2);
 
@@ -506,13 +519,7 @@ describe("hardening", () => {
       for (const each of ["end", "throw"]) {
         mode = each;
 
-        await new Promise((resolve) => {
-          http.get({ port, path: "/__webpack_hmr" }, (res) => {
-            res.resume();
-            res.on("end", resolve);
-            res.on("close", resolve);
-          });
-        });
+        await fetchBody(port, "/__webpack_hmr");
 
         expect(stream.hasClients()).toBe(false);
       }
@@ -628,28 +635,14 @@ describe("hardening", () => {
         instance.devMiddleware.waitUntilValid(resolve);
       });
 
-      const body = await new Promise((resolve) => {
-        http.get(
-          {
-            port,
-            path: "/__webpack_hmr",
-            headers: { origin: "http://elsewhere.example" },
-          },
-          (res) => {
-            let data = "";
-
-            res.on("data", (chunk) => {
-              data += chunk;
-            });
-            res.on("end", () => resolve(data));
-          },
-        );
+      const { text } = await fetchBody(port, "/__webpack_hmr", {
+        origin: "http://elsewhere.example",
       });
 
       await delay(50);
 
       expect(origins).toEqual(["http://elsewhere.example"]);
-      expect(body).not.toContain("sync");
+      expect(text).not.toContain("sync");
       expect(counter.active()).toBe(0);
 
       await closeAll(instance.devMiddleware, server);
@@ -744,34 +737,6 @@ describe("hardening", () => {
   });
 
   describe("bugs", () => {
-    /**
-     * @param {number} port port
-     * @param {string} urlPath path
-     * @param {Record<string, string>=} headers headers
-     * @param {string=} method method
-     * @returns {Promise<{ status: number, length: string | undefined, body: string }>} response
-     */
-    const fetchRaw = (port, urlPath, headers = {}, method = "GET") =>
-      new Promise((resolve, reject) => {
-        http
-          .request({ port, path: urlPath, headers, method }, (res) => {
-            let body = "";
-
-            res.on("data", (chunk) => {
-              body += chunk;
-            });
-            res.on("end", () =>
-              resolve({
-                status: /** @type {number} */ (res.statusCode),
-                length: res.headers["content-length"],
-                body,
-              }),
-            );
-          })
-          .on("error", reject)
-          .end();
-      });
-
     it("answers what it does not serve when mounted with no next", async () => {
       const instance = middleware(compilerFor("no-next"));
       // As the README mounts it for `attach`.
@@ -780,17 +745,17 @@ describe("hardening", () => {
 
       await waitUntilValid(instance);
 
-      expect(await fetchRaw(port, "/missing.js")).toEqual({
+      expect(await fetchBody(port, "/missing.js")).toMatchObject({
         status: 404,
         length: "9",
-        body: "Not Found",
+        text: "Not Found",
       });
-      expect(await fetchRaw(port, "/missing.js", {}, "HEAD")).toEqual({
+      expect(await fetchBody(port, "/missing.js", {}, "HEAD")).toMatchObject({
         status: 404,
         length: "9",
-        body: "",
+        text: "",
       });
-      expect((await fetchRaw(port, "/bundle.js")).status).toBe(200);
+      expect((await fetchBody(port, "/bundle.js")).status).toBe(200);
       expect(uncaught).toEqual([]);
 
       await closeAll(instance, server);
@@ -809,68 +774,27 @@ describe("hardening", () => {
       ofs.writeFileSync(path.join(output, "one.txt"), "x");
       ofs.writeFileSync(path.join(output, "empty.txt"), "");
 
-      expect(await fetchRaw(port, "/one.txt")).toMatchObject({
+      expect(await fetchBody(port, "/one.txt")).toMatchObject({
         status: 200,
         length: "1",
-        body: "x",
+        text: "x",
       });
-      expect(await fetchRaw(port, "/empty.txt")).toMatchObject({
+      expect(await fetchBody(port, "/empty.txt")).toMatchObject({
         status: 200,
         length: "0",
-        body: "",
+        text: "",
       });
 
-      const range = await fetchRaw(port, "/bundle.js", { range: "bytes=0-0" });
+      const range = await fetchBody(port, "/bundle.js", { range: "bytes=0-0" });
 
       expect(range).toMatchObject({ status: 206, length: "1" });
-      expect(range.body).toHaveLength(1);
+      expect(range.body.byteLength).toBe(1);
 
       await closeAll(instance, server);
     });
   });
 
   describe("review", () => {
-    /**
-     * @param {number} port port
-     * @param {string} urlPath path
-     * @param {Record<string, string>=} headers headers
-     * @returns {Promise<{ status: number, headers: EXPECTED_ANY, body: Buffer, complete: boolean }>} response
-     */
-    const fetchBody = (port, urlPath, headers = {}) =>
-      new Promise((resolve) => {
-        http
-          .get({ port, path: urlPath, headers }, (res) => {
-            /** @type {Buffer[]} */
-            const chunks = [];
-
-            res.on("data", (chunk) => chunks.push(chunk));
-            res.on("end", () =>
-              resolve({
-                status: /** @type {number} */ (res.statusCode),
-                headers: res.headers,
-                body: Buffer.concat(chunks),
-                complete: res.complete,
-              }),
-            );
-            res.on("error", () =>
-              resolve({
-                status: /** @type {number} */ (res.statusCode),
-                headers: res.headers,
-                body: Buffer.concat(chunks),
-                complete: false,
-              }),
-            );
-          })
-          .on("error", () =>
-            resolve({
-              status: 0,
-              headers: {},
-              body: Buffer.alloc(0),
-              complete: false,
-            }),
-          );
-      });
-
     it("keeps the source of a stream modifyResponseData wraps", async () => {
       const instance = middleware(compilerFor("wrap"), {
         modifyResponseData: (req, res, data, byteLength) => ({

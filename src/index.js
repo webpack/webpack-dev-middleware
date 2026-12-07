@@ -1412,7 +1412,7 @@ const HONO_REQ_ON = Symbol("webpack-dev-middleware-hono-req-on");
  * @returns {EXPECTED_ANY} the response, or undefined
  */
 function getHonoOutgoing(context) {
-  return context.env ? context.env.outgoing : undefined;
+  return context.env?.outgoing;
 }
 
 /**
@@ -1440,7 +1440,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     // the middleware serves is a WebSocket, so the request is passed on.
     if (
       !getHonoOutgoing(context) &&
-      String(context.req.header("upgrade") || "").toLowerCase() === "websocket"
+      context.req.header("upgrade")?.toLowerCase() === "websocket"
     ) {
       await next();
 
@@ -1529,11 +1529,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
       // Do nothing, because we set it before
     };
 
-    res.getHeadersSent = () => {
-      const outgoing = getHonoOutgoing(context);
-
-      return Boolean(outgoing && outgoing.headersSent);
-    };
+    res.getHeadersSent = () => Boolean(getHonoOutgoing(context)?.headersSent);
 
     let body;
     let isFinished = false;

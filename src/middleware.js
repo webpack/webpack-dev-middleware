@@ -19,6 +19,7 @@ const {
   getStatusCode,
   getValueContentRangeHeader,
   initState,
+  isConnectionClosed,
   memorize,
   parseHttpDate,
   parseRange,
@@ -42,35 +43,39 @@ const {
  * @returns {boolean} true when it is a stream, which holds what it reads from open
  */
 function isStream(value) {
+  const stream = /** @type {import("stream").Readable | undefined} */ (value);
+
   return (
-    typeof value === "object" &&
-    value !== null &&
-    !Buffer.isBuffer(value) &&
-    typeof (/** @type {import("stream").Readable} */ (value).pipe) ===
-      "function" &&
-    typeof (/** @type {import("stream").Readable} */ (value).destroy) ===
-      "function"
+    typeof stream?.pipe === "function" && typeof stream.destroy === "function"
   );
 }
 
 /**
- * Has the response's connection closed, so nothing written to it can arrive?
- * An HTTP/2 response is closed with its stream, and says so only there.
- * @param {{ destroyed?: boolean, stream?: { destroyed?: boolean, closed?: boolean } }} outgoing the Node.js response
- * @returns {boolean} true when it has closed
+ * Is the file still the version described by these stats?
+ * @param {{ size: number | bigint, mtime: Date, ino?: number | bigint }} before the file as it was
+ * @param {{ size: number | bigint, mtime: Date, ino?: number | bigint }} now the file as it is
+ * @returns {boolean} true when nothing says it was written since
  */
-function isResponseClosed(outgoing) {
-  if (outgoing.destroyed === true) {
-    return true;
-  }
-
-  const { stream } = outgoing;
-
-  return Boolean(
-    stream &&
-    typeof stream === "object" &&
-    (stream.destroyed === true || stream.closed === true),
+function isSameVersion(before, now) {
+  return (
+    now.size === before.size &&
+    now.mtime.getTime() === before.mtime.getTime() &&
+    (typeof now.ino !== "number" ||
+      typeof before.ino !== "number" ||
+      now.ino === before.ino)
   );
+}
+
+/**
+ * Cut the response off, where there is one to cut.
+ * @param {ServerResponse} res response
+ */
+function destroyOutgoing(res) {
+  const outgoing = getOutgoing(res);
+
+  if (typeof outgoing?.destroy === "function") {
+    outgoing.destroy();
+  }
 }
 
 /**
@@ -98,26 +103,17 @@ function sentUnchanged(source, outputFileSystem, filename, stats) {
     },
     flush(callback) {
       outputFileSystem.stat(filename, (error, now) => {
-        if (
-          error ||
-          !now ||
-          now.size !== stats.size ||
-          now.mtime.getTime() !== stats.mtime.getTime() ||
-          (typeof now.ino === "number" &&
-            typeof stats.ino === "number" &&
-            now.ino !== stats.ino)
-        ) {
+        if (error) {
+          callback(error);
+        } else if (!now || !isSameVersion(stats, now)) {
           callback(
-            error ||
-              new Error(
-                `"${filename}" changed while it was being sent, so it no longer matches its strong ETag.`,
-              ),
+            new Error(
+              `"${filename}" changed while it was being sent, so it no longer matches its strong ETag.`,
+            ),
           );
-
-          return;
+        } else {
+          callback(null, held);
         }
-
-        callback(null, held);
       });
     },
   });
@@ -426,22 +422,14 @@ const statuses = {
  */
 function finalHandler(req, res, err) {
   if (getHeadersSent(res)) {
-    const outgoing = getOutgoing(res);
-
-    if (outgoing && typeof outgoing.destroy === "function") {
-      outgoing.destroy();
-    }
+    destroyOutgoing(res);
 
     return;
   }
 
-  let status = 404;
-
-  if (err) {
-    const own = err.statusCode || err.status;
-
-    status = typeof own === "number" && own >= 400 && own < 600 ? own : 500;
-  }
+  const own = err && (err.statusCode || err.status);
+  const status =
+    typeof own === "number" && own >= 400 && own < 600 ? own : err ? 500 : 404;
 
   const body = Buffer.from(statuses[status] || String(status), "utf8");
 
@@ -520,16 +508,12 @@ function wrapper(context) {
     // README shows for `attach` — there is no `next` to hand a request the
     // middleware does not serve, or an error, to. It is answered here instead,
     // as a final handler would.
+    /** @type {import("./index.js").NextFunction} */
     const next =
       typeof nextFn === "function"
         ? nextFn
-        : /** @type {import("./index.js").NextFunction} */ (
-            (
-              /** @type {(Error & { statusCode?: number, status?: number })=} */ err,
-            ) => {
-              finalHandler(req, res, err);
-            }
-          );
+        : (err) => finalHandler(req, res, err);
+
     // Intercept the Server-Sent Events handshake when the `hot` option is
     // enabled. `GET` only: a `HEAD` (or any other method) would be handed a
     // body and left hanging on a stream it cannot read.
@@ -688,17 +672,6 @@ function wrapper(context) {
             modifyResponseData: context.options.modifyResponseData,
           });
           break;
-      }
-    }
-
-    /**
-     * Cut the response off, where there is one to cut.
-     */
-    function destroyOutgoing() {
-      const outgoing = getOutgoing(res);
-
-      if (outgoing && typeof outgoing.destroy === "function") {
-        outgoing.destroy();
       }
     }
 
@@ -1104,22 +1077,20 @@ function wrapper(context) {
           [start, end] = calcStartAndEnd(0, size);
 
           try {
-            const result = createReadStreamOrReadFile(
+            ({ bufferOrStream } = createReadStreamOrReadFile(
               filename,
               extra.outputFileSystem,
               start,
               end,
               size,
-            );
-
-            ({ bufferOrStream } = result);
+            ));
           } catch (error) {
             await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
             return;
           }
         }
 
-        /** @type {{ hash: string, buffer?: Buffer }} */
+        /** @type {{ hash: string }} */
         let result;
 
         // The file is only opened, and read, once the stream is: a file that
@@ -1247,10 +1218,6 @@ function wrapper(context) {
           setStatusCode(res, 206);
           removeResponseHeader(res, "Content-Range");
 
-          // Whole when a strong `ETag` read it already without streams, so
-          // each part can be cut from it rather than read again.
-          const whole = wholeBuffer;
-
           let boundary;
 
           try {
@@ -1262,7 +1229,9 @@ function wrapper(context) {
                 size,
                 /** @type {string | undefined} */
                 (getResponseHeader(res, "Content-Type")),
-                whole,
+                // Whole when a strong `ETag` read it already without
+                // streams, so each part is cut from it rather than read again.
+                wholeBuffer,
               ));
           } catch (error) {
             await errorHandler(/** @type {NodeJS.ErrnoException} */ (error));
@@ -1425,7 +1394,7 @@ function wrapper(context) {
       // response that is closed, the stream would wait forever on a `drain`
       // that never comes, holding its file open, and `finished()` never calls
       // back for an HTTP/2 response closed before it was asked.
-      if (outgoing && isResponseClosed(outgoing)) {
+      if (outgoing && isConnectionClosed(outgoing)) {
         closeBody();
         return;
       }
@@ -1456,7 +1425,7 @@ function wrapper(context) {
         // not report the headers as sent, sending the page throws, and the
         // response is cut off here instead of the error going unhandled.
         errorHandler(/** @type {NodeJS.ErrnoException} */ (error)).catch(() => {
-          destroyOutgoing();
+          destroyOutgoing(res);
         });
       };
 
@@ -1497,7 +1466,7 @@ function wrapper(context) {
             /** @type {NodeJS.ErrnoException} */ (error),
             "Internal Server Error",
           ).catch(() => {
-            destroyOutgoing();
+            destroyOutgoing(res);
           });
         }),
       req,

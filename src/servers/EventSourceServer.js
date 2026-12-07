@@ -2,7 +2,12 @@
 /** @import { ServerResponse } from "../index.js" */
 /** @import { Logger, EventStream, StreamClient, CorsOption } from "../hot.js" */
 
-const { applyCors, isTokenValid, resolveCors } = require("../utils.js");
+const {
+  applyCors,
+  isConnectionClosed,
+  isTokenValid,
+  resolveCors,
+} = require("../utils.js");
 
 // TODO in the next major release default the Server-Sent Events endpoint to
 // `CORS_LOCAL_ORIGINS` too, so one default covers both transports, and say so
@@ -17,32 +22,6 @@ const { applyCors, isTokenValid, resolveCors } = require("../utils.js");
 // build, which is a break, and this release is a minor. So it stays as it
 // shipped, and `cors` is how you narrow it today.
 const HOT_DEFAULT_CORS_SSE = true;
-
-/**
- * Can nothing written to this response ever reach its client?
- * @param {IncomingMessage} req the request
- * @param {ServerResponse} res the response
- * @returns {boolean} true when the response has no connection to write to
- */
-function isUnwritable(req, res) {
-  // `null`, not missing: a Node.js response queued behind another on its
-  // connection. A framework's own response may have no `socket` at all.
-  if (res.socket === null) {
-    return true;
-  }
-
-  // HTTP/2: the stream the request and its response share.
-  /** @typedef {{ stream?: { destroyed?: boolean, closed?: boolean } }} WithStream */
-  const stream =
-    /** @type {WithStream} */ (/** @type {unknown} */ (res)).stream ||
-    /** @type {WithStream} */ (/** @type {unknown} */ (req)).stream;
-
-  return Boolean(
-    stream &&
-    typeof stream === "object" &&
-    (stream.destroyed === true || stream.closed === true),
-  );
-}
 
 /**
  * @param {number} heartbeat heartbeat interval in milliseconds
@@ -153,9 +132,12 @@ function createEventStream(heartbeat, logger, cors, token = false) {
       // pipelined behind another on the same HTTP/1.1 connection — the first
       // is an event stream, which never ends, so its socket is never handed
       // on — and an HTTP/2 stream that was reset before it got here, whose
-      // request has already emitted its only `close`.
-      if (isUnwritable(req, res)) {
-        if (res.socket === null && !res.writableEnded) {
+      // request has already emitted its only `close`. (`null`, not missing:
+      // a framework's own response may have no `socket` at all.)
+      const isQueued = res.socket === null;
+
+      if (isQueued || isConnectionClosed(res)) {
+        if (isQueued) {
           res.writeHead(503, {
             "Content-Type": "text/plain; charset=utf-8",
             Connection: "close",

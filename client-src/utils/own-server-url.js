@@ -15,19 +15,18 @@
  * @returns {string} an absolute url when `path` is rooted, otherwise `path`
  */
 export default function ownServerUrl(path) {
-  if (!/^\/(?![/\\])/.test(path)) {
-    return path;
-  }
+  const origin =
+    typeof self !== "undefined" && self.location
+      ? self.location.origin
+      : undefined;
 
-  if (typeof self === "undefined" || !self.location) {
-    return path;
-  }
-
-  const { origin } = self.location;
-
-  // `"null"` for a sandboxed frame or a `file:` page, which have no origin to
-  // put in front of the path.
-  if (typeof origin !== "string" || !/^https?:\/\//i.test(origin)) {
+  // No origin to put in front of the path: `"null"` for a sandboxed frame or
+  // a `file:` page, and none at all outside a browser.
+  if (
+    !/^\/(?![/\\])/.test(path) ||
+    typeof origin !== "string" ||
+    !/^https?:\/\//i.test(origin)
+  ) {
     return path;
   }
 
