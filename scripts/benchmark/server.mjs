@@ -1,5 +1,5 @@
 // The server side of `scripts/benchmark/index.mjs`: the middleware from the
-// checkout given as the first argument, serving a fixed set of files from
+// checkout given as the first argument, used as a plugin and serving a fixed set of files from
 // webpack's in-memory file system. Its CPU time is measured on its own, apart
 // from the client making the requests.
 import http from "node:http";
@@ -28,7 +28,14 @@ const compiler = webpack({
   infrastructureLogging: { level: "none" },
   stats: "none",
 });
-const instance = middleware(compiler, JSON.parse(optionsJson));
+// As a plugin, the way webpack-cli and webpack-dev-server use it: the host owns
+// `compiler.watch()` and the stats, and the middleware only serves the output.
+const instance = middleware(compiler, JSON.parse(optionsJson), true);
+const watching = compiler.watch({}, (error) => {
+  if (error) {
+    throw error;
+  }
+});
 const server = http.createServer((req, res) => {
   instance(req, res, () => {
     res.statusCode = 404;
@@ -78,7 +85,9 @@ process.on("message", (message) => {
       rss: process.memoryUsage().rss,
     });
   } else if (message === "close") {
-    instance.close(() => {
+    // The host's watching, not `instance.close()`: in plugin mode the
+    // middleware has none of its own to close.
+    watching.close(() => {
       server.close();
       process.disconnect();
     });
