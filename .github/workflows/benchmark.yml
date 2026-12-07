@@ -57,6 +57,11 @@ jobs:
           npm ci --ignore-scripts --prefix head
           npm ci --ignore-scripts --prefix base
 
+      # Every scenario answered as expected, with a few requests each.
+      - name: Check the benchmark
+        working-directory: head
+        run: npm run test:benchmark
+
       - name: Benchmark
         run: node head/scripts/benchmark/index.mjs --base base --markdown benchmark.md
 

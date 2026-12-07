@@ -3,6 +3,11 @@
 // test/e2e path is requested explicitly (a CLI flag would swallow positional
 // file arguments, --testPathIgnorePatterns being variadic).
 const runningE2E = process.argv.some((arg) => arg.includes("test/e2e"));
+// The benchmark check loads the machine for a while, so it runs in a CI job of
+// its own, through `npm run test:benchmark`, and not in every test job.
+const runningBenchmark = process.argv.some((arg) =>
+  arg.includes("test/benchmark"),
+);
 
 module.exports = {
   testEnvironment: "node",
@@ -13,7 +18,11 @@ module.exports = {
   coveragePathIgnorePatterns: ["test", "<rootDir>/node_modules"],
   moduleFileExtensions: ["js", "json"],
   testMatch: ["**/test/**/*.test.js"],
-  testPathIgnorePatterns: runningE2E ? [] : ["/node_modules/", "/test/e2e/"],
+  testPathIgnorePatterns: [
+    "/node_modules/",
+    ...(runningE2E ? [] : ["/test/e2e/"]),
+    ...(runningBenchmark ? [] : ["/test/benchmark"]),
+  ],
   setupFilesAfterEnv: ["<rootDir>/setupTest.js"],
   globalSetup: "./test/helpers/globalSetup.js",
   snapshotResolver: "./test/helpers/snapshotResolver.js",
