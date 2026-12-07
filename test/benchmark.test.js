@@ -40,7 +40,7 @@ describe("benchmark", () => {
 
     fs.rmSync(dir, { recursive: true, force: true });
 
-    expect(head).toHaveLength(8);
+    expect(head).toHaveLength(13);
 
     for (const { rps, cpu, rss } of head) {
       expect(rps).toBeGreaterThan(0);
@@ -49,6 +49,6 @@ describe("benchmark", () => {
     }
 
     expect(report).toMatch(/^<!-- webpack-dev-middleware-benchmark -->/);
-    expect(report.match(/^\| GET|^\| HEAD/gm)).toHaveLength(8);
+    expect(report.match(/^\| GET|^\| HEAD/gm)).toHaveLength(13);
   }, 150000);
 });

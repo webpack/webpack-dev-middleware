@@ -38,7 +38,8 @@ const CONCURRENCY = 16;
  * @property {string=} method request method
  * @property {Record<string, string>=} headers request headers
  * @property {number=} status the status every response must have
- * @property {boolean=} conditional send the `ETag` of a first response back in `If-None-Match`
+ * @property {("if-none-match" | "if-modified-since")=} conditional the header to send back the validator of a first response in: its `ETag`, or its `Last-Modified`
+ * @property {string=} expectHeader a header every response must have, so an option that is not applied fails rather than measures nothing
  * @property {Record<string, EXPECTED_ANY>=} options middleware options
  */
 
@@ -56,23 +57,62 @@ export const SCENARIOS = [
   },
   { name: "HEAD 50 KB", path: "/50kb.js", method: "HEAD", requests: 20000 },
   {
-    name: "GET 50 KB, `If-None-Match` (304)",
-    path: "/50kb.js",
-    conditional: true,
-    options: { cache: { etag: "weak" } },
-    status: 304,
-    requests: 20000,
-  },
-  {
     name: "GET a missing file (passed on)",
     path: "/missing.js",
     status: 404,
+    requests: 20000,
+  },
+  // Each cache option, on a full response and on a `304`.
+  {
+    name: 'GET 50 KB, `etag: "weak"`',
+    path: "/50kb.js",
+    options: { cache: { etag: "weak" } },
+    expectHeader: "etag",
     requests: 20000,
   },
   {
     name: 'GET 50 KB, `etag: "strong"`',
     path: "/50kb.js",
     options: { cache: { etag: "strong" } },
+    expectHeader: "etag",
+    requests: 20000,
+  },
+  {
+    name: "GET 50 KB, `lastModified: true`",
+    path: "/50kb.js",
+    options: { cache: { lastModified: true } },
+    expectHeader: "last-modified",
+    requests: 20000,
+  },
+  {
+    name: "GET 50 KB, `control: true`",
+    path: "/50kb.js",
+    options: { cache: { control: true } },
+    expectHeader: "cache-control",
+    requests: 20000,
+  },
+  {
+    name: 'GET 50 KB, `etag: "weak"`, `If-None-Match` (304)',
+    path: "/50kb.js",
+    options: { cache: { etag: "weak" } },
+    conditional: "if-none-match",
+    status: 304,
+    requests: 20000,
+  },
+  {
+    name: 'GET 50 KB, `etag: "strong"`, `If-None-Match` (304)',
+    path: "/50kb.js",
+    options: { cache: { etag: "strong" } },
+    conditional: "if-none-match",
+    status: 304,
+    requests: 20000,
+  },
+  {
+    name: "GET 50 KB, `lastModified: true`, `If-Modified-Since` (304)",
+    path: "/50kb.js",
+    options: { cache: { lastModified: true } },
+    conditional: "if-modified-since",
+    status: 304,
     requests: 20000,
   },
 ];
@@ -102,6 +142,16 @@ function request(port, agent, scenario, headers) {
           reject(
             new Error(
               `${scenario.name}: expected ${expected}, got ${res.statusCode}`,
+            ),
+          );
+        } else if (
+          scenario.expectHeader &&
+          expected === 200 &&
+          !res.headers[scenario.expectHeader]
+        ) {
+          reject(
+            new Error(
+              `${scenario.name}: the response has no ${scenario.expectHeader} header`,
             ),
           );
         }
@@ -231,12 +281,18 @@ async function measure(root, options, scenarios, scale) {
           { ...scenario, status: 200 },
           {},
         );
+        const validator =
+          scenario.conditional === "if-none-match"
+            ? first.headers.etag
+            : first.headers["last-modified"];
 
-        if (!first.headers.etag) {
-          throw new Error(`${scenario.name}: the first response has no ETag`);
+        if (!validator) {
+          throw new Error(
+            `${scenario.name}: the first response has nothing to send in ${scenario.conditional}`,
+          );
         }
 
-        headers["if-none-match"] = first.headers.etag;
+        headers[scenario.conditional] = validator;
       }
 
       // Warm up: the JIT, the caches and the sockets.
