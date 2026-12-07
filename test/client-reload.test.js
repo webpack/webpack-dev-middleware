@@ -170,3 +170,145 @@ describe("reloadPage", () => {
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * Stand in for `BroadcastChannel`, recording each channel it opens.
+ * @returns {EXPECTED_OBJECT} the fake class and the channels it opened
+ */
+function fakeBroadcastChannel() {
+  /** @type {EXPECTED_OBJECT[]} */
+  const channels = [];
+
+  class FakeBroadcastChannel {
+    /** @param {string} name channel name */
+    constructor(name) {
+      this.name = name;
+      this.posted = [];
+      this.closed = false;
+      this.onmessage = null;
+      channels.push(this);
+    }
+
+    /** @param {EXPECTED_OBJECT} data message */
+    postMessage(data) {
+      this.posted.push(data);
+    }
+
+    close() {
+      this.closed = true;
+    }
+  }
+
+  globalThis.BroadcastChannel = /** @type {EXPECTED_OBJECT} */ (
+    FakeBroadcastChannel
+  );
+
+  return { channels };
+}
+
+describe("a worker asking the page to reload", () => {
+  const { BroadcastChannel } = globalThis;
+
+  afterEach(() => {
+    globalThis.BroadcastChannel = BroadcastChannel;
+    delete globalThis.window;
+  });
+
+  it("posts to the page instead of reloading itself", () => {
+    const { channels } = fakeBroadcastChannel();
+    const { default: reloadPage } = loadModule();
+
+    reloadPage();
+
+    expect(channels).toHaveLength(1);
+    expect(channels[0].name).toBe("webpack-dev-middleware:reload");
+    expect(channels[0].posted).toStrictEqual(["reload"]);
+    expect(channels[0].closed).toBe(true);
+  });
+
+  it("warns once when the browser has no channel to post on", () => {
+    delete globalThis.BroadcastChannel;
+
+    /** @type {EXPECTED_OBJECT} */
+    let reloadPage;
+    /** @type {EXPECTED_OBJECT} */
+    let log;
+
+    // One registry, so the logger spied on is the one the module uses.
+    jest.isolateModules(() => {
+      ({ log } = require("../client-src/utils/log.js"));
+      ({ default: reloadPage } = require("../client-src/utils/reload.js"));
+    });
+
+    const warn = jest.spyOn(log, "warn").mockImplementation(() => {});
+
+    reloadPage();
+    reloadPage();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    warn.mockRestore();
+  });
+
+  it("reloads the page when a worker asks and the page reloads on updates", () => {
+    const page = fakeWindow();
+    const { channels } = fakeBroadcastChannel();
+    const { listenForWorkerReloads } = loadModule();
+
+    listenForWorkerReloads(() => true);
+    channels[0].onmessage({ data: "reload" });
+
+    expect(channels[0].name).toBe("webpack-dev-middleware:reload");
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the page alone when its client never reloads", () => {
+    const page = fakeWindow();
+    const { channels } = fakeBroadcastChannel();
+    const { listenForWorkerReloads } = loadModule();
+
+    listenForWorkerReloads(() => false);
+    channels[0].onmessage({ data: "reload" });
+
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it("ignores messages that are not a reload", () => {
+    const page = fakeWindow();
+    const { channels } = fakeBroadcastChannel();
+    const { listenForWorkerReloads } = loadModule();
+
+    listenForWorkerReloads(() => true);
+    channels[0].onmessage({ data: "something else" });
+
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it("listens once however many clients the page runs", () => {
+    fakeWindow();
+    const { channels } = fakeBroadcastChannel();
+
+    loadModule().listenForWorkerReloads(() => true);
+    loadModule().listenForWorkerReloads(() => true);
+
+    expect(channels).toHaveLength(1);
+  });
+
+  it("reloads when a later client would, though the first would not", () => {
+    const page = fakeWindow();
+    const { channels } = fakeBroadcastChannel();
+
+    loadModule().listenForWorkerReloads(() => false);
+    loadModule().listenForWorkerReloads(() => true);
+    channels[0].onmessage({ data: "reload" });
+
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing without a channel to listen on", () => {
+    fakeWindow();
+    delete globalThis.BroadcastChannel;
+
+    expect(() => loadModule().listenForWorkerReloads(() => true)).not.toThrow();
+  });
+});

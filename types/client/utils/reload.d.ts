@@ -9,3 +9,9 @@ export function isUnloading(): boolean;
  * modern jsdom.
  */
 export default function reloadPage(): void;
+/**
+ * Reload the page when one of its workers asks to, because an update it could
+ * not apply needs the page loaded again.
+ * @param {() => boolean} shouldReload whether this page's client reloads when an update cannot be applied
+ */
+export function listenForWorkerReloads(shouldReload: () => boolean): void;

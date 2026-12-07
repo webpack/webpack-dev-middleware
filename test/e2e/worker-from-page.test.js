@@ -31,9 +31,10 @@ function message(text) {
 /**
  * Build a page that starts a worker with `new Worker(new URL(...))`, and serve
  * it with nothing in the configuration but the middleware.
+ * @param {{ accept?: boolean }=} options whether the worker accepts updates
  * @returns {Promise<EXPECTED_ANY>} the running app
  */
-async function createApp() {
+async function createApp({ accept = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wdm-worker-page-"));
 
   fs.writeFileSync(
@@ -47,13 +48,15 @@ async function createApp() {
   );
   fs.writeFileSync(
     path.join(dir, "worker.js"),
-    `self.postMessage(require("./message"));
+    accept
+      ? `self.postMessage(require("./message"));
     if (module.hot) {
       module.hot.accept("./message", () => {
         self.postMessage(require("./message"));
       });
     }
-    `,
+    `
+      : 'self.postMessage(require("./message"));\n',
   );
   fs.writeFileSync(path.join(dir, "message.js"), message("v1"));
 
@@ -211,6 +214,35 @@ describe("a worker the page starts", () => {
       // Only the worker imports the module, so only a client inside the
       // worker can apply the update; the page's own has nothing to accept.
       expect(await waitForMessages(page, 2)).toStrictEqual(["v1", "v2"]);
+    });
+
+    it("asks the page to reload when it cannot apply an update", async () => {
+      app = await createApp({ accept: false });
+      await app.settle();
+
+      ({ page, browser } = await runBrowser());
+
+      await page.goto(app.url);
+      await waitForMessages(page, 1);
+      // Gone once the page loads again: what tells a reload from an update.
+      await page.evaluate(() => {
+        globalThis.__beforeEdit = true;
+      });
+
+      const rebuilt = app.nextBuild();
+
+      app.edit("v2");
+      await rebuilt;
+
+      // The new page has run its entry once it has the array again.
+      await page.waitForFunction(
+        () =>
+          !globalThis.__beforeEdit && Array.isArray(globalThis.__fromWorker),
+        { polling: 100, timeout: 30000 },
+      );
+
+      // A fresh page with a fresh worker, which starts on the new code.
+      expect(await waitForMessages(page, 1)).toStrictEqual(["v2"]);
     });
   });
 });

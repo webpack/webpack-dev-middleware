@@ -8,6 +8,13 @@ import { log } from "./log.js";
 
 const UNLOAD_GRACE_PERIOD = 1000;
 
+// Same-origin, so it reaches the page that started the worker — and any other
+// tab of the app, whose own workers would fail to apply the update too.
+const RELOAD_CHANNEL = "webpack-dev-middleware:reload";
+const RELOAD_MESSAGE = "reload";
+// Every bundled copy of the client on a page shares one listener.
+const LISTENING_KEY = "__webpack_dev_middleware_worker_reloads__";
+
 let unloading = false;
 // Said once per worker, not once per failed update.
 let warnedNoReload = false;
@@ -39,11 +46,19 @@ export default function reloadPage() {
   }
 
   // A worker has a `location`, but no `reload` on it and no page of its own to
-  // reload — only whoever started it can do that. Said once rather than
-  // thrown, so an update that cannot be applied does not also break the
-  // worker.
+  // reload — only whoever started it can do that, so it asks the page. Without
+  // a channel to ask on it says so once rather than throwing, so an update
+  // that cannot be applied does not also break the worker.
   if (typeof window === "undefined") {
-    if (!warnedNoReload) {
+    if (typeof BroadcastChannel === "function") {
+      const channel = new BroadcastChannel(RELOAD_CHANNEL);
+
+      channel.postMessage(RELOAD_MESSAGE);
+      channel.close();
+      log.info(
+        "An update could not be applied in this worker. Asking the page to reload...",
+      );
+    } else if (!warnedNoReload) {
       warnedNoReload = true;
       log.warn(
         "An update could not be applied and a reload is the fallback, which a worker cannot do to itself. Reload the page that started it.",
@@ -74,6 +89,42 @@ export default function reloadPage() {
   }
 
   target.location.reload();
+}
+
+/**
+ * Reload the page when one of its workers asks to, because an update it could
+ * not apply needs the page loaded again.
+ * @param {() => boolean} shouldReload whether this page's client reloads when an update cannot be applied
+ */
+export function listenForWorkerReloads(shouldReload) {
+  if (typeof BroadcastChannel !== "function") {
+    return;
+  }
+
+  const holder = /** @type {Record<string, (() => boolean)[] | undefined>} */ (
+    /** @type {unknown} */ (window)
+  );
+  const existing = holder[LISTENING_KEY];
+
+  // One channel per page, but every client's own mode is kept: the page
+  // reloads when any of them would, whatever order the bundles loaded in.
+  if (existing) {
+    existing.push(shouldReload);
+
+    return;
+  }
+
+  const rules = [shouldReload];
+  const channel = new BroadcastChannel(RELOAD_CHANNEL);
+
+  holder[LISTENING_KEY] = rules;
+
+  channel.onmessage = (event) => {
+    if (event.data === RELOAD_MESSAGE && rules.some((rule) => rule())) {
+      log.info("A worker could not apply an update. Reloading...");
+      reloadPage();
+    }
+  };
 }
 
 if (typeof window !== "undefined" && window.addEventListener) {
