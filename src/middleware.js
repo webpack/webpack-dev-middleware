@@ -216,8 +216,6 @@ function readDirectly(outputFileSystem, filename, stats) {
       node.getSize() === stats.size &&
       node.mtime.getTime() === modifiedAt(stats)
     ) {
-      // A later write in place reallocates instead of changing a sent body.
-      node.capacity = 0;
       return node.buf.subarray(0, stats.size);
     }
   } catch {

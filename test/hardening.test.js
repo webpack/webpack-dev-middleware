@@ -423,6 +423,35 @@ describe("hardening", () => {
       await closeAll(instance, server);
     });
 
+    it("serves a file whole after a write in place over a part of it", async () => {
+      const { instance, server, port, ofs } =
+        await smallFileServer("direct-write");
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-direct-write/big.js",
+      );
+      const big = Buffer.alloc(1024 * 1024, 98);
+
+      ofs.writeFileSync(file, big);
+
+      const before = await fetchBody(port, "/big.js");
+      const fd = ofs.openSync(file, "r+");
+
+      ofs.writeSync(fd, Buffer.from("a"), 0, 1, 0);
+      ofs.closeSync(fd);
+      // The time a write in place leaves may be the one just served.
+      ofs.utimesSync(file, new Date(), new Date(Date.now() + 1000));
+
+      const after = await fetchBody(port, "/big.js");
+
+      expect(before.body.equals(big)).toBe(true);
+      expect(after.body).toHaveLength(big.length);
+      expect(after.body[0]).toBe(97);
+      expect(after.body.subarray(1).equals(big.subarray(1))).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
     it("refuses a file this process may not read", async () => {
       const { instance, server, port, ofs } =
         await smallFileServer("direct-mode");
