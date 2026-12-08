@@ -2,6 +2,7 @@ const path = require("node:path");
 const querystring = require("node:querystring");
 const { Transform, finished, pipeline } = require("node:stream");
 
+const { readMemoryFile } = require("./memory-fs");
 const {
   createMultipartByteranges,
   createReadStreamOrReadFile,
@@ -1471,6 +1472,9 @@ function wrapper(context) {
 
       // Already the body when it is `multipart/byteranges`.
       if (!bufferOrStream) {
+        /** @type {Buffer | undefined} */
+        let memoryBody;
+
         [start, end] = calcStartAndEnd(offset, len);
 
         try {
@@ -1485,7 +1489,19 @@ function wrapper(context) {
             byteLength = len;
           } else if (
             // A hook is handed a body it may change in place: never one that
-            // is shared with other requests.
+            // is shared with other requests, or with the file system.
+            !context.options.modifyResponseData &&
+            (memoryBody = readMemoryFile(
+              extra.outputFileSystem,
+              filename,
+              extra.stats,
+            ))
+          ) {
+            // In the middleware's own memory file system: its content as it
+            // is, whatever its size, with nothing read, copied or cached.
+            bufferOrStream = memoryBody.subarray(start, start + len);
+            byteLength = len;
+          } else if (
             !context.options.modifyResponseData &&
             size <= CACHED_BODY_SIZE &&
             typeof extra.outputFileSystem.readFile === "function"

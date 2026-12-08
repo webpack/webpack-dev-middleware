@@ -5,10 +5,10 @@ const path = require("node:path");
 // already pulled in by hono/web frameworks we integrate with.
 // eslint-disable-next-line n/no-unsupported-features/node-builtins
 const { ReadableStream } = require("node:stream/web");
-const memfs = require("memfs");
 
 const { createHot } = require("./hot");
 const { HOT_DEFAULT_PATH } = require("./hot");
+const { createMemoryFileSystem } = require("./memory-fs");
 const middleware = require("./middleware");
 const {
   createMimeTypes,
@@ -970,9 +970,7 @@ function wdm(compiler, options = {}, isPlugin = false) {
           : compiler
       ));
   } else {
-    outputFileSystem =
-      /** @type {OutputFileSystem} */
-      (/** @type {unknown} */ (memfs.createFsFromVolume(new memfs.Volume())));
+    outputFileSystem = createMemoryFileSystem();
   }
 
   context.outputFileSystem = outputFileSystem;
