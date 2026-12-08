@@ -323,6 +323,104 @@ function createStrongTags() {
   };
 }
 
+// Bodies kept between requests: every file up to `CACHED_BODY_SIZE`, while
+// they fit in `CACHED_BODIES_SIZE` together. A file system's `readFile` hands
+// back a fresh copy each time, and allocating and collecting it is most of
+// what serving a file costs; a large file streamed takes a write per chunk on
+// top of that.
+const CACHED_BODY_SIZE = 16 * 1024 * 1024;
+const CACHED_BODIES_SIZE = 64 * 1024 * 1024;
+
+/**
+ * Bodies of files, reused while a version of a file — its path, size,
+ * modification time and inode — is unchanged and still cached, rather than
+ * read again for every request. Requests that arrive while one is read share
+ * it, and a failed or shortened read is not kept. Bounded by their total size,
+ * least recently used first out, and emptied with every build.
+ * @returns {(filename: string, extra: Extra, build: unknown) => Promise<Buffer>} the whole body of a file, from a cache emptied when `build` changes
+ */
+function createBodies() {
+  /** @type {Map<string, { body: Promise<Buffer>, size: number }>} */
+  const cache = new Map();
+  let total = 0;
+  /** @type {unknown} */
+  let currentBuild;
+
+  /**
+   * @param {string} key the version
+   */
+  const forget = (key) => {
+    const entry = cache.get(key);
+
+    if (entry) {
+      cache.delete(key);
+      total -= entry.size;
+    }
+  };
+
+  return (filename, { stats, outputFileSystem }, build) => {
+    // A file system whose timestamps are too coarse to tell two writes apart
+    // cannot keep an old body alive past the build that wrote a new one.
+    if (build !== currentBuild) {
+      currentBuild = build;
+      cache.clear();
+      total = 0;
+    }
+
+    const { size } = stats;
+    const key = `${filename}\0${size}\0${modifiedAt(stats)}\0${stats.ino}`;
+    const cached = cache.get(key);
+
+    if (cached) {
+      // Re-inserted, so the first key is always the least recently used.
+      cache.delete(key);
+      cache.set(key, cached);
+
+      return cached.body;
+    }
+
+    const body = readFile(outputFileSystem, filename).then(
+      async (content) => {
+        // Shortened or grown by a write since its size was read: an error,
+        // not a body other than the length it goes out under.
+        if (content.byteLength !== size) {
+          forget(key);
+          throw changedError(filename);
+        }
+
+        // Kept only if what was read is the version the key names: written
+        // between the stat and the read, it is sent this once, as an uncached
+        // read would be, but not kept under the old version's key.
+        const now = await stat(outputFileSystem, filename);
+
+        if (!now || !isSameVersion(stats, now)) {
+          forget(key);
+        }
+
+        return content;
+      },
+      (error) => {
+        forget(key);
+        throw error;
+      },
+    );
+
+    cache.set(key, { body, size });
+    total += size;
+
+    // Oldest first; the one just added goes too when it alone is over.
+    for (const oldest of cache.keys()) {
+      if (total <= CACHED_BODIES_SIZE) {
+        break;
+      }
+
+      forget(oldest);
+    }
+
+    return body;
+  };
+}
+
 /**
  * Where a compilation's assets are asked for and where they are read from.
  * Both are templated, so each takes a pass through webpack's `assetPath` hook
@@ -649,6 +747,7 @@ function ready(context, callback, req) {
  */
 function wrapper(context) {
   const strongTag = createStrongTags();
+  const bodyOf = createBodies();
 
   return async function middleware(req, res, nextFn) {
     // Mounted with nothing after it — `http.createServer(instance)`, as the
@@ -1380,6 +1479,17 @@ function wrapper(context) {
             // Nothing will be sent or handed to a hook: not even opened. Only
             // where the body would be a stream, which a `HEAD` never reads
             // either; a file system that reads whole still reports a failure.
+            byteLength = len;
+          } else if (
+            // A hook is handed a body it may change in place: never one that
+            // is shared with other requests.
+            !context.options.modifyResponseData &&
+            size <= CACHED_BODY_SIZE &&
+            typeof extra.outputFileSystem.readFile === "function"
+          ) {
+            bufferOrStream = (
+              await bodyOf(filename, extra, context.stats)
+            ).subarray(start, start + len);
             byteLength = len;
           } else if (
             size <= SMALL_FILE_SIZE &&

@@ -36,8 +36,9 @@ const WS_HANDSHAKE =
 function compilerFor(name, extra = {}) {
   return getCompiler({
     ...webpackConfig,
-    // Over the size up to which files are read whole: these tests are about
-    // what happens to the stream a bigger file is sent as.
+    // Over the size up to which files are read whole when a body is not
+    // cached: the tests about the stream a bigger file is sent as also take
+    // `readFile` away, so the body cache is not used.
     plugins: [
       ...(webpackConfig.plugins || []),
       new webpack.BannerPlugin({ banner: "x".repeat(64 * 1024) }),
@@ -378,6 +379,259 @@ describe("hardening", () => {
       await closeAll(instance, server);
     });
 
+    /**
+     * @param {EXPECTED_ANY} ofs output file system
+     * @returns {{ reads: () => Record<string, number>, restore: () => void }} the reads of each file, by name
+     */
+    function countReads(ofs) {
+      const { readFile } = ofs;
+      /** @type {Record<string, number>} */
+      const reads = {};
+
+      ofs.readFile = (
+        /** @type {string} */ file,
+        /** @type {EXPECTED_ANY} */ callback,
+      ) => {
+        const name = path.basename(file);
+
+        reads[name] = (reads[name] || 0) + 1;
+        readFile.call(ofs, file, callback);
+      };
+
+      return {
+        reads: () => reads,
+        restore: () => {
+          ofs.readFile = readFile;
+        },
+      };
+    }
+
+    it("reads a file once, and again only when it changes", async () => {
+      const { instance, server, port, ofs, content } =
+        await smallFileServer("cached");
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-cached/small.js",
+      );
+      const { reads, restore } = countReads(ofs);
+
+      const first = await fetchBody(port, "/small.js");
+      const second = await fetchBody(port, "/small.js");
+      const part = await fetchBody(port, "/small.js", { range: "bytes=6-10" });
+
+      expect(reads()["small.js"]).toBe(1);
+
+      // Same length, other bytes, written a minute later: another version.
+      const changed = Buffer.alloc(content.length, 121);
+      const modified = new Date(Date.now() + 60000);
+
+      ofs.writeFileSync(file, changed);
+      ofs.utimesSync(file, modified, modified);
+
+      const third = await fetchBody(port, "/small.js");
+
+      restore();
+
+      expect(first.body.equals(content)).toBe(true);
+      expect(second.body.equals(content)).toBe(true);
+      expect(part.status).toBe(206);
+      expect(part.text).toBe("small");
+      expect(third.body.equals(changed)).toBe(true);
+      expect(reads()["small.js"]).toBe(2);
+
+      await closeAll(instance, server);
+    });
+
+    it("reads a file once for requests that arrive together", async () => {
+      const { instance, server, port, ofs, content } =
+        await smallFileServer("cached-together");
+      const { reads, restore } = countReads(ofs);
+
+      const responses = await Promise.all([
+        fetchBody(port, "/small.js"),
+        fetchBody(port, "/small.js"),
+        fetchBody(port, "/small.js"),
+      ]);
+
+      restore();
+
+      for (const { status, body } of responses) {
+        expect(status).toBe(200);
+        expect(body.equals(content)).toBe(true);
+      }
+
+      expect(reads()["small.js"]).toBe(1);
+
+      await closeAll(instance, server);
+    });
+
+    it("reads every file again after a build", async () => {
+      const { instance, server, port, ofs } =
+        await smallFileServer("cached-build");
+      const { reads, restore } = countReads(ofs);
+
+      await fetchBody(port, "/small.js");
+      await fetchBody(port, "/bundle.js");
+
+      instance.invalidate();
+      await waitUntilValid(instance);
+
+      await fetchBody(port, "/small.js");
+      await fetchBody(port, "/bundle.js");
+
+      restore();
+
+      expect(reads()).toEqual({ "small.js": 2, "bundle.js": 2 });
+
+      await closeAll(instance, server);
+    });
+
+    it("keeps no failed read", async () => {
+      const { instance, server, port, ofs, content } =
+        await smallFileServer("cached-error");
+      const { readFile } = ofs;
+
+      ofs.readFile = (file, callback) => callback(new Error("read failed"));
+
+      const failed = await fetchBody(port, "/small.js");
+
+      ofs.readFile = readFile;
+
+      const read = await fetchBody(port, "/small.js");
+
+      expect(failed.status).toBe(500);
+      expect(read.status).toBe(200);
+      expect(read.body.equals(content)).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
+    it("keeps no read of a file written while it was read", async () => {
+      const { instance, server, port, ofs, content } =
+        await smallFileServer("cached-written");
+      const file = path.resolve(
+        __dirname,
+        "./outputs/hardening-cached-written/small.js",
+      );
+      const { readFile } = ofs;
+      const changed = Buffer.alloc(content.length, 121);
+      let reads = 0;
+
+      // Written with other bytes of the same length right after it is read:
+      // what was read is not the version it is stat'ed as afterwards.
+      ofs.readFile = (
+        /** @type {string} */ name,
+        /** @type {EXPECTED_ANY} */ callback,
+      ) => {
+        readFile.call(
+          ofs,
+          name,
+          (
+            /** @type {EXPECTED_ANY} */ error,
+            /** @type {EXPECTED_ANY} */ data,
+          ) => {
+            if (++reads === 1) {
+              const modified = new Date(Date.now() + 60000);
+
+              ofs.writeFileSync(file, changed);
+              ofs.utimesSync(file, modified, modified);
+            }
+
+            callback(error, data);
+          },
+        );
+      };
+
+      const first = await fetchBody(port, "/small.js");
+      const second = await fetchBody(port, "/small.js");
+
+      ofs.readFile = readFile;
+
+      expect(first.body.equals(content)).toBe(true);
+      expect(second.body.equals(changed)).toBe(true);
+      expect(reads).toBe(2);
+
+      await closeAll(instance, server);
+    });
+
+    it("hands modifyResponseData a body of its own, never a cached one", async () => {
+      /** @type {Buffer[]} */
+      const handed = [];
+      const { instance, server, port, content } = await smallFileServer(
+        "cached-modify",
+        {
+          modifyResponseData: (req, res, data, byteLength) => {
+            handed.push(Buffer.from(data));
+            // Changed in place, as a hook may.
+            data.fill(122);
+
+            return { data, byteLength };
+          },
+        },
+      );
+
+      await fetchBody(port, "/small.js");
+      await fetchBody(port, "/small.js");
+
+      expect(handed).toHaveLength(2);
+      expect(handed[0].equals(content)).toBe(true);
+      expect(handed[1].equals(content)).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
+    it("streams a file over the size it caches, and drops the least recently used past the total", async () => {
+      const { instance, server, port, ofs } =
+        await smallFileServer("cached-limits");
+      const dir = path.resolve(__dirname, "./outputs/hardening-cached-limits");
+      const MiB = 1024 * 1024;
+
+      for (const name of ["a", "b", "c", "d", "e"]) {
+        ofs.writeFileSync(
+          path.join(dir, `${name}.js`),
+          Buffer.alloc(16 * MiB, 97),
+        );
+      }
+
+      ofs.writeFileSync(
+        path.join(dir, "big.js"),
+        Buffer.alloc(16 * MiB + 1, 98),
+      );
+
+      const { reads, restore } = countReads(ofs);
+      const { createReadStream } = ofs;
+      let streamed = 0;
+
+      ofs.createReadStream = (...args) => {
+        streamed++;
+
+        return createReadStream.apply(ofs, args);
+      };
+
+      const big = await fetchBody(port, "/big.js");
+
+      // 64 MiB together: a, b, c and d fit, e pushes a out.
+      for (const name of ["a", "b", "c", "d", "e", "e", "b", "a"]) {
+        expect((await fetchBody(port, `/${name}.js`)).status).toBe(200);
+      }
+
+      ofs.createReadStream = createReadStream;
+      restore();
+
+      expect(big.status).toBe(200);
+      expect(big.body).toHaveLength(16 * MiB + 1);
+      expect(streamed).toBe(1);
+      expect(reads()).toEqual({
+        "a.js": 2,
+        "b.js": 1,
+        "c.js": 1,
+        "d.js": 1,
+        "e.js": 1,
+      });
+
+      await closeAll(instance, server);
+    });
+
     it("opens no file for a HEAD request", async () => {
       const instance = middleware(compilerFor("head"));
       const server = http.createServer((req, res) => instance(req, res));
@@ -426,6 +680,9 @@ describe("hardening", () => {
       await waitUntilValid(instance);
 
       const ofs = instance.context.outputFileSystem;
+
+      // Not read whole into the body cache, so the body is streamed.
+      ofs.readFile = undefined;
       const { createReadStream, readFileSync } = ofs;
 
       ofs.createReadStream = undefined;
@@ -517,6 +774,9 @@ describe("hardening", () => {
       await waitUntilValid(instance);
 
       const ofs = instance.context.outputFileSystem;
+
+      // Not read whole into the body cache, so the body is streamed.
+      ofs.readFile = undefined;
       const expected = ofs.readFileSync(
         path.resolve(__dirname, "./outputs/hardening-etag-strong/bundle.js"),
       );
@@ -1012,6 +1272,9 @@ describe("hardening", () => {
       await waitUntilValid(instance);
 
       const ofs = instance.context.outputFileSystem;
+
+      // Not read whole into the body cache, so the body is streamed.
+      ofs.readFile = undefined;
       const file = path.resolve(
         __dirname,
         "./outputs/hardening-etag-changed/bundle.js",
@@ -1145,6 +1408,9 @@ describe("hardening", () => {
       await waitUntilValid(instance);
 
       const ofs = instance.context.outputFileSystem;
+
+      // Not read whole into the body cache, so the body is streamed.
+      ofs.readFile = undefined;
       const file = path.resolve(
         __dirname,
         "./outputs/hardening-etag-cache/bundle.js",
@@ -1238,6 +1504,9 @@ describe("hardening", () => {
       await waitUntilValid(instance);
 
       const ofs = instance.context.outputFileSystem;
+
+      // Not read whole into the body cache, so the body is streamed.
+      ofs.readFile = undefined;
       const file = path.resolve(
         __dirname,
         "./outputs/hardening-etag-buffer/bundle.js",
@@ -1319,6 +1588,9 @@ describe("hardening", () => {
       await waitUntilValid(instance);
 
       const ofs = instance.context.outputFileSystem;
+
+      // Not read whole into the body cache, so the body is streamed.
+      ofs.readFile = undefined;
       const original = ofs.createReadStream;
       let opened = 0;
 
