@@ -1395,6 +1395,8 @@ describe.each([
 
           // Read whole, without a stream, so the read happens where the
           // multipart body is built.
+          // Through the methods replaced here, not memfs's own buffer.
+          delete outputFileSystem.__vol;
           outputFileSystem.createReadStream = null;
 
           try {
@@ -1468,6 +1470,8 @@ describe.each([
            * @param {...unknown} args what `createReadStream` is called with
            * @returns {import("fs").ReadStream} the stream
            */
+          // Through the methods replaced here, not memfs's own buffer.
+          delete outputFileSystem.__vol;
           outputFileSystem.createReadStream = (...args) => {
             calls += 1;
 
@@ -1493,6 +1497,8 @@ describe.each([
 
             expect(outcome).toBe("aborted");
           } finally {
+            // Through the methods replaced here, not memfs's own buffer.
+            delete outputFileSystem.__vol;
             outputFileSystem.createReadStream = createReadStream;
           }
 
@@ -3312,6 +3318,8 @@ describe.each([
             "svg image",
           );
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.createReadStream =
             function createReadStream(...args) {
               const brokenStream = new this.ReadStream(...args);
@@ -3388,6 +3396,8 @@ describe.each([
             "svg image",
           );
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.readFileSync =
             function readFileSync() {
               const error = new Error("test");
@@ -3464,6 +3474,8 @@ describe.each([
             "svg image",
           );
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.createReadStream =
             function createReadStream(...args) {
               const brokenStream = new this.ReadStream(...args);
@@ -3551,6 +3563,8 @@ describe.each([
             "svg image",
           );
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.createReadStream = null;
         });
 
@@ -3633,6 +3647,8 @@ describe.each([
             "svg image",
           );
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.readFileSync =
             function readFileSync() {
               throw new Error("test");
@@ -3891,6 +3907,8 @@ describe.each([
           const originalMethod =
             instance.context.outputFileSystem.createReadStream;
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.createReadStream =
             function createReadStream(...args) {
               if (args[0].endsWith("image.svg")) {
@@ -4246,6 +4264,8 @@ describe.each([
           const originalMethod =
             instance.context.outputFileSystem.createReadStream;
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.createReadStream =
             function createReadStream(...args) {
               if (args[0].endsWith("image.svg")) {
@@ -6597,6 +6617,8 @@ describe.each([
             },
           );
 
+          // Through the methods replaced here, not memfs's own buffer.
+          delete instance.context.outputFileSystem.__vol;
           instance.context.outputFileSystem.createReadStream = null;
         });
 
