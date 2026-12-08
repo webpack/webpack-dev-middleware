@@ -348,11 +348,13 @@ function createBodies() {
 
   /**
    * @param {string} key the version
+   * @param {Promise<Buffer>=} body only if it is still this read's entry: a
+   * later read of the same version may have taken the key since
    */
-  const forget = (key) => {
+  const forget = (key, body) => {
     const entry = cache.get(key);
 
-    if (entry) {
+    if (entry && (!body || entry.body === body)) {
       cache.delete(key);
       total -= entry.size;
     }
@@ -379,12 +381,12 @@ function createBodies() {
       return cached.body;
     }
 
-    const body = readFile(outputFileSystem, filename).then(
-      async (content) => {
+    /** @type {Promise<Buffer>} */
+    const body = readFile(outputFileSystem, filename)
+      .then(async (content) => {
         // Shortened or grown by a write since its size was read: an error,
         // not a body other than the length it goes out under.
         if (content.byteLength !== size) {
-          forget(key);
           throw changedError(filename);
         }
 
@@ -394,16 +396,17 @@ function createBodies() {
         const now = await stat(outputFileSystem, filename);
 
         if (!now || !isSameVersion(stats, now)) {
-          forget(key);
+          forget(key, body);
         }
 
         return content;
-      },
-      (error) => {
-        forget(key);
+      })
+      .catch((error) => {
+        // Whichever step failed, the read, the length check or the stat
+        // after it: not kept, so the next request reads again.
+        forget(key, body);
         throw error;
-      },
-    );
+      });
 
     cache.set(key, { body, size });
     total += size;

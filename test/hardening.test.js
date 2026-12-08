@@ -506,6 +506,56 @@ describe("hardening", () => {
       await closeAll(instance, server);
     });
 
+    it("keeps no read whose check afterwards failed", async () => {
+      const { instance, server, port, ofs, content } =
+        await smallFileServer("cached-check-error");
+      const { readFile, stat } = ofs;
+      let reads = 0;
+      let checking = false;
+
+      // The read succeeds; the stat that checks it afterwards fails, once.
+      ofs.readFile = (
+        /** @type {string} */ name,
+        /** @type {EXPECTED_ANY} */ callback,
+      ) => {
+        readFile.call(ofs, name, (/** @type {EXPECTED_ANY[]} */ ...args) => {
+          checking = ++reads === 1;
+          callback(...args);
+        });
+      };
+      ofs.stat = (
+        /** @type {string} */ name,
+        /** @type {EXPECTED_ANY} */ callback,
+      ) => {
+        if (checking) {
+          checking = false;
+
+          const error = /** @type {NodeJS.ErrnoException} */ (
+            new Error("EIO: i/o error")
+          );
+
+          error.code = "EIO";
+          callback(error);
+
+          return;
+        }
+
+        stat.call(ofs, name, callback);
+      };
+
+      const failed = await fetchBody(port, "/small.js");
+      const read = await fetchBody(port, "/small.js");
+
+      ofs.readFile = readFile;
+      ofs.stat = stat;
+
+      expect(failed.status).toBe(500);
+      expect(read.status).toBe(200);
+      expect(read.body.equals(content)).toBe(true);
+
+      await closeAll(instance, server);
+    });
+
     it("keeps no read of a file written while it was read", async () => {
       const { instance, server, port, ofs, content } =
         await smallFileServer("cached-written");
