@@ -52,9 +52,6 @@ function isStream(value) {
 
 /** @typedef {{ size: number | bigint, mtime: Date, mtimeMs?: number | bigint, ino?: number | bigint }} FileVersion */
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 /**
  * When the file was last written, as precisely as its file system says:
  * `mtimeMs` keeps the fraction of a millisecond that `mtime` drops.
@@ -200,18 +197,16 @@ function readFile(outputFileSystem, filename) {
 }
 
 /**
- * The content of a file in memfs without a copy: its own buffer, if it is
- * still the version `stats` describes. memfs's `readFile` copies it for every
- * read, which costs more than the rest of the request. Not its public API, so
- * anything missing or different is read as from any other file system.
+ * memfs's own buffer for the version `stats` describes, without `readFile`'s copy.
  * @param {OutputFileSystem} outputFileSystem output file system
  * @param {string} filename the file
  * @param {FSStats} stats the version wanted
- * @returns {Buffer | undefined} the content, or `undefined` to read it
+ * @returns {Buffer | undefined} the content, or `undefined` to read it as usual
  */
 function readDirectly(outputFileSystem, filename, stats) {
   try {
-    const node = /** @type {EXPECTED_ANY} */ (outputFileSystem).__vol._core
+    // @ts-expect-error -- not memfs's public API
+    const node = outputFileSystem.__vol._core
       .getResolvedLink(filename)
       .getNode();
 
@@ -221,17 +216,13 @@ function readDirectly(outputFileSystem, filename, stats) {
       node.getSize() === stats.size &&
       node.mtime.getTime() === modifiedAt(stats)
     ) {
-      // Full from now on: a write in place reallocates rather than change a
-      // body that may still be being sent.
+      // A later write in place reallocates instead of changing a sent body.
       node.capacity = 0;
-
       return node.buf.subarray(0, stats.size);
     }
   } catch {
-    // Not memfs, or not this version of it.
+    // Not memfs, or another version of it.
   }
-
-  return undefined;
 }
 
 /**
@@ -1407,31 +1398,24 @@ function wrapper(context) {
 
       // Already the body when it is `multipart/byteranges`.
       if (!bufferOrStream) {
-        /** @type {Buffer | undefined} */
-        let direct;
-
         [start, end] = calcStartAndEnd(offset, len);
 
         try {
           if (
-            method === "HEAD" &&
             !context.options.modifyResponseData &&
-            typeof extra.outputFileSystem.createReadStream === "function"
-          ) {
             // Nothing will be sent or handed to a hook: not even opened. Only
             // where the body would be a stream, which a `HEAD` never reads
             // either; a file system that reads whole still reports a failure.
-            byteLength = len;
-          } else if (
-            // A hook may change the body it is handed in place.
-            !context.options.modifyResponseData &&
-            (direct = readDirectly(
-              extra.outputFileSystem,
-              filename,
-              extra.stats,
-            ))
+            ((method === "HEAD" &&
+              typeof extra.outputFileSystem.createReadStream === "function") ||
+              // memfs's own buffer, as it is. Not with a hook, which may
+              // change the body it is handed.
+              (bufferOrStream = readDirectly(
+                extra.outputFileSystem,
+                filename,
+                extra.stats,
+              )?.subarray(start, start + len)))
           ) {
-            bufferOrStream = direct.subarray(start, start + len);
             byteLength = len;
           } else if (
             size <= SMALL_FILE_SIZE &&

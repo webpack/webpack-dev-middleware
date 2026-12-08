@@ -16,7 +16,6 @@ declare namespace wrapper {
     getFilenameFromUrl,
     ready,
     FileVersion,
-    EXPECTED_ANY,
     FilenameWithExtra,
     SendErrorOptions,
     Extra,
@@ -69,7 +68,6 @@ type FileVersion = {
   mtimeMs?: number | bigint;
   ino?: number | bigint;
 };
-type EXPECTED_ANY = any;
 type FilenameWithExtra = {
   filename: string;
   extra: Extra;
