@@ -119,6 +119,56 @@ describe("memory file system", () => {
     ).toBeUndefined();
   });
 
+  it("tells watchers of new content once it is all there, an empty file included", async () => {
+    const fs = createMemoryFileSystem();
+    const content = Buffer.alloc(1000, 97);
+
+    fs.mkdirSync("/out");
+    fs.writeFileSync("/out/a.js", "");
+
+    /** @type {number[]} */
+    const seen = [];
+    const watcher = fs.watch("/out/a.js", () => {
+      seen.push(fs.readFileSync("/out/a.js").length);
+    });
+
+    await write(fs, "/out/a.js", content);
+    watcher.close();
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((length) => length === content.length)).toBe(true);
+  });
+
+  it("hands nothing back for a file this process may not read", async () => {
+    const fs = createMemoryFileSystem();
+
+    fs.mkdirSync("/out");
+    await write(fs, "/out/a.js", Buffer.alloc(10, 97));
+    fs.chmodSync("/out/a.js", 0o000);
+
+    expect(
+      readMemoryFile(fs, "/out/a.js", fs.statSync("/out/a.js")),
+    ).toBeUndefined();
+    expect(() => fs.readFileSync("/out/a.js")).toThrow(/EACCES/);
+  });
+
+  it("keeps a body it handed back as it was when the file is written in place", () => {
+    const fs = createMemoryFileSystem();
+
+    fs.mkdirSync("/out");
+    // Written as memfs writes, with room left in its buffer.
+    fs.writeFileSync("/out/a.js", Buffer.alloc(100, 97));
+
+    const body = readMemoryFile(fs, "/out/a.js", fs.statSync("/out/a.js"));
+    const fd = fs.openSync("/out/a.js", "r+");
+
+    fs.writeSync(fd, Buffer.from("zz"), 0, 2, 0);
+    fs.closeSync(fd);
+
+    expect(body && body.equals(Buffer.alloc(100, 97))).toBe(true);
+    expect(fs.readFileSync("/out/a.js").subarray(0, 2).toString()).toBe("zz");
+  });
+
   it("hands nothing back once its reads were replaced", async () => {
     const fs = createMemoryFileSystem();
 

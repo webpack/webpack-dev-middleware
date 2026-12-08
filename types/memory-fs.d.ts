@@ -22,9 +22,17 @@ export type MemoryFile = {
    */
   isFile: () => boolean;
   /**
+   * access time
+   */
+  atime: Date;
+  /**
    * modification time
    */
   mtime: Date;
+  /**
+   * whether this process may read it
+   */
+  canRead?: (() => boolean) | undefined;
   /**
    * replaces the content, without a copy
    */

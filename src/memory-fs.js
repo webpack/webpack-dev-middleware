@@ -15,7 +15,9 @@ const memfs = require("memfs");
  * @property {number} capacity bytes `buf` can take before a write reallocates it
  * @property {() => number} getSize used bytes of `buf`
  * @property {() => boolean} isFile true for a file
+ * @property {Date} atime access time
  * @property {Date} mtime modification time
+ * @property {(() => boolean)=} canRead whether this process may read it
  * @property {(buf: Buffer) => void} _setBuf replaces the content, without a copy
  */
 
@@ -135,7 +137,17 @@ function createMemoryFileSystem() {
       node._setBuf(content);
       // Full: a write at any position reallocates first.
       node.capacity = 0;
-      callback(null);
+
+      // Watchers hear of the new content as from memfs's own write, once it
+      // is all there: setting it directly emits nothing, and truncating a
+      // file that was empty did not either. Its own times, set again, are a
+      // `change` to `fs.watch`.
+      if (content.byteLength === 0) {
+        callback(null);
+        return;
+      }
+
+      fs.utimes(file, node.atime, node.mtime, callback);
     });
   };
 
@@ -171,7 +183,9 @@ function readMemoryFile(outputFileSystem, filename, stats) {
 
   const node = getFile(own.core, filename);
 
-  if (!node) {
+  // Not readable by this process: read as from any file system, which refuses
+  // it as memfs does.
+  if (!node || (typeof node.canRead === "function" && !node.canRead())) {
     return undefined;
   }
 
@@ -184,6 +198,10 @@ function readMemoryFile(outputFileSystem, filename, stats) {
   if (size !== stats.size || node.mtime.getTime() !== modified) {
     return undefined;
   }
+
+  // Full from now on, as a file webpack wrote is: a write in place, through a
+  // descriptor, would otherwise change a body that may still be being sent.
+  node.capacity = 0;
 
   return node.buf.subarray(0, size);
 }
