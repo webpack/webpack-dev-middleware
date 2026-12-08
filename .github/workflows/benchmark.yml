@@ -1,0 +1,91 @@
+name: benchmark
+
+# cspell:ignore startswith
+
+# How many requests the middleware answers per second, and how much server CPU
+# each takes, on the pull request against its base branch. The report is posted
+# on the pull request, and kept up to date there, as one comment.
+
+on:
+  pull_request:
+    branches:
+      - main
+      - next
+      - hot-middleware
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Benchmark
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request as it is, not merged into a base that may have
+          # moved on since: compared with the commit it branched from.
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+
+      - name: Check out the base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - name: Use Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          cache: "npm"
+          cache-dependency-path: |
+            head/package-lock.json
+            base/package-lock.json
+
+      # Only the sources are served, so neither checkout needs a build.
+      - name: Install dependencies
+        run: |
+          npm ci --ignore-scripts --prefix head
+          npm ci --ignore-scripts --prefix base
+
+      # Every scenario answered as expected, with a few requests each.
+      - name: Check the benchmark
+        working-directory: head
+        run: npm run test:benchmark
+
+      - name: Benchmark
+        run: node head/scripts/benchmark/index.mjs --base base --markdown benchmark.md
+
+      - name: Add the report to the job summary
+        run: cat benchmark.md >> "$GITHUB_STEP_SUMMARY"
+
+      # A pull request from a fork gets a read-only token: its report stays in
+      # the job summary.
+      - name: Post the report on the pull request
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          # Every page: on a long pull request the report is not on the first.
+          comment=$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_REQUEST/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- webpack-dev-middleware-benchmark -->"))) | .id' | head -n 1)
+
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$REPOSITORY/issues/comments/$comment" -F body=@benchmark.md > /dev/null
+          else
+            gh api -X POST "repos/$REPOSITORY/issues/$PULL_REQUEST/comments" -F body=@benchmark.md > /dev/null
+          fi

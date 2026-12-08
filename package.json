@@ -76,6 +76,7 @@
     "build": "npm-run-all -p \"build:**\"",
     "test:only": "node --experimental-vm-modules ./node_modules/jest-cli/bin/jest",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest-cli/bin/jest test/e2e --runInBand",
+    "test:benchmark": "node --experimental-vm-modules ./node_modules/jest-cli/bin/jest test/benchmark.test.js",
     "test:watch": "npm run test:only -- --watch",
     "test:coverage": "npm run test:only -- --coverage",
     "pretest": "npm run lint",
