@@ -372,7 +372,7 @@ export function initState<
  */
 /**
  * @param {Compiler[]} compilers compilers to modify
- * @param {{ path: string, transport: NonNullable<HotOptions["transport"]>, inject?: HotOptions["inject"], client?: HotClientOptions, token?: string | false, tokenRequired?: boolean }} options resolved hot options
+ * @param {{ path: string, transport: NonNullable<HotOptions["transport"]>, inject?: HotOptions["inject"], entries?: HotOptions["entries"], client?: HotClientOptions, token?: string | false, tokenRequired?: boolean }} options resolved hot options
  * @param {Logger} logger logger
  */
 export function injectHotClient(
@@ -381,6 +381,7 @@ export function injectHotClient(
     path: string;
     transport: NonNullable<HotOptions["transport"]>;
     inject?: HotOptions["inject"];
+    entries?: HotOptions["entries"];
     client?: HotClientOptions;
     token?: string | false;
     tokenRequired?: boolean;

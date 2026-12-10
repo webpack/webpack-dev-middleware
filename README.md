@@ -375,6 +375,7 @@ The object form accepts these options:
 |         **[`cors`](#hotcors)**         | `boolean \| string \| string[] \| RegExp \| function \| object` |     see below      | Which origins may reach the endpoint from a page on another one, over either transport.       |
 |        **[`token`](#hottoken)**        |                  `boolean \| string \| object`                  |     see below      | A secret the injected client carries; the endpoint requires it unless `required: false`.      |
 |       **[`inject`](#hotinject)**       |            `"all" \| "plugin" \| "client" \| "none"`            |      `"all"`       | What is added to the compilation: the runtime, `HotModuleReplacementPlugin`, both or neither. |
+|      **[`entries`](#hotentries)**      |                     `string[] \| function`                      |    every entry     | Which entry points get the client — leave out a service worker.                               |
 | **[`statsOptions`](#hotstatsoptions)** |                            `object`                             |    `undefined`     | Deprecated — do not use; see [`stats`](#stats).                                               |
 
 #### `hot.transport`
@@ -677,6 +678,31 @@ What the middleware adds to the compilation. There are two pieces: the runtime i
 | `"plugin"` |         |   ✓    | a page that wires a client of its own — one the middleware does not recognize as its own                         |
 | `"client"` |    ✓    |        | a configuration that applies `HotModuleReplacementPlugin` itself, or wants the page reloaded without the runtime |
 | `"none"`   |         |        | wiring both yourself, or using the endpoint only through [`subscribe`](#custom-events)                           |
+
+#### `hot.entries`
+
+Type: `string[] | ((name: string) => boolean)`
+Default: every entry point
+
+Which entry points the client is added to: the names to add it to, or a function called with each entry point's name that returns `true` for the ones that get it. Use it to leave out an entry point that is not a page, such as a service worker: it has no page to update, and once the client is shared between entry points — with `optimization.splitChunks.chunks: "all"` it goes into a chunk of its own — a service worker that has to load that chunk never runs its own code.
+
+```js
+const webpack = require("webpack");
+const middleware = require("webpack-dev-middleware");
+
+const compiler = webpack({
+  entry: { main: "./src/index.js", sw: "./src/sw.js" },
+  output: { filename: "[name].js" },
+});
+
+app.use(
+  middleware(compiler, {
+    hot: { entries: (name) => name !== "sw" },
+  }),
+);
+```
+
+An entry point you gave the client yourself keeps it, whatever `hot.entries` says. `HotModuleReplacementPlugin` is still applied to the whole compilation, so the HMR runtime stays in every entry point's runtime; without the client nothing in a service worker ever asks it for an update.
 
 #### `hot.statsOptions`
 

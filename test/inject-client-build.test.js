@@ -38,9 +38,10 @@ describe("adding the client in a build", () => {
 
   /**
    * @param {EXPECTED_ANY} config webpack configuration
+   * @param {EXPECTED_ANY=} hot resolved hot options
    * @returns {EXPECTED_ANY} a compiler writing to memory, with the client injected
    */
-  function create(config) {
+  function create(config, hot = HOT) {
     const compiler = webpack({
       mode: "development",
       devtool: false,
@@ -53,7 +54,7 @@ describe("adding the client in a build", () => {
     });
 
     compiler.outputFileSystem = createFsFromVolume(new Volume());
-    injectHotClient([compiler], HOT, logger);
+    injectHotClient([compiler], hot, logger);
 
     return compiler;
   }
@@ -143,6 +144,77 @@ describe("adding the client in a build", () => {
 
     expect(compilation.errors).toStrictEqual([]);
     expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
+  });
+
+  it("adds it only to the entry points 'hot.entries' lists", async () => {
+    const compilation = await build(
+      create(
+        { entry: { a: "./a.js", b: "./b.js" } },
+        { ...HOT, entries: ["a"] },
+      ),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 0 });
+  });
+
+  it("adds it only to the entry points 'hot.entries' accepts", async () => {
+    /** @type {string[]} */
+    const asked = [];
+    const compilation = await build(
+      create(
+        { entry: async () => ({ a: "./a.js", b: "./b.js" }) },
+        {
+          ...HOT,
+          entries: (name) => {
+            asked.push(name);
+
+            return name !== "b";
+          },
+        },
+      ),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 0 });
+    expect(asked.toSorted()).toStrictEqual(["a", "b"]);
+  });
+
+  it("shares no client chunk with an entry point 'hot.entries' leaves out", async () => {
+    const compilation = await build(
+      create(
+        {
+          entry: { a: "./a.js", sw: "./b.js" },
+          optimization: { splitChunks: { chunks: "all", minSize: 0 } },
+        },
+        { ...HOT, entries: (name) => name !== "sw" },
+      ),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 1, sw: 0 });
+    expect(compilation.entrypoints.get("sw").chunks).toHaveLength(1);
+  });
+
+  it("leaves alone an entry point 'hot.entries' leaves out that has its own client", async () => {
+    const compilation = await build(
+      create(
+        { entry: { a: "./a.js", b: [CLIENT, "./b.js"] } },
+        { ...HOT, entries: ["a"] },
+      ),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
+  });
+
+  it("adds none when 'hot.entries' leaves every entry point out", async () => {
+    const compilation = await build(
+      create({ entry: { a: "./a.js", b: "./b.js" } }, { ...HOT, entries: [] }),
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 0, b: 0 });
   });
 
   it("runs an added client before the entry point's own modules", async () => {

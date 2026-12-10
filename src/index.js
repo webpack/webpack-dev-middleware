@@ -942,6 +942,7 @@ function wdm(compiler, options = {}, isPlugin = false) {
         path: hotOptions.path || HOT_DEFAULT_PATH,
         transport: hotOptions.transport || "sse",
         inject: hotOptions.inject,
+        entries: hotOptions.entries,
         client: hotOptions.client,
         // The one `createHot` minted just above, so the client it injects and
         // the endpoint it serves agree.

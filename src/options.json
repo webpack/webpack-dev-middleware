@@ -548,6 +548,22 @@
               "type": "object",
               "additionalProperties": true
             },
+            "entries": {
+              "description": "Which entry points get the client: a list of their names, or a function given each name that says whether it gets one. Every entry point when left out. A service worker set up as an entry point of its own is the one to leave out: it loads no chunk after it is installed, so a client it shares with the page can leave it unable to start.",
+              "link": "https://github.com/webpack/webpack-dev-middleware#hotentries",
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                {
+                  "instanceof": "Function"
+                }
+              ]
+            },
             "inject": {
               "description": "What is added to the compilation: `all` (the default) adds the runtime — this package's client and overlay — and HotModuleReplacementPlugin; `plugin` adds only the plugin, for a page that wires a client of its own; `client` adds only the runtime, for a configuration that applies the plugin itself; `none` adds nothing.",
               "link": "https://github.com/webpack/webpack-dev-middleware#hotinject",
