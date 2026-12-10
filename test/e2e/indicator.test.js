@@ -782,7 +782,10 @@ describe("lazy compilation in the building indicator (browser)", () => {
   });
 
   it("names the modules of a compilation called __proto__", async () => {
-    hotApp = await createHotApp({ code: acceptedApp("v1") });
+    hotApp = await createHotApp({
+      code: acceptedApp("v1"),
+      query: "?name=page",
+    });
     ({ page, browser } = await runBrowser());
     const console_ = collectConsole(page);
 
@@ -803,6 +806,22 @@ describe("lazy compilation in the building indicator (browser)", () => {
     );
 
     expect(await badgeText(page)).toContain("Compiling ./src/a.js…");
+
+    hotApp.instance.publish({
+      action: "built",
+      name: "__proto__",
+      hash: "proto",
+      errors: [],
+      warnings: [],
+    });
+
+    await page.waitForFunction(
+      (id) => document.getElementById(id) === null,
+      { timeout: 30000 },
+      INDICATOR_ID,
+    );
+
+    expect(await badgeText(page)).toBeNull();
   });
 
   it("shows nothing for it when the client's lazyCompilation is false", async () => {
