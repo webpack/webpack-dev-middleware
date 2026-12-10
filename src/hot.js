@@ -488,8 +488,8 @@ function publishBundles(bundles, previousBundles, eventStream) {
  * @property {(req: IncomingMessage, socket: Duplex, head: Buffer) => boolean} handleUpgrade answer one WebSocket upgrade, for a caller that owns the server's `upgrade` event and wants to decide each one; returns false when the request is not the endpoint's, or the transport does not answer upgrades
  * @property {(fn: (client: EXPECTED_ANY, req: IncomingMessage) => void) => void} onConnect called with each client once it has joined, and the request it joined with, before anything is published to it
  * @property {(req: IncomingMessage, res: ServerResponse) => void} handle answer a request on the endpoint's path
- * @property {(payload: Payload | CustomPayload) => void} publish publish a payload to every client
- * @property {(client: EXPECTED_ANY, payload: Payload | CustomPayload) => void} publishTo publish a payload to one client, for answering a single connection
+ * @property {(payload: Payload | CustomPayload, client?: EXPECTED_ANY) => void} publish publish a payload to every client or, given one, to that client alone, for answering a single connection
+ * @property {(client: EXPECTED_ANY, payload: Payload | CustomPayload) => void} publishTo deprecated, use `publish(payload, client)` — publish a payload to one client
  * @property {() => void} close end every client and detach the heartbeat
  */
 
@@ -604,7 +604,7 @@ function createHot(compiler, userOptions, statsOption) {
   // TODO in the next major release remove `progress` and this warning
   if (options.progress) {
     logger.warn(
-      "The 'hot.progress' option is deprecated and will be removed in the next major release. Measuring a build is the server's call, not the middleware's: a server that applies 'ProgressPlugin' itself — webpack-dev-server does — ends up with two of them on one compiler. Remove 'hot.progress', apply it yourself and hand what it reports to the middleware's 'publish' method, rounding the percent and dropping a tick that repeats one as this option did for you — the example is at https://github.com/webpack/webpack-dev-middleware#publishpayload. Until then this keeps working.",
+      "The 'hot.progress' option is deprecated and will be removed in the next major release. Measuring a build is the server's call, not the middleware's: a server that applies 'ProgressPlugin' itself — webpack-dev-server does — ends up with two of them on one compiler. Remove 'hot.progress', apply it yourself and hand what it reports to the middleware's 'publish' method, rounding the percent and dropping a tick that repeats one as this option did for you — the example is at https://github.com/webpack/webpack-dev-middleware#publishpayload-client. Until then this keeps working.",
     );
 
     const { webpack } =
@@ -683,7 +683,8 @@ function createHot(compiler, userOptions, statsOption) {
   }
   compiler.hooks.done.tap(PLUGIN_NAME, onDone);
 
-  return {
+  /** @type {HotInstance} */
+  const api = {
     path,
     transport,
     token,
@@ -724,8 +725,28 @@ function createHot(compiler, userOptions, statsOption) {
         upgradeRequired(req, res);
       }
     },
-    publish(payload) {
+    /**
+     * @param {Payload | CustomPayload} payload the payload
+     * @param {EXPECTED_ANY=} client one client, to publish to it alone
+     */
+    publish(payload, client) {
       if (closed) return;
+
+      // Said, even as `undefined`, is one client: a message meant for one
+      // connection must not reach every other because its client was missing.
+      if (arguments.length > 1) {
+        // No `hasClients` guard: the caller named the client, so it knows
+        // someone is listening. This is for answering one connection, which a
+        // server refusing it has to be able to do without knowing which
+        // transport is carrying it — a WebSocket client and an event-stream
+        // client are not the same kind of object. A transport declines to
+        // write to a client that is no longer open.
+        if (client !== undefined && client !== null) {
+          eventStream.publishTo(client, payload);
+        }
+
+        return;
+      }
 
       // No `hasClients` means the transport did not offer to answer, so the
       // payload goes to it and it decides. This is a public entry point —
@@ -735,16 +756,10 @@ function createHot(compiler, userOptions, statsOption) {
 
       eventStream.publish(payload);
     },
+    // TODO in the next major release remove, which `publish` with a client
+    // replaced.
     publishTo(client, payload) {
-      if (closed) return;
-
-      // No `hasClients` guard: the caller named the client, so it knows
-      // someone is listening. This is for answering one connection, which a
-      // server refusing it has to be able to do without knowing which
-      // transport is carrying it — a WebSocket client and an event-stream
-      // client are not the same kind of object. A transport declines to write
-      // to a client that is no longer open.
-      eventStream.publishTo(client, payload);
+      api.publish(payload, client);
     },
     close() {
       if (closed) return;
@@ -758,6 +773,8 @@ function createHot(compiler, userOptions, statsOption) {
       );
     },
   };
+
+  return api;
 }
 
 module.exports = createHot;

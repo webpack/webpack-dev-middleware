@@ -806,9 +806,12 @@ describe("hot client (browser)", () => {
       code: `
         const hotClient = require(${JSON.stringify(CLIENT_ENTRY)});
         globalThis.__all = [];
-        hotClient.subscribeAll((payload) => {
-          globalThis.__all.push(payload.action);
-        });
+        hotClient.subscribe(
+          (payload) => {
+            globalThis.__all.push(payload.action);
+          },
+          { all: true },
+        );
         hotClient.subscribe((payload) => {
           globalThis.__custom = payload;
         });
@@ -827,7 +830,7 @@ describe("hot client (browser)", () => {
 
     // The documented custom-events API: server-side publish, client-side
     // subscribe for payloads whose action the client does not recognise.
-    app.instance.context.hot.publish({ action: "my-event", value: 42 });
+    app.instance.publish({ action: "my-event", value: 42 });
 
     await page.waitForFunction(
       () => globalThis.__custom && globalThis.__custom.value === 42,
@@ -837,8 +840,8 @@ describe("hot client (browser)", () => {
       "my-event",
     );
 
-    // subscribeAll saw both the protocol traffic (the connect-time sync) and
-    // the custom payload; subscribe saw only the custom one.
+    // The `all` handler saw both the protocol traffic (the connect-time sync)
+    // and the custom payload; the other saw only the custom one.
     const all = await page.evaluate(() => globalThis.__all);
 
     expect(all).toContain("sync");

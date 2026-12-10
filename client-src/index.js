@@ -1251,17 +1251,28 @@ if (isBrowser()) {
 }
 
 /**
- * @param {(obj: HMRPayload) => void} handler called for every incoming HMR message
+ * Hand the messages from the server to a handler of your own: those whose
+ * `action` this client does not act on itself, or with `{ all: true }` every
+ * one of them.
+ * @param {(obj: HMRPayload) => void} handler called with each message
+ * @param {{ all?: boolean }=} options `all` for every message, not only those this client does not act on
  */
-export function subscribeAll(handler) {
-  subscribeAllHandler = handler;
+export function subscribe(handler, options) {
+  if (options && options.all) {
+    subscribeAllHandler = handler;
+  } else {
+    customHandler = handler;
+  }
 }
 
 /**
- * @param {(obj: HMRPayload) => void} handler called for messages whose `action` is not recognized
+ * @deprecated Use `subscribe(handler, { all: true })` instead.
+ * @param {(obj: HMRPayload) => void} handler called for every incoming HMR message
  */
-export function subscribe(handler) {
-  customHandler = handler;
+export function subscribeAll(handler) {
+  // TODO in the next major release remove, which `subscribe` with `all`
+  // replaced.
+  subscribe(handler, { all: true });
 }
 
 /**

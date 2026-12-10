@@ -9,8 +9,8 @@ export = createHot;
  * @property {(req: IncomingMessage, socket: Duplex, head: Buffer) => boolean} handleUpgrade answer one WebSocket upgrade, for a caller that owns the server's `upgrade` event and wants to decide each one; returns false when the request is not the endpoint's, or the transport does not answer upgrades
  * @property {(fn: (client: EXPECTED_ANY, req: IncomingMessage) => void) => void} onConnect called with each client once it has joined, and the request it joined with, before anything is published to it
  * @property {(req: IncomingMessage, res: ServerResponse) => void} handle answer a request on the endpoint's path
- * @property {(payload: Payload | CustomPayload) => void} publish publish a payload to every client
- * @property {(client: EXPECTED_ANY, payload: Payload | CustomPayload) => void} publishTo publish a payload to one client, for answering a single connection
+ * @property {(payload: Payload | CustomPayload, client?: EXPECTED_ANY) => void} publish publish a payload to every client or, given one, to that client alone, for answering a single connection
+ * @property {(client: EXPECTED_ANY, payload: Payload | CustomPayload) => void} publishTo deprecated, use `publish(payload, client)` — publish a payload to one client
  * @property {() => void} close end every client and detach the heartbeat
  */
 /**
@@ -149,11 +149,11 @@ type HotInstance = {
    */
   handle: (req: IncomingMessage, res: ServerResponse) => void;
   /**
-   * publish a payload to every client
+   * publish a payload to every client or, given one, to that client alone, for answering a single connection
    */
-  publish: (payload: Payload | CustomPayload) => void;
+  publish: (payload: Payload | CustomPayload, client?: EXPECTED_ANY) => void;
   /**
-   * publish a payload to one client, for answering a single connection
+   * deprecated, use `publish(payload, client)` — publish a payload to one client
    */
   publishTo: (client: EXPECTED_ANY, payload: Payload | CustomPayload) => void;
   /**

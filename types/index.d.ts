@@ -432,6 +432,7 @@ type HandleUpgrade = (
 ) => boolean;
 type Publish = (
   payload: import("./hot").Payload | import("./hot").CustomPayload,
+  client?: EXPECTED_ANY | undefined,
 ) => any;
 type PublishTo = (
   client: EXPECTED_ANY,
@@ -470,11 +471,11 @@ type AdditionalMethods<
    */
   onConnect: OnConnect;
   /**
-   * put a payload of your own on the hot stream, for what a server measures itself — a no-op when `hot` is off
+   * put a payload of your own on the hot stream, for every client or, given one, for that client alone — a no-op when `hot` is off
    */
   publish: Publish;
   /**
-   * put a payload on the hot stream for one client, for answering a single connection — whichever transport is carrying it, and a no-op when `hot` is off
+   * deprecated, use `publish(payload, client)` — put a payload on the hot stream for one client
    */
   publishTo: PublishTo;
   /**
