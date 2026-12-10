@@ -46,7 +46,8 @@ function createIndicatorState() {
     animations: [],
     motionListener: null,
     motionMediaQuery: null,
-    building: {},
+    // Without a prototype: a source is a compilation's name, `__proto__` too.
+    building: Object.create(null),
   };
 }
 
@@ -489,7 +490,7 @@ export function hide(source) {
   state.ring = null;
   state.ringValue = null;
   state.bar = null;
-  state.building = {};
+  state.building = Object.create(null);
 }
 
 /**

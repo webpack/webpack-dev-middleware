@@ -881,6 +881,7 @@ narrow the mode in force.
 |      `logging`      |             `string\|Object`             |          `"info"`          | Logger level — one of `"none"`, `"error"`, `"warn"`, `"info"`, `"log"`, `"verbose"`. Uses webpack's runtime logger. An object takes the same value as `level` plus a `name`, which is what every message is labelled with in the console: a package embedding this runtime is the one a developer installed and would report a problem to, so it can say its own name — `{ level: "warn", name: "my-dev-server" }` logs `[my-dev-server] …`.                                                                                                                            |
 |       `name`        |                 `string`                 |            `""`            | Restrict updates to a specific compilation name (useful with multi-compiler). In `apply: "reload"` a successful build of any other compilation still loads the page, since a page cannot tell which of the bundles it depends on.                                                                                                                                                                                                                                                                                                                                       |
 |     `progress`      |                `boolean`                 |           `true`           | Show a small badge in the page while a rebuild is in progress (with the compilation percentage when the server enables `hot.progress`). Set to `false` to disable.                                                                                                                                                                                                                                                                                                                                                                                                      |
+|  `lazyCompilation`  |                `boolean`                 |           `true`           | Show which modules a build compiles because the page started using them under lazy compilation, in the building badge, when the server publishes `lazy-compiling`. Set to `false` to disable.                                                                                                                                                                                                                                                                                                                                                                           |
 | `dynamicPublicPath` |                `boolean`                 |          `false`           | Prefix `url` with `__webpack_public_path__` at runtime. The leading slash of `url` is stripped and no other normalization is applied, so the public path should end with `/`.                                                                                                                                                                                                                                                                                                                                                                                           |
 
 #### A url in parts
@@ -1388,7 +1389,18 @@ Nothing is sent when no client is connected, so a caller does not have to ask wh
 Type: `{ action: String, ...}`
 Required: `Yes`
 
-An `action` the clients understand, and whatever that action carries. The built-in actions are `building`, `progress`, `built`, `sync`, `reload` and `error`.
+An `action` the clients understand, and whatever that action carries. The built-in actions are `building`, `progress`, `built`, `sync`, `reload`, `error` and `lazy-compiling`.
+
+`lazy-compiling` is for a server that serves webpack's lazy compilation, as webpack-dev-server does: publish it, with the names of the modules, when a build starts because the page started using modules lazy compilation had left out. The bundled client shows them in its building badge until that compilation's `built`, unless the client `lazyCompilation` option is `false`:
+
+```js
+instance.publish({
+  action: "lazy-compiling",
+  // The compilation's name, in a multi-compiler build, so the right `built` hides it.
+  name: compiler.name,
+  modules: ["./src/pages/settings.js"],
+});
+```
 
 ### `publishTo(client, payload)`
 

@@ -99,6 +99,10 @@
             }
           ]
         },
+        "lazyCompilation": {
+          "description": "Show which modules a build compiles because the page started using them, under lazy compilation. Defaults to `true`.",
+          "type": "boolean"
+        },
         "apply": {
           "description": "What a build does to the page: `hmr` applies the update and reloads if it cannot be applied, `hmr-only` applies it and stops with a message if it cannot, `reload` loads the page again on a build that changed something, and `nothing` leaves the page alone until you reload it.",
           "enum": ["hmr", "hmr-only", "reload", "nothing"]

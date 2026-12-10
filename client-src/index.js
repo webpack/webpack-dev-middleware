@@ -71,6 +71,7 @@ import withToken from "./utils/with-token.js";
  * @property {string} name limit updates to this compilation name
  * @property {string} token the secret the endpoint requires, when it requires one, put on the connection url — empty when it requires none
  * @property {boolean | "circular" | "linear"} progress show an indicator while a rebuild is in progress — `true` and `"circular"` a small badge, `"linear"` a thin bar across the top of the viewport
+ * @property {boolean} lazyCompilation show which modules a build compiles because the page started using them, under lazy compilation
  */
 
 // The reporter is a singleton on the page (see `REPORTER_KEY` below). Declared
@@ -99,6 +100,7 @@ const options = {
   // page set one.
   token: "",
   progress: true,
+  lazyCompilation: true,
 };
 
 /**
@@ -558,6 +560,10 @@ function setOverrides(overrides) {
         : overrides.progress !== "false";
   }
 
+  if (overrides.lazyCompilation) {
+    options.lazyCompilation = overrides.lazyCompilation !== "false";
+  }
+
   if (
     overrides.dynamicPublicPath &&
     overrides.dynamicPublicPath !== "false" &&
@@ -654,7 +660,7 @@ function getEventSourceWrapper() {
 // eslint-disable-next-line jsdoc/reject-any-type
 /** @typedef {any} EXPECTED_ANY */
 
-/** @typedef {{ name?: string, errors: string[], warnings: string[], hash: string, time?: number, action?: string, file?: string, percent?: number, message?: string }} HMRPayload */
+/** @typedef {{ name?: string, errors: string[], warnings: string[], hash: string, time?: number, action?: string, file?: string, percent?: number, message?: string, modules?: string[] }} HMRPayload */
 
 /**
  * @returns {{
@@ -848,6 +854,38 @@ const REPORTER_KEY = "__webpack_dev_middleware_hot_reporter__";
 let customHandler;
 /** @type {((obj: HMRPayload) => void) | undefined} */
 let subscribeAllHandler;
+// The modules each compilation is compiling because the page just started
+// using them under lazy compilation, by compilation name, until that
+// compilation reports back: a sibling finishing says nothing about them.
+// Without a prototype: a compilation's name is any string, `__proto__` too.
+/** @type {Record<string, string[]>} */
+const lazyCompiling = Object.create(null);
+
+/**
+ * @returns {string | undefined} what the badge says about every compilation's lazily compiled modules, or nothing when there are none
+ */
+function lazyCompilingText() {
+  /** @type {string[]} */
+  const modules = [];
+
+  for (const source of Object.keys(lazyCompiling)) {
+    for (const module of lazyCompiling[source]) {
+      if (modules.indexOf(module) === -1) {
+        modules.push(module);
+      }
+    }
+  }
+
+  if (modules.length === 0) {
+    return undefined;
+  }
+
+  // A route can pull in many at once; the badge is not the place to list them.
+  const shown = modules.slice(0, 2).join(", ");
+  const more = modules.length > 2 ? ` and ${modules.length - 2} more` : "";
+
+  return `Compiling ${shown}${more}…`;
+}
 
 /**
  * @param {HMRPayload} obj payload
@@ -871,7 +909,9 @@ function processMessage(obj) {
         // Named, so the badge stays until every compilation that started has
         // reported back — a sibling finishing is not this one finishing.
         indicator.show(
-          obj.file ? `Rebuilding… (${obj.file})` : undefined,
+          // Another compilation starting does not finish the lazy one.
+          lazyCompilingText() ||
+            (obj.file ? `Rebuilding… (${obj.file})` : undefined),
           undefined,
           obj.name || "",
         );
@@ -905,13 +945,32 @@ function processMessage(obj) {
       reloadPage();
       break;
     }
+    case "lazy-compiling": {
+      // The page started using modules lazy compilation had left out, and the
+      // build that compiles them has begun: say which, so a page waiting on
+      // them does not look broken. A badge rather than the overlay, so the
+      // rest of the page stays usable. Hidden with the build's `built`.
+      const modules = Array.isArray(obj.modules) ? obj.modules : [];
+
+      if (modules.length > 0) {
+        log.info(`compiling ${modules.join(", ")}`);
+
+        if (options.lazyCompilation && typeof document !== "undefined") {
+          lazyCompiling[obj.name || ""] = modules;
+          indicator.show(lazyCompilingText(), undefined, obj.name || "");
+        }
+      }
+      break;
+    }
     case "progress": {
       // Reported rather than shown: a progress payload carries no name, so it
       // cannot say whose build it is, and in a multi-compiler build one
       // compilation's progress arrives while a sibling has already finished.
       if (options.progress && typeof document !== "undefined") {
         indicator.update(
-          `Rebuilding… ${obj.percent}%${obj.message ? ` (${obj.message})` : ""}`,
+          lazyCompilingText()
+            ? `${lazyCompilingText()} ${obj.percent}%`
+            : `Rebuilding… ${obj.percent}%${obj.message ? ` (${obj.message})` : ""}`,
           obj.percent,
         );
       }
@@ -920,8 +979,25 @@ function processMessage(obj) {
     }
     case "built":
     case "sync": {
-      if (options.progress && typeof document !== "undefined") {
-        indicator.hide(obj.name || "");
+      const source = obj.name || "";
+      const wasLazy = Object.prototype.hasOwnProperty.call(
+        lazyCompiling,
+        source,
+      );
+
+      delete lazyCompiling[source];
+
+      if ((options.progress || wasLazy) && typeof document !== "undefined") {
+        indicator.hide(source);
+
+        // Still building: say what is left — the modules another compilation
+        // is compiling lazily, or a plain rebuild once this one's are done. A
+        // no-op once nothing is building.
+        const remaining = lazyCompilingText();
+
+        if (remaining || wasLazy) {
+          indicator.update(remaining);
+        }
       }
       if (obj.action === "built") {
         log.info(
