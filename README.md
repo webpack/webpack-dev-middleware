@@ -1306,6 +1306,10 @@ Required: `Yes`
 
 Called once per client, in the order the subscribers were added.
 
+<!-- Where this section was before it took a client: released versions link here. -->
+
+<a id="publishpayload"></a>
+
 ### `publish(payload[, client])`
 
 Put a payload of your own on the hot stream, for every client or, given one,
