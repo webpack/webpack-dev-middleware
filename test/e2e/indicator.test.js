@@ -641,6 +641,96 @@ describe("lazy compilation in the building indicator (browser)", () => {
     expect(await badgeText(page)).toContain("Compiling ./src/settings.js… 42%");
   });
 
+  it("keeps each compilation's modules until that compilation finishes", async () => {
+    hotApp = await createHotApp({
+      code: acceptedApp("v1"),
+      query: "?progress=false",
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(hotApp.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+
+    const built = (name) => ({
+      action: "built",
+      name,
+      hash: name,
+      errors: [],
+      warnings: [],
+    });
+    const waitForBadge = (text) =>
+      page.waitForFunction(
+        (id, expected) => {
+          const host = document.getElementById(id);
+
+          return expected === null
+            ? host === null
+            : Boolean(
+                host &&
+                (host.shadowRoot || host).textContent.includes(expected),
+              );
+        },
+        { timeout: 30000 },
+        INDICATOR_ID,
+        text,
+      );
+
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      name: "a",
+      modules: ["./src/a.js"],
+    });
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      name: "b",
+      modules: ["./src/b.js"],
+    });
+    await waitForBadge("Compiling ./src/a.js, ./src/b.js…");
+
+    hotApp.instance.publish(built("b"));
+    await waitForBadge("Compiling ./src/a.js…");
+
+    hotApp.instance.publish(built("a"));
+    await waitForBadge(null);
+
+    expect(await badgeText(page)).toBeNull();
+  });
+
+  it("keeps the modules on the badge when another compilation starts", async () => {
+    hotApp = await createHotApp({ code: acceptedApp("v1") });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(hotApp.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      name: "a",
+      modules: ["./src/a.js"],
+    });
+    await page.waitForFunction(
+      (id) => {
+        const host = document.getElementById(id);
+
+        return Boolean(
+          host && (host.shadowRoot || host).textContent.includes("./src/a.js"),
+        );
+      },
+      { timeout: 30000 },
+      INDICATOR_ID,
+    );
+
+    hotApp.instance.publish({ action: "building", name: "b" });
+    // Something the page handles after `building`, so that it has been drawn.
+    await console_.waitFor("bundle 'b' rebuilding");
+
+    expect(await badgeText(page)).toContain("Compiling ./src/a.js…");
+  });
+
   it("shows nothing for it when the client's lazyCompilation is false", async () => {
     hotApp = await createHotApp({
       code: acceptedApp("v1"),

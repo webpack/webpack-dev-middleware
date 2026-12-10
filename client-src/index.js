@@ -854,18 +854,31 @@ const REPORTER_KEY = "__webpack_dev_middleware_hot_reporter__";
 let customHandler;
 /** @type {((obj: HMRPayload) => void) | undefined} */
 let subscribeAllHandler;
-// What the badge says while a build compiles modules the page just started
-// using under lazy compilation, until that build reports back.
-/** @type {string | undefined} */
-let lazyCompilingLabel;
-// Whose build that is: a sibling compilation finishing says nothing about it.
-let lazyCompilingSource = "";
+// The modules each compilation is compiling because the page just started
+// using them under lazy compilation, by compilation name, until that
+// compilation reports back: a sibling finishing says nothing about them.
+/** @type {Record<string, string[]>} */
+const lazyCompiling = {};
 
 /**
- * @param {string[]} modules modules a build compiles, as the server names them
- * @returns {string} what the badge says about them
+ * @returns {string | undefined} what the badge says about every compilation's lazily compiled modules, or nothing when there are none
  */
-function lazyCompilingText(modules) {
+function lazyCompilingText() {
+  /** @type {string[]} */
+  const modules = [];
+
+  for (const source of Object.keys(lazyCompiling)) {
+    for (const module of lazyCompiling[source]) {
+      if (modules.indexOf(module) === -1) {
+        modules.push(module);
+      }
+    }
+  }
+
+  if (modules.length === 0) {
+    return undefined;
+  }
+
   // A route can pull in many at once; the badge is not the place to list them.
   const shown = modules.slice(0, 2).join(", ");
   const more = modules.length > 2 ? ` and ${modules.length - 2} more` : "";
@@ -895,7 +908,9 @@ function processMessage(obj) {
         // Named, so the badge stays until every compilation that started has
         // reported back — a sibling finishing is not this one finishing.
         indicator.show(
-          obj.file ? `Rebuilding… (${obj.file})` : undefined,
+          // Another compilation starting does not finish the lazy one.
+          lazyCompilingText() ||
+            (obj.file ? `Rebuilding… (${obj.file})` : undefined),
           undefined,
           obj.name || "",
         );
@@ -940,9 +955,8 @@ function processMessage(obj) {
         log.info(`compiling ${modules.join(", ")}`);
 
         if (options.lazyCompilation && typeof document !== "undefined") {
-          lazyCompilingLabel = lazyCompilingText(modules);
-          lazyCompilingSource = obj.name || "";
-          indicator.show(lazyCompilingLabel, undefined, lazyCompilingSource);
+          lazyCompiling[obj.name || ""] = modules;
+          indicator.show(lazyCompilingText(), undefined, obj.name || "");
         }
       }
       break;
@@ -953,8 +967,8 @@ function processMessage(obj) {
       // compilation's progress arrives while a sibling has already finished.
       if (options.progress && typeof document !== "undefined") {
         indicator.update(
-          lazyCompilingLabel
-            ? `${lazyCompilingLabel} ${obj.percent}%`
+          lazyCompilingText()
+            ? `${lazyCompilingText()} ${obj.percent}%`
             : `Rebuilding… ${obj.percent}%${obj.message ? ` (${obj.message})` : ""}`,
           obj.percent,
         );
@@ -964,14 +978,24 @@ function processMessage(obj) {
     }
     case "built":
     case "sync": {
-      if (
-        (options.progress || lazyCompilingLabel !== undefined) &&
-        typeof document !== "undefined"
-      ) {
-        indicator.hide(obj.name || "");
-      }
-      if ((obj.name || "") === lazyCompilingSource) {
-        lazyCompilingLabel = undefined;
+      const source = obj.name || "";
+      const wasLazy = Object.prototype.hasOwnProperty.call(
+        lazyCompiling,
+        source,
+      );
+
+      delete lazyCompiling[source];
+
+      if ((options.progress || wasLazy) && typeof document !== "undefined") {
+        indicator.hide(source);
+
+        // Still building something lazily: say what is left. A no-op once
+        // nothing is building.
+        const remaining = lazyCompilingText();
+
+        if (remaining) {
+          indicator.update(remaining);
+        }
       }
       if (obj.action === "built") {
         log.info(
