@@ -49,6 +49,7 @@
  * @property {string=} name limit the runtime to one compilation's builds, the compilation's own name by default
  * @property {(boolean | Record<string, EXPECTED_ANY>)=} overlay show build problems and uncaught runtime errors in an overlay
  * @property {(boolean | "circular" | "linear")=} progress show an indicator while a rebuild is in progress
+ * @property {boolean=} lazyCompilation show which modules a build compiles because the page started using them, under lazy compilation
  * @property {("hmr" | "hmr-only" | "reload" | "nothing")=} apply what a build does to the page — apply the update and reload if it cannot be applied, apply it and stop with a message if it cannot, load the page again on any build that changed something, or leave the page alone
  * @property {(boolean | { retries?: number, timeout?: number })=} connect whether to connect when the entry runs, and how the connection is held open
  * @property {string=} pageParamPrefix prefix of the page-url parameters that override `apply` for a single page
@@ -104,6 +105,7 @@
  * @property {string=} hash hash
  * @property {number=} percent compilation progress (0-100)
  * @property {string=} message progress message
+ * @property {string[]=} modules modules a build compiles because the page started using them, for `lazy-compiling`
  * @property {string[]=} warnings warnings
  * @property {string[]=} errors errors
  */

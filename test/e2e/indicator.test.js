@@ -1,3 +1,4 @@
+import collectConsole from "../helpers/console-collector";
 import {
   INDICATOR_ID,
   acceptedApp,
@@ -540,5 +541,125 @@ describe("indicator shared state across bundled copies (browser)", () => {
     }, INDICATOR_ID);
 
     expect(count).toBe(1);
+  });
+});
+
+describe("lazy compilation in the building indicator (browser)", () => {
+  let hotApp;
+  let browser;
+  let page;
+
+  afterEach(async () => {
+    ({ browser, app: hotApp } = await closeE2e(browser, hotApp));
+  });
+
+  /**
+   * @param {import("puppeteer").Page} page page
+   * @returns {Promise<string | null>} the badge's text, or null when there is no badge
+   */
+  const badgeText = (page) =>
+    page.evaluate((id) => {
+      const host = document.getElementById(id);
+
+      return host ? (host.shadowRoot || host).textContent : null;
+    }, INDICATOR_ID);
+
+  it("names the modules a build compiles until that build finishes", async () => {
+    hotApp = await createHotApp({ code: acceptedApp("v1") });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(hotApp.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+
+    hotApp.instance.publish({ action: "building" });
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      modules: ["./src/a.js", "./src/b.js", "./src/c.js", "./src/d.js"],
+    });
+
+    await page.waitForFunction(
+      (id) => {
+        const host = document.getElementById(id);
+
+        return Boolean(
+          host && (host.shadowRoot || host).textContent.includes("./src/a.js"),
+        );
+      },
+      { timeout: 30000 },
+      INDICATOR_ID,
+    );
+
+    expect(await badgeText(page)).toContain(
+      "Compiling ./src/a.js, ./src/b.js and 2 more…",
+    );
+    await console_.waitFor("compiling ./src/a.js, ./src/b.js");
+
+    hotApp.instance.publish({
+      action: "built",
+      hash: "lazy",
+      errors: [],
+      warnings: [],
+    });
+
+    await page.waitForFunction(
+      (id) => document.getElementById(id) === null,
+      { timeout: 30000 },
+      INDICATOR_ID,
+    );
+  });
+
+  it("puts the percentage next to the modules while a build reports progress", async () => {
+    hotApp = await createHotApp({ code: acceptedApp("v1") });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(hotApp.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+
+    hotApp.instance.publish({ action: "building" });
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      modules: ["./src/settings.js"],
+    });
+    hotApp.instance.publish({ action: "progress", percent: 42, message: "x" });
+
+    await page.waitForFunction(
+      (id) => {
+        const host = document.getElementById(id);
+
+        return Boolean(
+          host && (host.shadowRoot || host).textContent.includes("42%"),
+        );
+      },
+      { timeout: 30000 },
+      INDICATOR_ID,
+    );
+
+    expect(await badgeText(page)).toContain("Compiling ./src/settings.js… 42%");
+  });
+
+  it("shows nothing for it when the client's lazyCompilation is false", async () => {
+    hotApp = await createHotApp({
+      code: acceptedApp("v1"),
+      query: "?lazyCompilation=false&progress=false",
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(hotApp.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      modules: ["./src/settings.js"],
+    });
+    // Logged still: the console is the developer's to filter.
+    await console_.waitFor("compiling ./src/settings.js");
+
+    expect(await badgeText(page)).toBeNull();
   });
 });

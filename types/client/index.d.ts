@@ -31,6 +31,7 @@ export type HMRPayload = {
   file?: string;
   percent?: number;
   message?: string;
+  modules?: string[];
 };
 export type LogLevel = import("./utils/log.js").LogLevel;
 /**
@@ -143,4 +144,8 @@ export type ClientOptions = {
    * show an indicator while a rebuild is in progress — `true` and `"circular"` a small badge, `"linear"` a thin bar across the top of the viewport
    */
   progress: boolean | "circular" | "linear";
+  /**
+   * show which modules a build compiles because the page started using them, under lazy compilation
+   */
+  lazyCompilation: boolean;
 };

@@ -238,6 +238,10 @@ type HotClientOptions = {
    */
   progress?: (boolean | "circular" | "linear") | undefined;
   /**
+   * show which modules a build compiles because the page started using them, under lazy compilation
+   */
+  lazyCompilation?: boolean | undefined;
+  /**
    * what a build does to the page — apply the update and reload if it cannot be applied, apply it and stop with a message if it cannot, load the page again on any build that changed something, or leave the page alone
    */
   apply?: ("hmr" | "hmr-only" | "reload" | "nothing") | undefined;
@@ -380,6 +384,10 @@ type Payload = {
    * progress message
    */
   message?: string | undefined;
+  /**
+   * modules a build compiles because the page started using them, for `lazy-compiling`
+   */
+  modules?: string[] | undefined;
   /**
    * warnings
    */
