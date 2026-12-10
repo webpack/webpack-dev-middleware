@@ -2316,6 +2316,38 @@ describe("createHot over a transport of your own", () => {
     };
   }
 
+  it("publishes to one client when given one, and to nobody for a missing one", () => {
+    const compiler = makeFakeCompiler();
+    const stream = createRecordingStream();
+    const hot = createHot(compiler, { transport: () => stream });
+    const one = { sent: [] };
+    const other = { sent: [] };
+
+    stream.connect(one);
+    stream.connect(other);
+    one.sent.length = 0;
+    other.sent.length = 0;
+    stream.published.length = 0;
+
+    hot.publish({ action: "error", message: "for one" }, one);
+    // Said, even as `undefined`, is one client: not every one.
+    hot.publish({ action: "error", message: "for nobody" }, undefined);
+    // The deprecated spelling still goes the same way.
+    hot.publishTo(other, { action: "error", message: "for the other" });
+
+    expect(one.sent).toStrictEqual([{ action: "error", message: "for one" }]);
+    expect(other.sent).toStrictEqual([
+      { action: "error", message: "for the other" },
+    ]);
+    expect(stream.published).toStrictEqual([]);
+
+    hot.publish({ action: "reload" });
+
+    expect(stream.published).toStrictEqual([{ action: "reload" }]);
+
+    hot.close();
+  });
+
   it("publishes through it instead of the built-in transports", () => {
     const compiler = makeFakeCompiler();
     const stream = createRecordingStream();

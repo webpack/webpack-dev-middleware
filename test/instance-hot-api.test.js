@@ -117,15 +117,43 @@ describe("the hot API on the middleware instance", () => {
       const instance = build({ hot: true });
       // Mocked rather than spied through: the real one writes to the client,
       // and this one is a stand-in rather than a connection.
-      const publishTo = jest
-        .spyOn(instance.context.hot, "publishTo")
+      const publish = jest
+        .spyOn(instance.context.hot, "publish")
+        .mockImplementation(() => {});
+      const client = { marker: "one client" };
+      const payload = { action: "error", message: "not allowed" };
+
+      instance.publish(payload, client);
+
+      expect(publish).toHaveBeenCalledWith(payload, client);
+    });
+
+    // A message meant for one connection must not reach every other because
+    // its client was missing.
+    it("takes a client given as undefined as one client, not every one", () => {
+      const instance = build({ hot: true });
+      const publish = jest
+        .spyOn(instance.context.hot, "publish")
+        .mockImplementation(() => {});
+      const payload = { action: "error", message: "not allowed" };
+
+      instance.publish(payload, undefined);
+
+      expect(publish).toHaveBeenCalledWith(payload, undefined);
+      expect(publish.mock.calls[0]).toHaveLength(2);
+    });
+
+    it("still publishes to a single client through the deprecated publishTo", () => {
+      const instance = build({ hot: true });
+      const publish = jest
+        .spyOn(instance.context.hot, "publish")
         .mockImplementation(() => {});
       const client = { marker: "one client" };
       const payload = { action: "error", message: "not allowed" };
 
       instance.publishTo(client, payload);
 
-      expect(publishTo).toHaveBeenCalledWith(client, payload);
+      expect(publish).toHaveBeenCalledWith(payload, client);
     });
   });
 
@@ -145,6 +173,9 @@ describe("the hot API on the middleware instance", () => {
     it("takes a payload for one client and drops that too", () => {
       const instance = build();
 
+      expect(() =>
+        instance.publish({ action: "error", message: "x" }, {}),
+      ).not.toThrow();
       expect(() =>
         instance.publishTo({}, { action: "error", message: "x" }),
       ).not.toThrow();

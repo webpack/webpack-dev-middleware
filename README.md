@@ -501,7 +501,7 @@ Default: `false`
 
 > [!WARNING]
 >
-> Deprecated, and removed in the next major release. Use [`publish`](#publishpayload) instead — the example is there.
+> Deprecated, and removed in the next major release. Use [`publish`](#publishpayload-client) instead — the example is there.
 
 Applies webpack's `ProgressPlugin` and publishes what it reports (`{ action: "progress", percent, message }`). The bundled client shows the percentage in its building badge, which the client `progress` option configures.
 
@@ -1022,16 +1022,19 @@ kinds default to `true` when the object leaves them out; a filter function
 ```js
 const hotClient = require("webpack-dev-middleware/client");
 
-// Receive every HMR payload (building / built / sync / custom).
-hotClient.subscribeAll((payload) => {
-  console.log("hot event", payload);
-});
-
 // Receive payloads whose `action` is not recognised by the client (i.e. custom
-// payloads published via the server's `instance.context.hot.publish(...)`).
+// payloads published via the server's `instance.publish(...)`).
 hotClient.subscribe((payload) => {
   // do something
 });
+
+// Receive every HMR payload (building / built / sync / custom).
+hotClient.subscribe(
+  (payload) => {
+    console.log("hot event", payload);
+  },
+  { all: true },
+);
 
 // Replace the default error overlay with your own implementation.
 hotClient.useCustomOverlay({
@@ -1303,9 +1306,10 @@ Required: `Yes`
 
 Called once per client, in the order the subscribers were added.
 
-### `publish(payload)`
+### `publish(payload[, client])`
 
-Put a payload of your own on the hot stream.
+Put a payload of your own on the hot stream, for every client or, given one,
+for that client alone.
 
 The middleware publishes what it knows about — a build starting, finishing, failing. Anything else a server measures is its own, and `ProgressPlugin` is the example: deciding to instrument a build is the server's call, and the middleware is only what carries the result.
 
@@ -1357,14 +1361,17 @@ with the reason nowhere the developer is looking:
 ```js
 instance.onConnect((client, req) => {
   if (!allowed(req.headers.origin)) {
-    instance.publishTo(client, {
-      action: "error",
-      message: `Origin "${req.headers.origin}" is not allowed.`,
-    });
+    instance.publish(
+      {
+        action: "error",
+        message: `Origin "${req.headers.origin}" is not allowed.`,
+      },
+      client,
+    );
 
     // The two transports hand over different kinds of client: a WebSocket,
     // which closes, and the event stream's `ServerResponse`, which ends.
-    // `publishTo` above does not need telling apart; dropping the connection
+    // `publish` above does not need telling apart; dropping the connection
     // does.
     if (typeof client.close === "function") {
       client.close();
@@ -1375,12 +1382,15 @@ instance.onConnect((client, req) => {
 });
 ```
 
-[`publishTo`](#publishtoclient-payload) is how the message reaches that one
-client whichever transport is carrying it — writing to the client directly
-means knowing which kind it is, and a message written to the wrong one simply
-never arrives.
+Given a client, `publish` puts the payload on the wire that one client is on,
+whichever transport is carrying it. Writing to the client directly instead
+means knowing which kind it is — a WebSocket client and the event stream's
+`ServerResponse` are not the same kind of object, and neither one's write
+method exists on the other — so a message sent the wrong way silently never
+arrives. A client that is no longer open is not written to, and a `client`
+given as `undefined` or `null` sends nothing rather than sending to everyone.
 
-Nothing is sent when no client is connected, so a caller does not have to ask whether anyone is listening — but that is the only traffic it saves, and with a page open every call is a message. Keeping a chatty source down to what changed, as above, is the caller's. Does nothing when `hot` is disabled.
+Without a client, nothing is sent when no client is connected, so a caller does not have to ask whether anyone is listening — but that is the only traffic it saves, and with a page open every call is a message. Keeping a chatty source down to what changed, as above, is the caller's. Does nothing when `hot` is disabled.
 
 #### Parameters
 
@@ -1402,48 +1412,20 @@ instance.publish({
 });
 ```
 
-### `publishTo(client, payload)`
-
-The same, to one client rather than every one: what a server answering a
-single connection needs — refusing it, most of all, which is the only thing
-that connection is owed an explanation for.
-
-```js
-instance.onConnect((client, req) => {
-  if (!allowed(req.headers.origin)) {
-    instance.publishTo(client, {
-      action: "error",
-      message: `Origin "${req.headers.origin}" is not allowed.`,
-    });
-  }
-});
-```
-
-The client is one [`onConnect`](#onconnectfn) handed over. Writing to it
-directly instead means knowing which transport is carrying it — a WebSocket
-client and the event stream's `ServerResponse` are not the same kind of
-object, and neither one's write method exists on the other — so a message sent
-the wrong way silently never arrives. This takes a client of either and puts
-the payload on the wire that client is actually on.
-
-Declines to write to a client that is no longer open, and does nothing when
-`hot` is disabled.
-
-#### Parameters
-
 ##### `client`
 
 Type: `Object`
-Required: `Yes`
+Required: `No`
 
-A client [`onConnect`](#onconnectfn) was called with.
+A client [`onConnect`](#onconnectfn) was called with, to publish to it alone.
+Left out, the payload goes to every client.
 
-##### `payload`
+### `publishTo(client, payload)`
 
-Type: `{ action: String, ...}`
-Required: `Yes`
-
-As [`publish`](#publishpayload).
+> [!WARNING]
+>
+> Deprecated, and removed in the next major release. Use
+> [`publish(payload, client)`](#publishpayload-client) instead, which it calls.
 
 ### `close(callback)`
 

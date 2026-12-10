@@ -8,13 +8,25 @@ export function setOptionsAndConnect(overrides: Record<string, string>): void;
  */
 export function disconnect(): void;
 /**
+ * Hand the messages from the server to a handler of your own: those whose
+ * `action` this client does not act on itself, or with `{ all: true }` every
+ * one of them.
+ * @param {(obj: HMRPayload) => void} handler called with each message
+ * @param {{ all?: boolean }=} options `all` for every message, not only those this client does not act on
+ */
+export function subscribe(
+  handler: (obj: HMRPayload) => void,
+  options?:
+    | {
+        all?: boolean;
+      }
+    | undefined,
+): void;
+/**
+ * @deprecated Use `subscribe(handler, { all: true })` instead.
  * @param {(obj: HMRPayload) => void} handler called for every incoming HMR message
  */
 export function subscribeAll(handler: (obj: HMRPayload) => void): void;
-/**
- * @param {(obj: HMRPayload) => void} handler called for messages whose `action` is not recognized
- */
-export function subscribe(handler: (obj: HMRPayload) => void): void;
 /**
  * @param {EXPECTED_ANY} customOverlay replacement for the default error overlay
  */
