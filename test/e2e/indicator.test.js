@@ -565,7 +565,13 @@ describe("lazy compilation in the building indicator (browser)", () => {
     }, INDICATOR_ID);
 
   it("names the modules a build compiles until that build finishes", async () => {
-    hotApp = await createHotApp({ code: acceptedApp("v1") });
+    // The page's own compilation has a name of its own, so the builds below are
+    // a sibling's: the client applies no update for them, which would reload
+    // the page.
+    hotApp = await createHotApp({
+      code: acceptedApp("v1"),
+      query: "?name=page",
+    });
     ({ page, browser } = await runBrowser());
     const console_ = collectConsole(page);
 
@@ -573,9 +579,10 @@ describe("lazy compilation in the building indicator (browser)", () => {
     await waitForAppText(page, "v1");
     await console_.waitFor("connected");
 
-    hotApp.instance.publish({ action: "building" });
+    hotApp.instance.publish({ action: "building", name: "lazy" });
     hotApp.instance.publish({
       action: "lazy-compiling",
+      name: "lazy",
       modules: ["./src/a.js", "./src/b.js", "./src/c.js", "./src/d.js"],
     });
 
@@ -598,6 +605,7 @@ describe("lazy compilation in the building indicator (browser)", () => {
 
     hotApp.instance.publish({
       action: "built",
+      name: "lazy",
       hash: "lazy",
       errors: [],
       warnings: [],
@@ -644,7 +652,8 @@ describe("lazy compilation in the building indicator (browser)", () => {
   it("keeps each compilation's modules until that compilation finishes", async () => {
     hotApp = await createHotApp({
       code: acceptedApp("v1"),
-      query: "?progress=false",
+      // As above: the builds below are a sibling's.
+      query: "?progress=false&name=page",
     });
     ({ page, browser } = await runBrowser());
     const console_ = collectConsole(page);
@@ -727,6 +736,71 @@ describe("lazy compilation in the building indicator (browser)", () => {
     hotApp.instance.publish({ action: "building", name: "b" });
     // Something the page handles after `building`, so that it has been drawn.
     await console_.waitFor("bundle 'b' rebuilding");
+
+    expect(await badgeText(page)).toContain("Compiling ./src/a.js…");
+  });
+
+  it("drops the modules when their compilation finishes while another builds", async () => {
+    hotApp = await createHotApp({
+      code: acceptedApp("v1"),
+      query: "?name=page",
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(hotApp.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      name: "a",
+      modules: ["./src/a.js"],
+    });
+    hotApp.instance.publish({ action: "building", name: "b" });
+    hotApp.instance.publish({
+      action: "built",
+      name: "a",
+      hash: "a",
+      errors: [],
+      warnings: [],
+    });
+
+    await page.waitForFunction(
+      (id) => {
+        const host = document.getElementById(id);
+
+        return Boolean(
+          host && (host.shadowRoot || host).textContent.includes("Rebuilding"),
+        );
+      },
+      { timeout: 30000 },
+      INDICATOR_ID,
+    );
+
+    expect(await badgeText(page)).not.toContain("./src/a.js");
+  });
+
+  it("names the modules of a compilation called __proto__", async () => {
+    hotApp = await createHotApp({ code: acceptedApp("v1") });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(hotApp.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+
+    hotApp.instance.publish({
+      action: "lazy-compiling",
+      name: "__proto__",
+      modules: ["./src/a.js"],
+    });
+
+    await page.waitForFunction(
+      (id) => document.getElementById(id) !== null,
+      { timeout: 30000 },
+      INDICATOR_ID,
+    );
 
     expect(await badgeText(page)).toContain("Compiling ./src/a.js…");
   });

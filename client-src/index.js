@@ -857,8 +857,9 @@ let subscribeAllHandler;
 // The modules each compilation is compiling because the page just started
 // using them under lazy compilation, by compilation name, until that
 // compilation reports back: a sibling finishing says nothing about them.
+// Without a prototype: a compilation's name is any string, `__proto__` too.
 /** @type {Record<string, string[]>} */
-const lazyCompiling = {};
+const lazyCompiling = Object.create(null);
 
 /**
  * @returns {string | undefined} what the badge says about every compilation's lazily compiled modules, or nothing when there are none
@@ -989,11 +990,12 @@ function processMessage(obj) {
       if ((options.progress || wasLazy) && typeof document !== "undefined") {
         indicator.hide(source);
 
-        // Still building something lazily: say what is left. A no-op once
-        // nothing is building.
+        // Still building: say what is left — the modules another compilation
+        // is compiling lazily, or a plain rebuild once this one's are done. A
+        // no-op once nothing is building.
         const remaining = lazyCompilingText();
 
-        if (remaining) {
+        if (remaining || wasLazy) {
           indicator.update(remaining);
         }
       }
