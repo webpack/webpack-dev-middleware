@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.8.0
+
+### Minor Changes
+
+- Add a `lazy-compiling` action: a server that serves webpack's lazy compilation publishes it, with the names of the modules, when a build starts because the page started using modules lazy compilation had left out. The bundled client names them in its building badge, as "Compiling ./src/pages/settings.js…", until that compilation's build finishes, so a page waiting on them does not look broken. The new client option `lazyCompilation` (default `true`) turns the badge off. (by [@alexander-akait](https://github.com/alexander-akait) in [#2540](https://github.com/webpack/webpack-dev-middleware/pull/2540))
+
+- Publish to one client with `publish(payload, client)`, on the instance and on `context.hot`, and subscribe to every message in the browser with `subscribe(handler, { all: true })`. A `client` given as `undefined` or `null` sends nothing rather than sending to every client. `publishTo(client, payload)` and `subscribeAll(handler)` still work and are deprecated, to be removed in the next major release. (by [@alexander-akait](https://github.com/alexander-akait) in [#2542](https://github.com/webpack/webpack-dev-middleware/pull/2542))
+
 ## 8.7.4
 
 ### Patch Changes
