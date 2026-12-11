@@ -986,15 +986,24 @@ describe("createHot", () => {
   });
 
   /**
-   * @param {string[]} emitted assets the build wrote
-   * @param {string[]} copied which of all its assets were copied as they are
-   * @returns {EXPECTED_OBJECT} fake compilation
+   * @param {Record<string, string>} copied content of each copied asset, by name
+   * @returns {EXPECTED_OBJECT} fake compilation, its sources made anew as a plugin without a cache would
    */
-  function makeCopyingCompilation(emitted, copied) {
-    return {
-      emittedAssets: new Set(emitted),
-      getAsset: (name) => ({ name, info: { copied: copied.includes(name) } }),
-    };
+  function makeCopyingCompilation(copied) {
+    const assets = [
+      {
+        name: "main.js",
+        source: { buffer: () => Buffer.from("js") },
+        info: {},
+      },
+      ...Object.entries(copied).map(([name, content]) => ({
+        name,
+        source: { buffer: () => Buffer.from(content) },
+        info: { copied: true },
+      })),
+    ];
+
+    return { getAssets: () => assets };
   }
 
   /**
@@ -1006,16 +1015,15 @@ describe("createHot", () => {
     return { ...makeFakeStats(overrides), compilation };
   }
 
-  it("publishes built with the copied files a rebuild changed, though the hash did not", () => {
+  it("publishes built with the copied files whose content changed, though the hash did not", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
-    const copied = ["index.html", "data.json"];
 
     compiler.emitDone(
       withCompilation(
         { hash: "same" },
-        makeCopyingCompilation(["main.js", ...copied], copied),
+        makeCopyingCompilation({ "index.html": "v1", "data.json": "1" }),
       ),
     );
     writes.length = 0;
@@ -1024,7 +1032,7 @@ describe("createHot", () => {
     compiler.emitDone(
       withCompilation(
         { hash: "same" },
-        makeCopyingCompilation(["index.html"], copied),
+        makeCopyingCompilation({ "index.html": "v2", "data.json": "1" }),
       ),
     );
 
@@ -1036,15 +1044,66 @@ describe("createHot", () => {
     hot.close();
   });
 
+  it("counts a copied file that is new since the last build", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+
+    compiler.emitDone(
+      withCompilation({}, makeCopyingCompilation({ "index.html": "v1" })),
+    );
+    writes.length = 0;
+
+    compiler.emitInvalid();
+    compiler.emitDone(
+      withCompilation(
+        {},
+        makeCopyingCompilation({ "index.html": "v1", "about.html": "v1" }),
+      ),
+    );
+
+    expect(writes.some((w) => w.includes('"copied":["about.html"]'))).toBe(
+      true,
+    );
+
+    hot.close();
+  });
+
   it("says nothing about copied files on the first build", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
 
     compiler.emitDone(
+      withCompilation({}, makeCopyingCompilation({ "index.html": "v1" })),
+    );
+
+    expect(writes.some((w) => w.includes('"action":"built"'))).toBe(true);
+    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+
+    hot.close();
+  });
+
+  it("does not count a copied file made anew with the same content", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+
+    compiler.emitDone(
       withCompilation(
-        {},
-        makeCopyingCompilation(["main.js", "index.html"], ["index.html"]),
+        { hash: "one" },
+        makeCopyingCompilation({ "index.html": "v1" }),
+      ),
+    );
+    writes.length = 0;
+
+    // A module changed; the copied file came back as a new source holding
+    // what it held, which webpack writes again all the same.
+    compiler.emitInvalid();
+    compiler.emitDone(
+      withCompilation(
+        { hash: "two" },
+        makeCopyingCompilation({ "index.html": "v1" }),
       ),
     );
 
@@ -1054,7 +1113,7 @@ describe("createHot", () => {
     hot.close();
   });
 
-  it("publishes sync when the rebuild wrote no copied file", () => {
+  it("publishes sync when no copied file changed and the hash did not", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
@@ -1062,7 +1121,7 @@ describe("createHot", () => {
     compiler.emitDone(
       withCompilation(
         { hash: "same" },
-        makeCopyingCompilation(["main.js", "index.html"], ["index.html"]),
+        makeCopyingCompilation({ "index.html": "v1" }),
       ),
     );
     writes.length = 0;
@@ -1071,7 +1130,7 @@ describe("createHot", () => {
     compiler.emitDone(
       withCompilation(
         { hash: "same" },
-        makeCopyingCompilation(["main.js"], ["index.html"]),
+        makeCopyingCompilation({ "index.html": "v1" }),
       ),
     );
 
@@ -1086,17 +1145,11 @@ describe("createHot", () => {
     const hot = createHot(compiler, {});
 
     compiler.emitDone(
-      withCompilation(
-        {},
-        makeCopyingCompilation(["index.html"], ["index.html"]),
-      ),
+      withCompilation({}, makeCopyingCompilation({ "index.html": "v1" })),
     );
     compiler.emitInvalid();
     compiler.emitDone(
-      withCompilation(
-        {},
-        makeCopyingCompilation(["index.html"], ["index.html"]),
-      ),
+      withCompilation({}, makeCopyingCompilation({ "index.html": "v2" })),
     );
 
     const { writes } = attachClient({ handler: hot.handle });
@@ -1111,24 +1164,24 @@ describe("createHot", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
-    const build = (emitted) => ({
+    const build = (content) => ({
       stats: [
         withCompilation(
           { name: "app", hash: "app-1" },
-          makeCopyingCompilation(emitted, ["index.html"]),
+          makeCopyingCompilation({ "index.html": content }),
         ),
         withCompilation(
           { name: "admin", hash: "admin-1" },
-          makeCopyingCompilation([], []),
+          makeCopyingCompilation({}),
         ),
       ],
     });
 
-    compiler.emitDone(build(["index.html"]));
+    compiler.emitDone(build("v1"));
     writes.length = 0;
 
     compiler.emitInvalid();
-    compiler.emitDone(build(["index.html"]));
+    compiler.emitDone(build("v2"));
 
     expect(
       writes.some(
@@ -1152,16 +1205,13 @@ describe("createHot", () => {
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
     const admin = (hash) =>
-      withCompilation(
-        { name: "admin", hash },
-        makeCopyingCompilation(["admin.js"], []),
-      );
+      withCompilation({ name: "admin", hash }, makeCopyingCompilation({}));
 
     compiler.emitDone({
       stats: [
         withCompilation(
           { name: "app", hash: "app-1" },
-          makeCopyingCompilation(["main.js"], ["index.html"]),
+          makeCopyingCompilation({ "index.html": "v1" }),
         ),
         admin("admin-1"),
       ],
@@ -1170,7 +1220,7 @@ describe("createHot", () => {
     // The app's copy changes and only it rebuilds.
     const app = withCompilation(
       { name: "app", hash: "app-1" },
-      makeCopyingCompilation(["index.html"], ["index.html"]),
+      makeCopyingCompilation({ "index.html": "v2" }),
     );
 
     compiler.emitInvalid();
@@ -1201,13 +1251,12 @@ describe("createHot", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
-    const copied = ["index.html"];
     const failing = (stats) => ({ ...stats, hasErrors: () => true });
 
     compiler.emitDone(
       withCompilation(
         { hash: "one" },
-        makeCopyingCompilation(["main.js", ...copied], copied),
+        makeCopyingCompilation({ "index.html": "v1" }),
       ),
     );
 
@@ -1216,7 +1265,7 @@ describe("createHot", () => {
       failing(
         withCompilation(
           { hash: "two", errors: ["broken"] },
-          makeCopyingCompilation(["main.js", ...copied], copied),
+          makeCopyingCompilation({ "index.html": "v2" }),
         ),
       ),
     );
@@ -1225,13 +1274,13 @@ describe("createHot", () => {
 
     writes.length = 0;
 
-    // The fix touches the module alone: webpack does not write the copied
-    // file again.
+    // The fix touches the module alone: the copied file is as the failed
+    // build left it.
     compiler.emitInvalid();
     compiler.emitDone(
       withCompilation(
         { hash: "three" },
-        makeCopyingCompilation(["main.js"], copied),
+        makeCopyingCompilation({ "index.html": "v2" }),
       ),
     );
 

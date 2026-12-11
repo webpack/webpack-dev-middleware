@@ -183,6 +183,8 @@
 // The CORS rules, and the default each transport starts from, live with the
 // transport that applies them in `./servers`. What is left here is the mint
 // that hands one token to whichever of them is built.
+const { createHash } = require("node:crypto");
+
 const { resolveToken } = require("./utils.js");
 
 const HOT_DEFAULT_PATH = "/__webpack_hmr";
@@ -428,29 +430,46 @@ function bundlePayload(stats, action) {
 }
 
 /**
- * The files a build copied to the output as they are — `output.copy`,
- * copy-webpack-plugin, anything that marks an asset `copied` — and wrote
- * because they changed. Webpack writes an asset again only when its source
- * did, and a copied file changes no module and may leave the hash as it was,
- * so this is the only sign a page that uses one is stale.
- * @param {import("webpack").Compilation | undefined} compilation compilation
- * @returns {string[]} names of the copied assets the build wrote, sorted
+ * A digest of each file a compilation copies to the output as it is —
+ * `output.copy`, copy-webpack-plugin, anything that marks an asset `copied` —
+ * by name. Compared between builds rather than read off what webpack wrote:
+ * a plugin that makes the source anew each build (copy-webpack-plugin with a
+ * `transform` and no cache, say) has it written every time, with nothing in
+ * it changed. A source handed back as it was is not read again.
+ * @param {EXPECTED_ANY} compilation compilation
+ * @param {WeakMap<EXPECTED_ANY, string>} sourceDigests digests already taken, by source
+ * @returns {Map<string, string>} digest of each copied asset, by name
  */
-function changedCopiedAssets(compilation) {
-  // Rspack keeps no `emittedAssets`.
-  const emitted = compilation && compilation.emittedAssets;
+function copiedAssetDigests(compilation, sourceDigests) {
+  /** @type {Map<string, string>} */
+  const digests = new Map();
 
-  if (!emitted) {
-    return [];
+  if (!compilation || typeof compilation.getAssets !== "function") {
+    return digests;
   }
 
-  return [...emitted]
-    .filter((name) => {
-      const asset = compilation.getAsset(name);
+  for (const { name, source, info } of compilation.getAssets()) {
+    if (!info || !info.copied) {
+      continue;
+    }
 
-      return Boolean(asset && asset.info.copied);
-    })
-    .toSorted();
+    let digest = sourceDigests.get(source);
+
+    if (digest === undefined) {
+      try {
+        digest = createHash("sha256").update(source.buffer()).digest("base64");
+      } catch {
+        // A source webpack already let go of once it was written.
+        continue;
+      }
+
+      sourceDigests.set(source, digest);
+    }
+
+    digests.set(name, digest);
+  }
+
+  return digests;
 }
 
 /**
@@ -606,6 +625,12 @@ function createHot(compiler, userOptions, statsOption) {
   let latestBundles = null;
   /** @type {WeakSet<EXPECTED_ANY>} compilations whose copied files were looked at */
   const seenCompilations = new WeakSet();
+  /** @type {WeakMap<EXPECTED_ANY, string>} digest of a copied file's source, so one handed back as it was is not read again */
+  const sourceDigests = new WeakMap();
+  /** @type {WeakMap<EXPECTED_ANY, Map<string, string>>} each compilation's copied files, taken before they are written: webpack lets go of a source once it is */
+  const compilationDigests = new WeakMap();
+  /** @type {Map<string, Map<string, string>>} the copied files of each bundle's last build */
+  const lastDigests = new Map();
   /** @type {Map<string, Set<string>>} copied files a failed build wrote, by bundle */
   const pendingCopied = new Map();
   let valid = false;
@@ -722,10 +747,22 @@ function createHot(compiler, userOptions, statsOption) {
         const key = `${index}\0${payload.name}`;
         const copied = new Set(pendingCopied.get(key));
 
-        // The first build has nothing to be stale against.
-        if (fresh && latestBundles !== null) {
-          for (const name of changedCopiedAssets(compilation)) {
-            copied.add(name);
+        if (fresh) {
+          const digests =
+            compilationDigests.get(compilation) ||
+            copiedAssetDigests(compilation, sourceDigests);
+          const previous = lastDigests.get(key);
+
+          lastDigests.set(key, digests);
+
+          // The first build has nothing to be stale against. A file new since
+          // the last one counts: the page may have been asking for it.
+          if (previous) {
+            for (const [name, digest] of digests) {
+              if (previous.get(name) !== digest) {
+                copied.add(name);
+              }
+            }
           }
         }
 
@@ -735,8 +772,8 @@ function createHot(compiler, userOptions, statsOption) {
 
         // Asked of webpack rather than read off the payload, which carries
         // errors only when the `stats` option shows them. A build that failed
-        // keeps its files for the one that fixes it: webpack does not write
-        // them again, so that one would otherwise not know.
+        // keeps its files for the one that fixes it, which finds them as the
+        // failed one left them and would otherwise not know.
         if (typeof result.hasErrors === "function" && result.hasErrors()) {
           pendingCopied.set(key, copied);
 
@@ -761,6 +798,24 @@ function createHot(compiler, userOptions, statsOption) {
     ? compiler.compilers
     : [compiler]) {
     child.hooks.invalid.tap(PLUGIN_NAME, onInvalid(child.name));
+
+    // As late as assets are processed, so a file is taken as it is written,
+    // and before webpack writes it and keeps only its size.
+    if (child.hooks.thisCompilation && child.webpack) {
+      const stage = child.webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT;
+
+      child.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
+        compilation.hooks.processAssets.tap(
+          { name: PLUGIN_NAME, stage },
+          () => {
+            compilationDigests.set(
+              compilation,
+              copiedAssetDigests(compilation, sourceDigests),
+            );
+          },
+        );
+      });
+    }
   }
   compiler.hooks.done.tap(PLUGIN_NAME, onDone);
 
