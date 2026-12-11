@@ -393,6 +393,10 @@ type Payload = {
    */
   modules?: string[] | undefined;
   /**
+   * files the page may use that changed with no module update to carry them — copied files, HTML entries — for `built`
+   */
+  changedFiles?: string[] | undefined;
+  /**
    * warnings
    */
   warnings?: string[] | undefined;

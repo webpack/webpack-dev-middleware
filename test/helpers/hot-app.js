@@ -134,13 +134,16 @@ function makeConfig(
  * Server-Sent Events: the middleware is told to, the client is asked for the
  * matching transport, and the HTTP server is handed over so it can answer the
  * upgrade.
- * @param {{ query?: string, code?: string, files?: Record<string, string>, apps?: { name: string, code: string }[], hot?: EXPECTED_ANY, stats?: EXPECTED_ANY, pageHeaders?: Record<string, string>, publicPath?: string, setup?: (server: EXPECTED_ANY) => void, hmrPlugin?: boolean, bare?: boolean, transport?: ("sse" | "ws") }} options options
+ * Pass `copy` (single-compiler mode) to have webpack's `output.copy` copy
+ * fixture files to the output as they are.
+ * @param {{ query?: string, code?: string, files?: Record<string, string>, copy?: EXPECTED_ANY, apps?: { name: string, code: string }[], hot?: EXPECTED_ANY, stats?: EXPECTED_ANY, pageHeaders?: Record<string, string>, publicPath?: string, setup?: (server: EXPECTED_ANY) => void, hmrPlugin?: boolean, bare?: boolean, transport?: ("sse" | "ws") }} options options
  * @returns {Promise<EXPECTED_ANY>} handles for the running app
  */
 async function createHotApp({
   query = "",
   code,
   files = {},
+  copy,
   apps,
   hot = true,
   stats,
@@ -218,6 +221,10 @@ async function createHotApp({
         transport === "ws" && !bare ? E2E_TOKEN : "",
       );
       scripts = [`${publicPath}main.js`];
+
+      if (copy) {
+        config.output.copy = copy;
+      }
     }
 
     const compiler = webpack(config);
