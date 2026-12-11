@@ -1081,6 +1081,45 @@ describe("createHot", () => {
     hot.close();
   });
 
+  it("passes over a copied file whose source can no longer be read", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+    const build = (content) => ({
+      getAssets: () => [
+        {
+          name: "gone.txt",
+          // What webpack leaves of a source once it is written.
+          source: {
+            buffer: () => {
+              throw new Error(
+                "Content and Map of this Source is not available",
+              );
+            },
+          },
+          info: { copied: true },
+        },
+        {
+          name: "index.html",
+          source: { buffer: () => Buffer.from(content) },
+          info: { copied: true },
+        },
+      ],
+    });
+
+    compiler.emitDone(withCompilation({}, build("v1")));
+    writes.length = 0;
+
+    compiler.emitInvalid();
+    compiler.emitDone(withCompilation({}, build("v2")));
+
+    expect(
+      writes.some((w) => w.includes('"changedFiles":["index.html"]')),
+    ).toBe(true);
+
+    hot.close();
+  });
+
   it("counts a copied file that is new since the last build", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
