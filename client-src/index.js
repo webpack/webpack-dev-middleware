@@ -1027,10 +1027,12 @@ function processMessage(obj) {
           sendMessage("Reload", obj.copied[0]);
           reloadPage();
 
-          break;
-        }
-
-        if (mode === "hmr-only") {
+          // A worker cannot reload itself, only ask its page to, which may
+          // not happen: the update is still applied to it below.
+          if (typeof window !== "undefined") {
+            break;
+          }
+        } else if (mode === "hmr-only") {
           log.warn(
             `${files} changed, which no update can apply: reload the page to see it.`,
           );

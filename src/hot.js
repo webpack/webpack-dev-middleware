@@ -604,6 +604,10 @@ function createHot(compiler, userOptions, statsOption) {
   // format a build's problems again, nor to hold on to its stats.
   /** @type {Payload[] | null} */
   let latestBundles = null;
+  /** @type {WeakSet<EXPECTED_ANY>} compilations whose copied files were looked at */
+  const seenCompilations = new WeakSet();
+  /** @type {Map<string, Set<string>>} copied files a failed build wrote, by bundle */
+  const pendingCopied = new Map();
   let valid = false;
   let closed = false;
   let lastProgressPercent = -1;
@@ -700,22 +704,47 @@ function createHot(compiler, userOptions, statsOption) {
   const onDone = (statsResult) => {
     if (closed) return;
 
-    const compilations =
-      "stats" in statsResult
-        ? statsResult.stats.map((stats) => stats.compilation)
-        : [statsResult.compilation];
+    const results = "stats" in statsResult ? statsResult.stats : [statsResult];
     const bundles = toBundles(statsResult, statsOptions, statsOption).map(
       (stats, index) => {
         const payload = bundlePayload(stats, "built");
-        // The first build has nothing to be stale against.
-        const copied =
-          latestBundles === null
-            ? []
-            : changedCopiedAssets(compilations[index]);
+        const result = results[index];
+        const compilation = result && result.compilation;
+        // A multi-compiler hands back the last stats of a child that did not
+        // rebuild, so a compilation already looked at says nothing new.
+        const fresh =
+          compilation !== undefined && !seenCompilations.has(compilation);
 
-        if (copied.length > 0) {
-          payload.copied = copied;
+        if (compilation) {
+          seenCompilations.add(compilation);
         }
+
+        const key = `${index}\0${payload.name}`;
+        const copied = new Set(pendingCopied.get(key));
+
+        // The first build has nothing to be stale against.
+        if (fresh && latestBundles !== null) {
+          for (const name of changedCopiedAssets(compilation)) {
+            copied.add(name);
+          }
+        }
+
+        if (copied.size === 0) {
+          return payload;
+        }
+
+        // Asked of webpack rather than read off the payload, which carries
+        // errors only when the `stats` option shows them. A build that failed
+        // keeps its files for the one that fixes it: webpack does not write
+        // them again, so that one would otherwise not know.
+        if (typeof result.hasErrors === "function" && result.hasErrors()) {
+          pendingCopied.set(key, copied);
+
+          return payload;
+        }
+
+        pendingCopied.delete(key);
+        payload.copied = [...copied].toSorted();
 
         return payload;
       },

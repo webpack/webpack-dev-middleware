@@ -1147,6 +1147,105 @@ describe("createHot", () => {
     hot.close();
   });
 
+  it("does not report again the copied files of a child that did not rebuild", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+    const admin = (hash) =>
+      withCompilation(
+        { name: "admin", hash },
+        makeCopyingCompilation(["admin.js"], []),
+      );
+
+    compiler.emitDone({
+      stats: [
+        withCompilation(
+          { name: "app", hash: "app-1" },
+          makeCopyingCompilation(["main.js"], ["index.html"]),
+        ),
+        admin("admin-1"),
+      ],
+    });
+
+    // The app's copy changes and only it rebuilds.
+    const app = withCompilation(
+      { name: "app", hash: "app-1" },
+      makeCopyingCompilation(["index.html"], ["index.html"]),
+    );
+
+    compiler.emitInvalid();
+    compiler.emitDone({ stats: [app, admin("admin-1")] });
+
+    expect(
+      writes.some((w) => w.includes('"name":"app"') && w.includes('"copied"')),
+    ).toBe(true);
+
+    writes.length = 0;
+
+    // Only admin rebuilds: webpack hands back the app's last stats as they
+    // were, and what that build copied is old news.
+    compiler.emitInvalid();
+    compiler.emitDone({ stats: [app, admin("admin-2")] });
+
+    expect(
+      writes.some(
+        (w) => w.includes('"name":"app"') && w.includes('"action":"sync"'),
+      ),
+    ).toBe(true);
+    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+
+    hot.close();
+  });
+
+  it("reports the copied files of a failed build with the build that fixes it", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+    const copied = ["index.html"];
+    const failing = (stats) => ({ ...stats, hasErrors: () => true });
+
+    compiler.emitDone(
+      withCompilation(
+        { hash: "one" },
+        makeCopyingCompilation(["main.js", ...copied], copied),
+      ),
+    );
+
+    compiler.emitInvalid();
+    compiler.emitDone(
+      failing(
+        withCompilation(
+          { hash: "two", errors: ["broken"] },
+          makeCopyingCompilation(["main.js", ...copied], copied),
+        ),
+      ),
+    );
+
+    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+
+    writes.length = 0;
+
+    // The fix touches the module alone: webpack does not write the copied
+    // file again.
+    compiler.emitInvalid();
+    compiler.emitDone(
+      withCompilation(
+        { hash: "three" },
+        makeCopyingCompilation(["main.js"], copied),
+      ),
+    );
+
+    expect(
+      writes.some(
+        (w) =>
+          w.includes('"action":"built"') &&
+          w.includes('"copied":["index.html"]'),
+      ),
+    ).toBe(true);
+
+    hot.close();
+  });
+
   it("publishes built when the bundle's hash changed", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
