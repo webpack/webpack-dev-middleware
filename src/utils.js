@@ -1689,8 +1689,37 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     }
 
     const names = [...compilation.entries.keys()];
+    // An HTML entry point — `entry: "./index.html"`, or the page
+    // `output.html` makes for one — is a page, not code: the scripts it loads
+    // are entry points of their own, and those are what get the client. One
+    // given the client would emit a script of its own, under the name the
+    // page's script already has.
+    const pages = new Set(
+      names.filter((name) => {
+        const { dependencies } = /** @type {EXPECTED_ANY} */ (
+          compilation.entries.get(name)
+        );
+
+        return (
+          dependencies.length > 0 &&
+          dependencies.every((/** @type {EXPECTED_ANY} */ dependency) => {
+            const module = /** @type {EXPECTED_ANY} */ (
+              compilation.moduleGraph.getModule(dependency)
+            );
+
+            return (
+              Boolean(module) &&
+              typeof module.type === "string" &&
+              module.type.startsWith("html")
+            );
+          })
+        );
+      }),
+    );
     const withoutClient = entriesWithoutClient(compilation);
-    const missing = withoutClient && withoutClient.filter(wanted);
+    const missing =
+      withoutClient &&
+      withoutClient.filter((name) => !pages.has(name) && wanted(name));
     // No entry point at all, as with `entry: {}`, is one without the client
     // too: it goes in as an entry every entry point gets, as an entry a plugin
     // adds later would.
@@ -1718,7 +1747,8 @@ function addClientPerCompilation(compiler, entry, report, entries) {
 
     // None has it: one entry every entry point gets. Some have it: a global
     // one would give those a second copy, so the others are named — as they
-    // are when `hot.entries` chooses, so the ones it leaves out get none.
+    // are when `hot.entries` chooses, so the ones it leaves out get none, and
+    // when some are pages, which get none either.
     const targets =
       /** @type {string[]} */ (missing).length === names.length &&
       entries === undefined

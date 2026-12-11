@@ -1039,7 +1039,44 @@ describe("createHot", () => {
     const built = writes.filter((w) => w.includes('"action":"built"'));
 
     expect(built).toHaveLength(1);
-    expect(built[0]).toContain('"copied":["index.html"]');
+    expect(built[0]).toContain('"changedFiles":["index.html"]');
+
+    hot.close();
+  });
+
+  it("publishes built with an HTML module whose source changed", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+    const page = (content) => ({
+      getAssets: () => [],
+      requestShortener: {},
+      modules: [
+        {
+          type: "html",
+          resource: "/app/src/index.html",
+          originalSource: () => ({ buffer: () => Buffer.from(content) }),
+          readableIdentifier: () => "./src/index.html",
+        },
+        {
+          type: "javascript/auto",
+          resource: "/app/src/index.js",
+          originalSource: () => ({ buffer: () => Buffer.from(content) }),
+          readableIdentifier: () => "./src/index.js",
+        },
+      ],
+    });
+
+    compiler.emitDone(withCompilation({ hash: "one" }, page("v1")));
+    writes.length = 0;
+
+    // An HTML entry point changed: the update has nothing to apply it with.
+    compiler.emitInvalid();
+    compiler.emitDone(withCompilation({ hash: "two" }, page("v2")));
+
+    expect(
+      writes.some((w) => w.includes('"changedFiles":["./src/index.html"]')),
+    ).toBe(true);
 
     hot.close();
   });
@@ -1062,9 +1099,9 @@ describe("createHot", () => {
       ),
     );
 
-    expect(writes.some((w) => w.includes('"copied":["about.html"]'))).toBe(
-      true,
-    );
+    expect(
+      writes.some((w) => w.includes('"changedFiles":["about.html"]')),
+    ).toBe(true);
 
     hot.close();
   });
@@ -1079,7 +1116,7 @@ describe("createHot", () => {
     );
 
     expect(writes.some((w) => w.includes('"action":"built"'))).toBe(true);
-    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
 
     hot.close();
   });
@@ -1108,7 +1145,7 @@ describe("createHot", () => {
     );
 
     expect(writes.some((w) => w.includes('"action":"built"'))).toBe(true);
-    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
 
     hot.close();
   });
@@ -1135,7 +1172,7 @@ describe("createHot", () => {
     );
 
     expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
-    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
 
     hot.close();
   });
@@ -1155,7 +1192,7 @@ describe("createHot", () => {
     const { writes } = attachClient({ handler: hot.handle });
 
     expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
-    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
 
     hot.close();
   });
@@ -1188,7 +1225,7 @@ describe("createHot", () => {
         (w) =>
           w.includes('"name":"app"') &&
           w.includes('"action":"built"') &&
-          w.includes('"copied":["index.html"]'),
+          w.includes('"changedFiles":["index.html"]'),
       ),
     ).toBe(true);
     expect(
@@ -1227,7 +1264,9 @@ describe("createHot", () => {
     compiler.emitDone({ stats: [app, admin("admin-1")] });
 
     expect(
-      writes.some((w) => w.includes('"name":"app"') && w.includes('"copied"')),
+      writes.some(
+        (w) => w.includes('"name":"app"') && w.includes('"changedFiles"'),
+      ),
     ).toBe(true);
 
     writes.length = 0;
@@ -1242,7 +1281,7 @@ describe("createHot", () => {
         (w) => w.includes('"name":"app"') && w.includes('"action":"sync"'),
       ),
     ).toBe(true);
-    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
 
     hot.close();
   });
@@ -1270,7 +1309,7 @@ describe("createHot", () => {
       ),
     );
 
-    expect(writes.some((w) => w.includes('"copied"'))).toBe(false);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
 
     writes.length = 0;
 
@@ -1288,7 +1327,7 @@ describe("createHot", () => {
       writes.some(
         (w) =>
           w.includes('"action":"built"') &&
-          w.includes('"copied":["index.html"]'),
+          w.includes('"changedFiles":["index.html"]'),
       ),
     ).toBe(true);
 

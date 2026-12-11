@@ -660,7 +660,7 @@ function getEventSourceWrapper() {
 // eslint-disable-next-line jsdoc/reject-any-type
 /** @typedef {any} EXPECTED_ANY */
 
-/** @typedef {{ name?: string, errors: string[], warnings: string[], hash: string, time?: number, action?: string, file?: string, percent?: number, message?: string, modules?: string[], copied?: string[] }} HMRPayload */
+/** @typedef {{ name?: string, errors: string[], warnings: string[], hash: string, time?: number, action?: string, file?: string, percent?: number, message?: string, modules?: string[], changedFiles?: string[] }} HMRPayload */
 
 /**
  * @returns {{
@@ -1004,27 +1004,28 @@ function processMessage(obj) {
           `bundle ${obj.name ? `'${obj.name}' ` : ""}rebuilt in ${obj.time}ms`,
         );
       }
-      // A file copied to the output as it is — `output.copy`,
-      // copy-webpack-plugin — changed: no module did, so there is nothing to
-      // apply and the hash may not even move, but the page may use the file.
-      // Loading the page again is the only way it sees the new one, whichever
-      // bundle copied it. A build that failed waits for the fix, as an update
-      // would.
+      // A file the page uses that no update can carry changed: one copied to
+      // the output as it is — `output.copy`, copy-webpack-plugin — or the
+      // page's own HTML, an HTML entry point. There may be nothing to apply,
+      // and the hash may not even move, so loading the page again is the only
+      // way it sees the change, whichever bundle it came from. A build that
+      // failed waits for the fix, as an update would.
       if (
         obj.action === "built" &&
         obj.errors.length === 0 &&
-        Array.isArray(obj.copied) &&
-        obj.copied.length > 0
+        Array.isArray(obj.changedFiles) &&
+        obj.changedFiles.length > 0
       ) {
         const mode = applyMode();
+        const changed = obj.changedFiles;
         const files =
-          obj.copied.length > 2
-            ? `"${obj.copied.slice(0, 2).join('", "')}" and ${obj.copied.length - 2} more`
-            : `"${obj.copied.join('", "')}"`;
+          changed.length > 2
+            ? `"${changed.slice(0, 2).join('", "')}" and ${changed.length - 2} more`
+            : `"${changed.join('", "')}"`;
 
         if (mode === "hmr" || mode === "reload") {
           log.info(`${files} changed. Reloading...`);
-          sendMessage("Reload", obj.copied[0]);
+          sendMessage("Reload", changed[0]);
           reloadPage();
 
           // A worker cannot reload itself, only ask its page to, which may

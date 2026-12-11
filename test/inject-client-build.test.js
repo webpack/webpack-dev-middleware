@@ -217,6 +217,35 @@ describe("adding the client in a build", () => {
     expect(clients(compilation)).toStrictEqual({ a: 0, b: 0 });
   });
 
+  it("gives the scripts of an HTML entry point the client, not the page", async () => {
+    fs.writeFileSync(
+      path.join(context, "index.html"),
+      '<!doctype html><html><body><script src="./a.js"></script></body></html>',
+    );
+
+    const compilation = await build(create({ entry: "./index.html" }));
+    const found = clients(compilation);
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(found.main).toBe(0);
+    expect(Object.values(found).filter((count) => count === 1)).toHaveLength(1);
+  });
+
+  it("builds a page `output.html` makes, with the client in its script", async () => {
+    const compilation = await build(
+      create({
+        entry: { main: "./a.js" },
+        output: { path: path.join(context, "dist"), html: true },
+      }),
+    );
+    const found = clients(compilation);
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(compilation.getAsset("main.html")).toBeDefined();
+    expect(found.main).toBe(0);
+    expect(Object.values(found).filter((count) => count === 1)).toHaveLength(1);
+  });
+
   it("runs an added client before the entry point's own modules", async () => {
     fs.writeFileSync(
       path.join(context, "b.js"),

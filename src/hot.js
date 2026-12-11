@@ -107,7 +107,7 @@
  * @property {number=} percent compilation progress (0-100)
  * @property {string=} message progress message
  * @property {string[]=} modules modules a build compiles because the page started using them, for `lazy-compiling`
- * @property {string[]=} copied files copied to the output as they are that this build wrote anew, for `built`
+ * @property {string[]=} changedFiles files the page may use that changed with no module update to carry them — copied files, HTML entries — for `built`
  * @property {string[]=} warnings warnings
  * @property {string[]=} errors errors
  */
@@ -411,7 +411,7 @@ function toBundles(statsResult, statsOptions, statsOption) {
  * @returns {Payload} SSE payload
  */
 function bundlePayload(stats, action) {
-  const { copied } = /** @type {Payload} */ (stats);
+  const { changedFiles } = /** @type {Payload} */ (stats);
 
   return {
     name: stats.name || "",
@@ -425,22 +425,50 @@ function bundlePayload(stats, action) {
     errors: [...formatErrors(stats.errors || [])],
     // Only on the build that changed them: a client caught up with `sync`
     // later has the files already.
-    ...(action === "built" && copied && { copied: [...copied] }),
+    ...(action === "built" &&
+      changedFiles && { changedFiles: [...changedFiles] }),
   };
 }
 
 /**
- * A digest of each file a compilation copies to the output as it is —
- * `output.copy`, copy-webpack-plugin, anything that marks an asset `copied` —
- * by name. Compared between builds rather than read off what webpack wrote:
- * a plugin that makes the source anew each build (copy-webpack-plugin with a
- * `transform` and no cache, say) has it written every time, with nothing in
- * it changed. A source handed back as it was is not read again.
+ * @param {EXPECTED_ANY} source a webpack source
+ * @param {WeakMap<EXPECTED_ANY, string>} sourceDigests digests already taken, by source
+ * @returns {string | undefined} its digest, or undefined when it cannot be read
+ */
+function digestSource(source, sourceDigests) {
+  let digest = sourceDigests.get(source);
+
+  if (digest === undefined) {
+    try {
+      digest = createHash("sha256").update(source.buffer()).digest("base64");
+    } catch {
+      // A source webpack already let go of once it was written.
+      return undefined;
+    }
+
+    sourceDigests.set(source, digest);
+  }
+
+  return digest;
+}
+
+/**
+ * A digest of each file the page may use that no hot update carries, by
+ * name. Compared between builds: the page has to be loaded again to see one
+ * that changed.
+ * A file copied to the output as it is — `output.copy`, copy-webpack-plugin,
+ * anything that marks an asset `copied` — is compared by content rather than
+ * by what webpack wrote: a plugin that makes the source anew each build
+ * (copy-webpack-plugin with a `transform` and no cache, say) has it written
+ * every time, with nothing in it changed. An HTML module, such as an HTML entry
+ * point, is the page itself, which an update cannot apply: its own source is
+ * compared, not the page webpack makes of it, which changes with the name of
+ * every script it loads. A source handed back as it was is not read again.
  * @param {EXPECTED_ANY} compilation compilation
  * @param {WeakMap<EXPECTED_ANY, string>} sourceDigests digests already taken, by source
- * @returns {Map<string, string>} digest of each copied asset, by name
+ * @returns {Map<string, string>} digest of each file, by name
  */
-function copiedAssetDigests(compilation, sourceDigests) {
+function pageFileDigests(compilation, sourceDigests) {
   /** @type {Map<string, string>} */
   const digests = new Map();
 
@@ -449,24 +477,32 @@ function copiedAssetDigests(compilation, sourceDigests) {
   }
 
   for (const { name, source, info } of compilation.getAssets()) {
-    if (!info || !info.copied) {
-      continue;
-    }
+    if (info && info.copied) {
+      const digest = digestSource(source, sourceDigests);
 
-    let digest = sourceDigests.get(source);
-
-    if (digest === undefined) {
-      try {
-        digest = createHash("sha256").update(source.buffer()).digest("base64");
-      } catch {
-        // A source webpack already let go of once it was written.
-        continue;
+      if (digest !== undefined) {
+        digests.set(name, digest);
       }
-
-      sourceDigests.set(source, digest);
     }
+  }
 
-    digests.set(name, digest);
+  for (const module of compilation.modules || []) {
+    if (
+      typeof module.type === "string" &&
+      module.type.startsWith("html") &&
+      typeof module.resource === "string" &&
+      typeof module.originalSource === "function"
+    ) {
+      const source = module.originalSource();
+      const digest = source && digestSource(source, sourceDigests);
+
+      if (digest !== undefined) {
+        digests.set(
+          module.readableIdentifier(compilation.requestShortener),
+          digest,
+        );
+      }
+    }
   }
 
   return digests;
@@ -525,8 +561,8 @@ function publishBundles(bundles, previousBundles, eventStream) {
       previousBundles === null ||
       previous === null ||
       previous.hash !== stats.hash ||
-      // Copied files can change with the hash staying put.
-      Boolean(/** @type {Payload} */ (stats).copied);
+      // Copied files and HTML can change with the hash staying put.
+      Boolean(/** @type {Payload} */ (stats).changedFiles);
 
     eventStream.publish(bundlePayload(stats, changed ? "built" : "sync"));
   }
@@ -623,16 +659,16 @@ function createHot(compiler, userOptions, statsOption) {
   // format a build's problems again, nor to hold on to its stats.
   /** @type {Payload[] | null} */
   let latestBundles = null;
-  /** @type {WeakSet<EXPECTED_ANY>} compilations whose copied files were looked at */
+  /** @type {WeakSet<EXPECTED_ANY>} compilations whose page files were looked at */
   const seenCompilations = new WeakSet();
-  /** @type {WeakMap<EXPECTED_ANY, string>} digest of a copied file's source, so one handed back as it was is not read again */
+  /** @type {WeakMap<EXPECTED_ANY, string>} digest of a page file's source, so one handed back as it was is not read again */
   const sourceDigests = new WeakMap();
-  /** @type {WeakMap<EXPECTED_ANY, Map<string, string>>} each compilation's copied files, taken before they are written: webpack lets go of a source once it is */
+  /** @type {WeakMap<EXPECTED_ANY, Map<string, string>>} each compilation's page files, taken before they are written: webpack lets go of a source once it is */
   const compilationDigests = new WeakMap();
-  /** @type {Map<string, Map<string, string>>} the copied files of each bundle's last build */
+  /** @type {Map<string, Map<string, string>>} the page files of each bundle's last build */
   const lastDigests = new Map();
-  /** @type {Map<string, Set<string>>} copied files a failed build wrote, by bundle */
-  const pendingCopied = new Map();
+  /** @type {Map<string, Set<string>>} page files a failed build changed, by bundle */
+  const pendingChanged = new Map();
   let valid = false;
   let closed = false;
   let lastProgressPercent = -1;
@@ -745,12 +781,12 @@ function createHot(compiler, userOptions, statsOption) {
         }
 
         const key = `${index}\0${payload.name}`;
-        const copied = new Set(pendingCopied.get(key));
+        const changed = new Set(pendingChanged.get(key));
 
         if (fresh) {
           const digests =
             compilationDigests.get(compilation) ||
-            copiedAssetDigests(compilation, sourceDigests);
+            pageFileDigests(compilation, sourceDigests);
           const previous = lastDigests.get(key);
 
           lastDigests.set(key, digests);
@@ -760,13 +796,13 @@ function createHot(compiler, userOptions, statsOption) {
           if (previous) {
             for (const [name, digest] of digests) {
               if (previous.get(name) !== digest) {
-                copied.add(name);
+                changed.add(name);
               }
             }
           }
         }
 
-        if (copied.size === 0) {
+        if (changed.size === 0) {
           return payload;
         }
 
@@ -775,13 +811,13 @@ function createHot(compiler, userOptions, statsOption) {
         // keeps its files for the one that fixes it, which finds them as the
         // failed one left them and would otherwise not know.
         if (typeof result.hasErrors === "function" && result.hasErrors()) {
-          pendingCopied.set(key, copied);
+          pendingChanged.set(key, changed);
 
           return payload;
         }
 
-        pendingCopied.delete(key);
-        payload.copied = [...copied].toSorted();
+        pendingChanged.delete(key);
+        payload.changedFiles = [...changed].toSorted();
 
         return payload;
       },
@@ -810,7 +846,7 @@ function createHot(compiler, userOptions, statsOption) {
           () => {
             compilationDigests.set(
               compilation,
-              copiedAssetDigests(compilation, sourceDigests),
+              pageFileDigests(compilation, sourceDigests),
             );
           },
         );

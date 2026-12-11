@@ -745,7 +745,7 @@ module.exports = {
 };
 ```
 
-An entry point that already has the client is left alone, so this keeps working with the default `hot.inject`. It is decided in each build, once its entries are all there, and per entry point: in a build with `landing` and `dashboard` where only `landing` has the client, `dashboard` still gets one, because they are separate pages and it would otherwise connect to nothing.
+An entry point that already has the client is left alone, so this keeps working with the default `hot.inject`. An HTML entry point, or the page [`output.html`](https://webpack.js.org/configuration/output/#outputhtml) makes for one, gets none itself: the scripts it loads are entry points of their own, and they get it. It is decided in each build, once its entries are all there, and per entry point: in a build with `landing` and `dashboard` where only `landing` has the client, `dashboard` still gets one, because they are separate pages and it would otherwise connect to nothing.
 
 The client is recognized by the file an entry resolves to, so an `entry` function, an alias, a loader and the entries other plugins add are all seen as they are, and by the request `webpack-dev-middleware/client` (with or without a query), for an entry that is compiled lazily. Your own `./src/client/index.js` is your own file. A client imported from inside your own code rather than listed as an entry is not seen, and gets a second copy; `hot.inject: "plugin"` is the way out.
 
@@ -1187,18 +1187,23 @@ The `webpack-dev-middleware` part is the client's [`pageParamPrefix`](#client-op
 
 The two parameters `apply` replaced still work, and narrow whatever mode is in force instead of replacing it — `?webpack-dev-middleware-hot=false` takes hot module replacement away and leaves the reload, `?webpack-dev-middleware-live-reload=false` takes the reload away and leaves hot module replacement, and both together do nothing. `apply` in the same url wins over them. They are kept for pages and bookmarks that already use them, and will be removed in the next major release.
 
-### Files copied to the output
+### Files copied to the output, and HTML entry points
 
-A file copied to the output as it is — with webpack's [`output.copy`](https://webpack.js.org/configuration/output/#outputcopy), [copy-webpack-plugin](https://github.com/webpack/copy-webpack-plugin), or any plugin that marks the asset `copied` — is rebuilt when it changes, but no module changes with it, so there is no update to apply, and the hash can stay as it was. So the page loads itself again instead — for any copied file, since the middleware cannot tell which ones the page uses:
+Some changes reach the page through no module, so there is no update to apply, and the hash can stay as it was:
+
+- A file copied to the output as it is — with webpack's [`output.copy`](https://webpack.js.org/configuration/output/#outputcopy), [copy-webpack-plugin](https://github.com/webpack/copy-webpack-plugin), Rspack's `CopyRspackPlugin`, or any plugin that marks the asset `copied`. Every copied file counts, since the middleware cannot tell which ones the page uses. Files are compared by content, so a plugin that copies a file again on every build without changing it, such as copy-webpack-plugin with a `transform` and no cache, does not reload the page on every edit.
+- An HTML entry point (`entry: "./src/index.html"`): the page itself. Its source is compared, not the page webpack makes of it, so an edit to a script it loads is still applied as an update.
+
+The page loads itself again for either:
 
 ```js
 const compiler = webpack({
-  entry: "./src/index.js",
+  entry: "./src/index.html",
   output: { copy: ["public"] },
 });
 
 app.use(middleware(compiler, { hot: true }));
-// Editing public/index.html now reloads the page.
+// Editing src/index.html or anything in public/ now reloads the page.
 ```
 
 Under `apply: "hmr"` (the default) and `"reload"` the page reloads, and the console names the files. Under `"hmr-only"` it says which files changed and that reloading shows them, and under `"nothing"` it is left alone. A build with errors waits for the fix, as an update would.
