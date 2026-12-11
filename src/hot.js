@@ -73,6 +73,7 @@
  * @property {boolean=} progress publish compilation progress events to the clients
  * @property {CorsOption=} cors which origins may reach the endpoint from a page on another one; the local ones by default
  * @property {(boolean | string | HotTokenOptions)=} token a secret the injected client carries and the endpoint requires; `true` mints one per run, a string uses that one, `false` requires none, and `{ required: false }` hands one to the client without requiring it. Defaults to `false` on both transports; `true` in the next major release
+ * @property {(string[] | ((name: string) => boolean))=} entries which entry points get the client: a list of their names, or a function given each name; every one when left out — a service worker set up as an entry point of its own is the one to leave out
  * @property {("all" | "plugin" | "client" | "none")=} inject what is added to the compilation: the runtime and `HotModuleReplacementPlugin` (`"all"`, the default), the plugin alone for a page that wires a client of its own, the runtime alone for a configuration that applies the plugin itself, or nothing
  * @property {HotClientOptions=} client options handed to the browser runtime through its entry query
  */

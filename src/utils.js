@@ -1642,8 +1642,20 @@ const HOT_PLUGIN_NAME = "webpack-dev-middleware";
  * @param {Compiler} compiler compiler
  * @param {string | undefined} entry the client request, or undefined when the built-in client cannot be added
  * @param {{ cannotAdd: () => void, nothingAdded: () => void }} report what to say when an entry point is left without the client, or when every one already had it
+ * @param {HotOptions["entries"]=} entries which entry points get the client, every one when left out
  */
-function addClientPerCompilation(compiler, entry, report) {
+function addClientPerCompilation(compiler, entry, report, entries) {
+  // A page's entry point gets the client; one that is not a page — a service
+  // worker, which loads no chunk after it is installed and has no page to
+  // update — is left out by naming the others.
+  /** @type {(name: string) => boolean} */
+  const wanted =
+    typeof entries === "function"
+      ? (name) => Boolean(entries(name))
+      : Array.isArray(entries)
+        ? (name) => entries.includes(name)
+        : () => true;
+
   if (entry !== undefined) {
     // What `EntryPlugin` registers for each compilation, which a configuration
     // with no entry, as `entry: {}`, applies none of: without it the client's
@@ -1677,7 +1689,8 @@ function addClientPerCompilation(compiler, entry, report) {
     }
 
     const names = [...compilation.entries.keys()];
-    const missing = entriesWithoutClient(compilation);
+    const withoutClient = entriesWithoutClient(compilation);
+    const missing = withoutClient && withoutClient.filter(wanted);
     // No entry point at all, as with `entry: {}`, is one without the client
     // too: it goes in as an entry every entry point gets, as an entry a plugin
     // adds later would.
@@ -1704,9 +1717,11 @@ function addClientPerCompilation(compiler, entry, report) {
     }
 
     // None has it: one entry every entry point gets. Some have it: a global
-    // one would give those a second copy, so the others are named.
+    // one would give those a second copy, so the others are named — as they
+    // are when `hot.entries` chooses, so the ones it leaves out get none.
     const targets =
-      /** @type {string[]} */ (missing).length === names.length
+      /** @type {string[]} */ (missing).length === names.length &&
+      entries === undefined
         ? [undefined]
         : /** @type {string[]} */ (missing);
 
@@ -1926,7 +1941,7 @@ function resolveClientTransport(request, context) {
 
 /**
  * @param {Compiler[]} compilers compilers to modify
- * @param {{ path: string, transport: NonNullable<HotOptions["transport"]>, inject?: HotOptions["inject"], client?: HotClientOptions, token?: string | false, tokenRequired?: boolean }} options resolved hot options
+ * @param {{ path: string, transport: NonNullable<HotOptions["transport"]>, inject?: HotOptions["inject"], entries?: HotOptions["entries"], client?: HotClientOptions, token?: string | false, tokenRequired?: boolean }} options resolved hot options
  * @param {Logger} logger logger
  */
 function injectHotClient(compilers, options, logger) {
@@ -2094,10 +2109,15 @@ function injectHotClient(compilers, options, logger) {
         }
       }
 
-      addClientPerCompilation(compiler, entry, {
-        cannotAdd: warnAboutTransport,
-        nothingAdded: warnAboutToken,
-      });
+      addClientPerCompilation(
+        compiler,
+        entry,
+        {
+          cannotAdd: warnAboutTransport,
+          nothingAdded: warnAboutToken,
+        },
+        options.entries,
+      );
     }
 
     // Applying a build to the page by reloading it, or not at all, has no use

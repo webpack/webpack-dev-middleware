@@ -322,6 +322,10 @@ type HotOptions = {
    */
   token?: (boolean | string | HotTokenOptions) | undefined;
   /**
+   * which entry points get the client: a list of their names, or a function given each name; every one when left out — a service worker set up as an entry point of its own is the one to leave out
+   */
+  entries?: (string[] | ((name: string) => boolean)) | undefined;
+  /**
    * what is added to the compilation: the runtime and `HotModuleReplacementPlugin` (`"all"`, the default), the plugin alone for a page that wires a client of its own, the runtime alone for a configuration that applies the plugin itself, or nothing
    */
   inject?: ("all" | "plugin" | "client" | "none") | undefined;
