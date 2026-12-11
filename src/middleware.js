@@ -996,11 +996,8 @@ function wrapper(context) {
           /** @type {string | undefined} */
           (getResponseHeader(res, "ETag"));
 
-        if (!etag) {
-          return true;
-        }
-
-        return Boolean(etag && ifRange.includes(etag));
+        // If-Range requires an exact, strong entity-tag match (RFC 9110).
+        return ifRange.startsWith('"') && ifRange === etag;
       }
 
       // if-range as modified date

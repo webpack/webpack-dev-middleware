@@ -6530,6 +6530,27 @@ describe.each([
           expect(response1.statusCode).toBe(200);
         });
 
+        it("requires a strong ETag match for If-Range", async () => {
+          const whole = await req.get("/bundle.js");
+          const { etag } = whole.headers;
+
+          const strong = await req
+            .get("/bundle.js")
+            .set("If-Range", etag)
+            .set("Range", "bytes=0-9");
+
+          expect(strong.statusCode).toBe(206);
+          expect(strong.text).toBe(whole.text.slice(0, 10));
+
+          const weak = await req
+            .get("/bundle.js")
+            .set("If-Range", `W/${etag}`)
+            .set("Range", "bytes=0-9");
+
+          expect(weak.statusCode).toBe(200);
+          expect(weak.text).toBe(whole.text);
+        });
+
         it('should return the "200" code for the "GET" request with multiple ranges and a stale "If-Range" header', async () => {
           const response = await req
             .get("/bundle.js")
