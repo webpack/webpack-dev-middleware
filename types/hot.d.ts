@@ -393,6 +393,10 @@ type Payload = {
    */
   modules?: string[] | undefined;
   /**
+   * files copied to the output as they are that this build wrote anew, for `built`
+   */
+  copied?: string[] | undefined;
+  /**
    * warnings
    */
   warnings?: string[] | undefined;

@@ -44,6 +44,7 @@ export type HMRPayload = {
   percent?: number;
   message?: string;
   modules?: string[];
+  copied?: string[];
 };
 export type LogLevel = import("./utils/log.js").LogLevel;
 /**

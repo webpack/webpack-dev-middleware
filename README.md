@@ -1187,6 +1187,22 @@ The `webpack-dev-middleware` part is the client's [`pageParamPrefix`](#client-op
 
 The two parameters `apply` replaced still work, and narrow whatever mode is in force instead of replacing it — `?webpack-dev-middleware-hot=false` takes hot module replacement away and leaves the reload, `?webpack-dev-middleware-live-reload=false` takes the reload away and leaves hot module replacement, and both together do nothing. `apply` in the same url wins over them. They are kept for pages and bookmarks that already use them, and will be removed in the next major release.
 
+### Files copied to the output
+
+A file copied to the output as it is — with webpack's [`output.copy`](https://webpack.js.org/configuration/output/#outputcopy), [copy-webpack-plugin](https://github.com/webpack/copy-webpack-plugin), or any plugin that marks the asset `copied` — is rebuilt when it changes, but no module changes with it, so there is no update to apply, and the hash can stay as it was. So the page loads itself again instead — for any copied file, since the middleware cannot tell which ones the page uses:
+
+```js
+const compiler = webpack({
+  entry: "./src/index.js",
+  output: { copy: ["public"] },
+});
+
+app.use(middleware(compiler, { hot: true }));
+// Editing public/index.html now reloads the page.
+```
+
+Under `apply: "hmr"` (the default) and `"reload"` the page reloads, and the console names the files. Under `"hmr-only"` it says which files changed and that reloading shows them, and under `"nothing"` it is left alone. A build with errors waits for the fix, as an update would.
+
 ### Reloading the page from the server
 
 Some changes belong to no compilation — a file served straight from disk, for

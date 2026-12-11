@@ -412,6 +412,55 @@ describe("live reload (browser)", () => {
     expect(await readReloadMarker(page)).toBe(true);
   });
 
+  it("reloads the page when a file copied to the output changes", async () => {
+    app = await createHotApp({
+      code: acceptedApp("v1"),
+      files: { "notes.txt": "v1" },
+      copy: ["notes.txt"],
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await plantReloadMarker(page);
+
+    // No module changes, so there is no update to apply, and the hash can
+    // stay as it was.
+    app.editFile("notes.txt", "v2");
+
+    await page.waitForFunction(() => globalThis.__notReloaded === undefined, {
+      polling: 100,
+      timeout: 30000,
+    });
+
+    expect(console_.messages.join("\n")).toContain(
+      '"notes.txt" changed. Reloading...',
+    );
+  });
+
+  it("only says a copied file changed to a page that never reloads", async () => {
+    app = await createHotApp({
+      query: "?apply=hmr-only",
+      code: acceptedApp("v1"),
+      files: { "notes.txt": "v1" },
+      copy: ["notes.txt"],
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await plantReloadMarker(page);
+
+    app.editFile("notes.txt", "v2");
+    await console_.waitFor("which no update can apply");
+
+    expect(await readReloadMarker(page)).toBe(true);
+  });
+
   it("reloads when the server asks, whatever the build settings say", async () => {
     app = await createHotApp({
       // Neither mechanism would reload this page on a build.

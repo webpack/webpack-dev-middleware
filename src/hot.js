@@ -107,6 +107,7 @@
  * @property {number=} percent compilation progress (0-100)
  * @property {string=} message progress message
  * @property {string[]=} modules modules a build compiles because the page started using them, for `lazy-compiling`
+ * @property {string[]=} copied files copied to the output as they are that this build wrote anew, for `built`
  * @property {string[]=} warnings warnings
  * @property {string[]=} errors errors
  */
@@ -408,6 +409,8 @@ function toBundles(statsResult, statsOptions, statsOption) {
  * @returns {Payload} SSE payload
  */
 function bundlePayload(stats, action) {
+  const { copied } = /** @type {Payload} */ (stats);
+
   return {
     name: stats.name || "",
     action,
@@ -418,7 +421,36 @@ function bundlePayload(stats, action) {
     // change under it.
     warnings: [...formatErrors(stats.warnings || [])],
     errors: [...formatErrors(stats.errors || [])],
+    // Only on the build that changed them: a client caught up with `sync`
+    // later has the files already.
+    ...(action === "built" && copied && { copied: [...copied] }),
   };
+}
+
+/**
+ * The files a build copied to the output as they are — `output.copy`,
+ * copy-webpack-plugin, anything that marks an asset `copied` — and wrote
+ * because they changed. Webpack writes an asset again only when its source
+ * did, and a copied file changes no module and may leave the hash as it was,
+ * so this is the only sign a page that uses one is stale.
+ * @param {import("webpack").Compilation | undefined} compilation compilation
+ * @returns {string[]} names of the copied assets the build wrote, sorted
+ */
+function changedCopiedAssets(compilation) {
+  // Rspack keeps no `emittedAssets`.
+  const emitted = compilation && compilation.emittedAssets;
+
+  if (!emitted) {
+    return [];
+  }
+
+  return [...emitted]
+    .filter((name) => {
+      const asset = compilation.getAsset(name);
+
+      return Boolean(asset && asset.info.copied);
+    })
+    .toSorted();
 }
 
 /**
@@ -473,7 +505,9 @@ function publishBundles(bundles, previousBundles, eventStream) {
     const changed =
       previousBundles === null ||
       previous === null ||
-      previous.hash !== stats.hash;
+      previous.hash !== stats.hash ||
+      // Copied files can change with the hash staying put.
+      Boolean(/** @type {Payload} */ (stats).copied);
 
     eventStream.publish(bundlePayload(stats, changed ? "built" : "sync"));
   }
@@ -666,8 +700,25 @@ function createHot(compiler, userOptions, statsOption) {
   const onDone = (statsResult) => {
     if (closed) return;
 
+    const compilations =
+      "stats" in statsResult
+        ? statsResult.stats.map((stats) => stats.compilation)
+        : [statsResult.compilation];
     const bundles = toBundles(statsResult, statsOptions, statsOption).map(
-      (stats) => bundlePayload(stats, "built"),
+      (stats, index) => {
+        const payload = bundlePayload(stats, "built");
+        // The first build has nothing to be stale against.
+        const copied =
+          latestBundles === null
+            ? []
+            : changedCopiedAssets(compilations[index]);
+
+        if (copied.length > 0) {
+          payload.copied = copied;
+        }
+
+        return payload;
+      },
     );
 
     publishBundles(bundles, latestBundles, eventStream);
