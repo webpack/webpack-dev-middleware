@@ -847,17 +847,18 @@ function wrapper(context) {
       // If-Unmodified-Since, and the two are only combined for the sake of
       // interoperating with older intermediaries that might not implement If-Match.
       if (ifMatch) {
+        if (ifMatch === "*") {
+          return false;
+        }
+
         const etag = getResponseHeader(res, "ETag");
 
         return (
           !etag ||
-          (ifMatch !== "*" &&
-            parseTokenList(ifMatch).every(
-              (match) =>
-                match !== etag &&
-                match !== `W/${etag}` &&
-                `W/${match}` !== etag,
-            ))
+          parseTokenList(ifMatch).every(
+            (match) =>
+              match !== etag && match !== `W/${etag}` && `W/${match}` !== etag,
+          )
         );
       }
 
@@ -876,7 +877,8 @@ function wrapper(context) {
             /** @type {string} */ (getResponseHeader(res, "Last-Modified")),
           );
 
-          return Number.isNaN(lastModified) || lastModified > unmodifiedSince;
+          // `NaN` without a `Last-Modified`: the header is then ignored.
+          return lastModified > unmodifiedSince;
         }
       }
 
@@ -990,29 +992,22 @@ function wrapper(context) {
         return true;
       }
 
-      // if-range as etag
+      // An entity tag matches only a strong `ETag` exactly, a date only
+      // `Last-Modified` exactly; without either nothing matches (RFC 9110).
       if (ifRange.includes('"')) {
-        const etag =
-          /** @type {string | undefined} */
-          (getResponseHeader(res, "ETag"));
-
-        if (!etag) {
-          return true;
-        }
-
-        return Boolean(etag && ifRange.includes(etag));
+        return (
+          ifRange.startsWith('"') && ifRange === getResponseHeader(res, "ETag")
+        );
       }
 
-      // if-range as modified date
       const lastModified =
         /** @type {string | undefined} */
         (getResponseHeader(res, "Last-Modified"));
 
-      if (!lastModified) {
-        return true;
-      }
-
-      return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
+      return (
+        lastModified !== undefined &&
+        parseHttpDate(lastModified) === parseHttpDate(ifRange)
+      );
     }
 
     /**

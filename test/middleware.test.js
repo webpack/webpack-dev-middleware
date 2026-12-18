@@ -6460,6 +6460,20 @@ describe.each([
           expect(response.headers.etag).toBeDefined();
           expect(response.headers.etag.startsWith("W/")).toBe(true);
         });
+
+        it('should return the "200" code for the "GET" request with the valid range header and a weak "if-range" header', async () => {
+          const response1 = await req.get("/bundle.js");
+
+          expect(response1.headers.etag.startsWith("W/")).toBe(true);
+
+          const response2 = await req
+            .get("/bundle.js")
+            .set("if-range", response1.headers.etag)
+            .set("Range", "bytes=0-9");
+
+          expect(response2.statusCode).toBe(200);
+          expect(response2.text).toBe(response1.text);
+        });
       });
 
       describe("should work and generate strong etag", () => {
@@ -6528,6 +6542,34 @@ describe.each([
             .set("Range", "bytes=3000-3500");
 
           expect(response1.statusCode).toBe(200);
+        });
+
+        it('should return the "206" code only for the "GET" request with an exact strong "if-range" header', async () => {
+          const response1 = await req.get("/bundle.js");
+          const { etag } = response1.headers;
+
+          const response2 = await req
+            .get("/bundle.js")
+            .set("If-Range", etag)
+            .set("Range", "bytes=0-9");
+
+          expect(response2.statusCode).toBe(206);
+          expect(response2.text).toBe(response1.text.slice(0, 10));
+
+          const response3 = await req
+            .get("/bundle.js")
+            .set("If-Range", `W/${etag}`)
+            .set("Range", "bytes=0-9");
+
+          expect(response3.statusCode).toBe(200);
+          expect(response3.text).toBe(response1.text);
+
+          const response4 = await req
+            .get("/bundle.js")
+            .set("If-Range", `"other", ${etag}`)
+            .set("Range", "bytes=0-9");
+
+          expect(response4.statusCode).toBe(200);
         });
 
         it('should return the "200" code for the "GET" request with multiple ranges and a stale "If-Range" header', async () => {
@@ -6655,6 +6697,46 @@ describe.each([
           expect(response.statusCode).toBe(200);
           expect(response.headers.etag).toBeUndefined();
         });
+
+        it('should return the "200" code for the "GET" request with "if-match: *" header without etag', async () => {
+          const response = await req.get("/bundle.js").set("if-match", "*");
+
+          expect(response.statusCode).toBe(200);
+          expect(response.headers.etag).toBeUndefined();
+
+          const response1 = await req
+            .get("/bundle.js")
+            .set("if-match", '"test"');
+
+          expect(response1.statusCode).toBe(412);
+        });
+
+        it('should return the "200" code for the "GET" request with "if-unmodified-since" header without "Last-Modified"', async () => {
+          const response = await req
+            .get("/bundle.js")
+            .set("if-unmodified-since", new Date(1000).toUTCString());
+
+          expect(response.statusCode).toBe(200);
+          expect(response.headers["last-modified"]).toBeUndefined();
+        });
+
+        it('should return the "200" code for the "GET" request with the valid range header and "if-range" header without validators', async () => {
+          const response = await req
+            .get("/bundle.js")
+            .set("if-range", '"test"')
+            .set("Range", "bytes=0-9");
+
+          expect(response.statusCode).toBe(200);
+          expect(response.headers.etag).toBeUndefined();
+
+          const response1 = await req
+            .get("/bundle.js")
+            .set("if-range", new Date().toUTCString())
+            .set("Range", "bytes=0-9");
+
+          expect(response1.statusCode).toBe(200);
+          expect(response1.headers["last-modified"]).toBeUndefined();
+        });
       });
     });
 
@@ -6774,6 +6856,30 @@ describe.each([
             getContentTypeHeader(),
           );
           expect(response.headers["last-modified"]).toBeDefined();
+        });
+
+        it('should return the "206" code only for the "GET" request with an exact "if-range" date', async () => {
+          const response1 = await req.get("/bundle.js");
+          const lastModified = response1.headers["last-modified"];
+
+          const response2 = await req
+            .get("/bundle.js")
+            .set("if-range", lastModified)
+            .set("Range", "bytes=0-9");
+
+          expect(response2.statusCode).toBe(206);
+          expect(response2.text).toBe(response1.text.slice(0, 10));
+
+          const response3 = await req
+            .get("/bundle.js")
+            .set(
+              "if-range",
+              new Date(parseHttpDate(lastModified) + 1000).toUTCString(),
+            )
+            .set("Range", "bytes=0-9");
+
+          expect(response3.statusCode).toBe(200);
+          expect(response3.text).toBe(response1.text);
         });
       });
 
