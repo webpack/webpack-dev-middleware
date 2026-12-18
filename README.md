@@ -1187,26 +1187,11 @@ The `webpack-dev-middleware` part is the client's [`pageParamPrefix`](#client-op
 
 The two parameters `apply` replaced still work, and narrow whatever mode is in force instead of replacing it — `?webpack-dev-middleware-hot=false` takes hot module replacement away and leaves the reload, `?webpack-dev-middleware-live-reload=false` takes the reload away and leaves hot module replacement, and both together do nothing. `apply` in the same url wins over them. They are kept for pages and bookmarks that already use them, and will be removed in the next major release.
 
-### Files copied to the output, and HTML entry points
+### Files copied to the output
 
-Some changes reach the page through no module, so there is no update to apply, and the hash can stay as it was:
+A file copied to the output as it is — webpack's [`output.copy`](https://webpack.js.org/configuration/output/#outputcopy), [copy-webpack-plugin](https://github.com/webpack/copy-webpack-plugin), or any plugin that marks the asset `copied` — changes no module, so no update carries it. The page loads itself again when a copied file is new, or the file it is copied from is among those that started the rebuild. A file a plugin writes anew on every build does not count on its own, nor does a rebuild started with [`invalidate()`](#invalidatecallback).
 
-- A file copied to the output as it is — with webpack's [`output.copy`](https://webpack.js.org/configuration/output/#outputcopy), [copy-webpack-plugin](https://github.com/webpack/copy-webpack-plugin), Rspack's `CopyRspackPlugin`, or any plugin that marks the asset `copied`.
-- An HTML entry point (`entry: "./src/index.html"`): the page itself.
-
-The page loads itself again when you change one: when the file a copy is made from, or the HTML entry point's own file, is among the files that started the rebuild, or when a copied file is new since the last build. What a build writes does not count on its own, so a plugin that writes a copied file anew on every build — a timestamp in it, say — does not reload the page on every edit, and an edit to a script an HTML entry point loads is still applied as an update. A rebuild started with [`invalidate()`](#invalidatecallback) reloads nothing.
-
-```js
-const compiler = webpack({
-  entry: "./src/index.html",
-  output: { copy: ["public"] },
-});
-
-app.use(middleware(compiler, { hot: true }));
-// Editing src/index.html or anything in public/ now reloads the page.
-```
-
-Under `apply: "hmr"` (the default) and `"reload"` the page reloads, and the console names the files. Under `"hmr-only"` it says which files changed and that reloading shows them, and under `"nothing"` it is left alone. A build with errors waits for the fix, as an update would.
+Under `apply: "hmr"` (the default) and `"reload"` the page reloads, and the console names the files. Under `"hmr-only"` it says which files changed, and under `"nothing"` it is left alone. A build with errors does not reload the page.
 
 ### Reloading the page from the server
 

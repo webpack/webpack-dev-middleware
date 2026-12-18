@@ -393,7 +393,7 @@ type Payload = {
    */
   modules?: string[] | undefined;
   /**
-   * files the page may use that the developer changed and no module update carries — copied files, HTML entry points — for `built`
+   * copied files that are new or whose source changed, which no module update carries, for `built`
    */
   changedFiles?: string[] | undefined;
   /**

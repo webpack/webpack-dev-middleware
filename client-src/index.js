@@ -1053,13 +1053,9 @@ function processMessage(obj) {
       }
       if (shouldApply) {
         const mode = applyMode();
-        // A file the page uses that no update can carry changed: one copied
-        // to the output as it is — `output.copy`, copy-webpack-plugin — or
-        // the page's own HTML, an HTML entry point. There may be nothing to
-        // apply, and the hash may not even move, so loading the page again is
-        // the only way it sees the change. Only this bundle's: a sibling's
-        // reaches the page as any build of a sibling does, above. Reported
-        // as a build first, as any other: the page may not leave at once.
+        // A copied file changed, which no update carries and the hash may
+        // not show: only loading the page again does. Reported as a build
+        // first, as any other.
         const changed =
           obj.action === "built" && Array.isArray(obj.changedFiles)
             ? obj.changedFiles

@@ -107,7 +107,7 @@
  * @property {number=} percent compilation progress (0-100)
  * @property {string=} message progress message
  * @property {string[]=} modules modules a build compiles because the page started using them, for `lazy-compiling`
- * @property {string[]=} changedFiles files the page may use that the developer changed and no module update carries — copied files, HTML entry points — for `built`
+ * @property {string[]=} changedFiles copied files that are new or whose source changed, which no module update carries, for `built`
  * @property {string[]=} warnings warnings
  * @property {string[]=} errors errors
  */
@@ -431,122 +431,46 @@ function bundlePayload(stats, action) {
 }
 
 /**
- * The files a rebuild changed that the page may use and no hot update can
- * carry: a file copied to the output as it is (`output.copy`,
- * copy-webpack-plugin, anything that marks an asset `copied`) and an HTML
- * module, such as an HTML entry point, which is the page itself.
- *
- * Judged by what started the rebuild, not by what it wrote: a plugin may make
- * a copied file anew on every build, a timestamp in it, say, and the page is
- * not stale for that. So a copied file counts when the file it is copied from
- * is among those that changed, or when it is new since the last build; an
- * HTML module when its own file is among them.
+ * The files a rebuild copied to the output as they are (`output.copy`,
+ * copy-webpack-plugin, any asset marked `copied`) that are new, or whose
+ * source file is among those that started it. Judged by what the developer
+ * changed, not by what the build wrote: a plugin may write a copied file anew
+ * on every build, a timestamp in it, and the page is not stale for that.
  * @param {EXPECTED_ANY} compilation compilation
- * @param {Set<string> | undefined} previousCopied the names of the files the bundle's last build copied, undefined on its first
+ * @param {Set<string> | undefined} previous the names the bundle's last build copied, undefined on its first
  * @returns {{ changed: string[], copied: Set<string> }} the names that changed, and those this build copied
  */
-function changedPageFiles(compilation, previousCopied) {
+function changedCopiedFiles(compilation, previous) {
+  const { compiler } = compilation;
+  // What the watcher saw change: nothing on a first build, nor on one
+  // `invalidate()` started.
+  /** @type {ReadonlySet<string> | undefined} */
+  const modified = compiler && compiler.modifiedFiles;
   /** @type {string[]} */
   const changed = [];
   /** @type {Set<string>} */
   const copied = new Set();
 
-  if (!compilation || typeof compilation.getAssets !== "function") {
+  if (typeof compilation.getAssets !== "function") {
     return { changed, copied };
   }
 
-  const { compiler } = compilation;
-  // What webpack's watcher saw change; none on a first build, nor on one
-  // `invalidate()` started.
-  /** @type {ReadonlySet<string> | undefined} */
-  const modified = compiler && compiler.modifiedFiles;
-  const context = (compiler && compiler.context) || process.cwd();
-  /** @type {Set<string> | undefined} */
-  let moduleFilesCache;
-  /** @returns {Set<string>} the files the compilation's modules are built from */
-  const moduleFiles = () => {
-    if (!moduleFilesCache) {
-      moduleFilesCache = new Set();
-
-      for (const module of compilation.modules || []) {
-        if (typeof module.resource === "string") {
-          moduleFilesCache.add(module.resource.split("?", 1)[0]);
-        }
-      }
-    }
-
-    return moduleFilesCache;
-  };
-  /**
-   * @param {string} file a path, absolute or from the context
-   * @returns {boolean} whether it is among the files that changed
-   */
-  const wasModified = (file) =>
-    Boolean(modified) &&
-    /** @type {ReadonlySet<string>} */ (modified).has(
-      path.resolve(context, file),
-    );
-
-  /**
-   * Webpack names the file a copy is made from from the context; Rspack from
-   * the directory it is copied from, which the asset does not say, so a
-   * changed file whose path ends with that name is taken for it.
-   * @param {string} sourceFilename the asset's `sourceFilename`
-   * @returns {boolean} whether the file it is copied from changed
-   */
-  const wasCopiedFrom = (sourceFilename) => {
-    if (!modified || modified.size === 0) {
-      return false;
-    }
-
-    if (wasModified(sourceFilename)) {
-      return true;
-    }
-
-    const tail = `${path.sep}${path.normalize(sourceFilename)}`;
-
-    for (const file of modified) {
-      // A module's own file is code, which an update carries, not the file a
-      // copy is made from: `src/config.js` is not `public/config.js`.
-      if (file.endsWith(tail) && !moduleFiles().has(file)) {
-        return true;
-      }
-    }
-
-    return false;
-  };
-
   for (const { name, info } of compilation.getAssets()) {
-    if (!info || !info.copied) {
+    if (!info.copied) {
       continue;
     }
 
     copied.add(name);
 
-    // New since the last build only counts for a build the watcher started:
-    // one `invalidate()` started changes nothing the developer did.
     if (
-      previousCopied &&
+      previous &&
       modified &&
       modified.size > 0 &&
-      (!previousCopied.has(name) ||
+      (!previous.has(name) ||
         (typeof info.sourceFilename === "string" &&
-          wasCopiedFrom(info.sourceFilename)))
+          modified.has(path.resolve(compiler.context, info.sourceFilename))))
     ) {
       changed.push(name);
-    }
-  }
-
-  if (previousCopied) {
-    for (const module of compilation.modules || []) {
-      if (
-        typeof module.type === "string" &&
-        module.type.startsWith("html") &&
-        typeof module.resource === "string" &&
-        wasModified(module.resource.split("?", 1)[0])
-      ) {
-        changed.push(module.readableIdentifier(compilation.requestShortener));
-      }
     }
   }
 
@@ -606,7 +530,7 @@ function publishBundles(bundles, previousBundles, eventStream) {
       previousBundles === null ||
       previous === null ||
       previous.hash !== stats.hash ||
-      // Copied files and HTML can change with the hash staying put.
+      // Copied files can change with the hash staying put.
       Boolean(/** @type {Payload} */ (stats).changedFiles);
 
     eventStream.publish(bundlePayload(stats, changed ? "built" : "sync"));
@@ -704,12 +628,10 @@ function createHot(compiler, userOptions, statsOption) {
   // format a build's problems again, nor to hold on to its stats.
   /** @type {Payload[] | null} */
   let latestBundles = null;
-  /** @type {WeakSet<EXPECTED_ANY>} compilations whose page files were looked at */
+  /** @type {WeakSet<EXPECTED_ANY>} compilations already looked at: a multi-compiler hands back the last stats of a child that did not rebuild */
   const seenCompilations = new WeakSet();
-  /** @type {Map<string, Set<string>>} the names of the files each bundle's last build copied */
+  /** @type {Map<string, Set<string>>} the names each bundle's last build copied */
   const lastCopied = new Map();
-  /** @type {Map<string, Set<string>>} page files a failed build changed, by bundle */
-  const pendingChanged = new Map();
   let valid = false;
   let closed = false;
   let lastProgressPercent = -1;
@@ -810,47 +732,25 @@ function createHot(compiler, userOptions, statsOption) {
     const bundles = toBundles(statsResult, statsOptions, statsOption).map(
       (stats, index) => {
         const payload = bundlePayload(stats, "built");
-        const result = results[index];
-        const compilation = result && result.compilation;
-        // A multi-compiler hands back the last stats of a child that did not
-        // rebuild, so a compilation already looked at says nothing new.
-        const fresh =
-          compilation !== undefined && !seenCompilations.has(compilation);
+        const { compilation } = results[index] || {};
 
-        if (compilation) {
-          seenCompilations.add(compilation);
+        if (!compilation || seenCompilations.has(compilation)) {
+          return payload;
         }
+
+        seenCompilations.add(compilation);
 
         const key = `${index}\0${payload.name}`;
-        const changed = new Set(pendingChanged.get(key));
+        const { changed, copied } = changedCopiedFiles(
+          compilation,
+          lastCopied.get(key),
+        );
 
-        if (fresh) {
-          const previous = lastCopied.get(key);
-          const found = changedPageFiles(compilation, previous);
+        lastCopied.set(key, copied);
 
-          lastCopied.set(key, found.copied);
-
-          for (const name of found.changed) {
-            changed.add(name);
-          }
+        if (changed.length > 0) {
+          payload.changedFiles = changed.toSorted();
         }
-
-        if (changed.size === 0) {
-          return payload;
-        }
-
-        // Asked of webpack rather than read off the payload, which carries
-        // errors only when the `stats` option shows them. A build that failed
-        // keeps its files for the one that fixes it, which is started by
-        // another file and would otherwise not know.
-        if (typeof result.hasErrors === "function" && result.hasErrors()) {
-          pendingChanged.set(key, changed);
-
-          return payload;
-        }
-
-        pendingChanged.delete(key);
-        payload.changedFiles = [...changed].toSorted();
 
         return payload;
       },
