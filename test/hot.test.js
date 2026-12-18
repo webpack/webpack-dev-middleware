@@ -1,4 +1,5 @@
 import http from "node:http";
+import path from "node:path";
 
 import { problemLine } from "../client-src/problem";
 import createHot, {
@@ -985,25 +986,40 @@ describe("createHot", () => {
     hot.close();
   });
 
-  /**
-   * @param {Record<string, string>} copied content of each copied asset, by name
-   * @returns {EXPECTED_OBJECT} fake compilation, its sources made anew as a plugin without a cache would
-   */
-  function makeCopyingCompilation(copied) {
-    const assets = [
-      {
-        name: "main.js",
-        source: { buffer: () => Buffer.from("js") },
-        info: {},
-      },
-      ...Object.entries(copied).map(([name, content]) => ({
-        name,
-        source: { buffer: () => Buffer.from(content) },
-        info: { copied: true },
-      })),
-    ];
+  const CONTEXT = path.resolve("/app");
 
-    return { getAssets: () => assets };
+  /**
+   * @param {{ copied?: string[], modified?: string[], html?: string[] }} build the files the build copied (from `public/`), the files that started it, and its HTML modules (from `src/`)
+   * @returns {EXPECTED_OBJECT} fake compilation
+   */
+  function makeBuild({ copied = [], modified, html = [] } = {}) {
+    return {
+      compiler: {
+        context: CONTEXT,
+        modifiedFiles:
+          modified &&
+          new Set(modified.map((file) => path.resolve(CONTEXT, file))),
+      },
+      getAssets: () => [
+        { name: "main.js", info: {} },
+        ...copied.map((name) => ({
+          name,
+          info: { copied: true, sourceFilename: `public/${name}` },
+        })),
+      ],
+      modules: [
+        {
+          type: "javascript/auto",
+          resource: path.resolve(CONTEXT, "src/index.js"),
+        },
+        ...html.map((name) => ({
+          type: "html",
+          resource: path.resolve(CONTEXT, `src/${name}`),
+          readableIdentifier: () => `./src/${name}`,
+        })),
+      ],
+      requestShortener: {},
+    };
   }
 
   /**
@@ -1015,24 +1031,20 @@ describe("createHot", () => {
     return { ...makeFakeStats(overrides), compilation };
   }
 
-  it("publishes built with the copied files whose content changed, though the hash did not", () => {
+  it("publishes built with a copied file whose source changed, though the hash did not", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
+    const copied = ["data.json", "index.html"];
 
-    compiler.emitDone(
-      withCompilation(
-        { hash: "same" },
-        makeCopyingCompilation({ "index.html": "v1", "data.json": "1" }),
-      ),
-    );
+    compiler.emitDone(withCompilation({ hash: "same" }, makeBuild({ copied })));
     writes.length = 0;
 
     compiler.emitInvalid();
     compiler.emitDone(
       withCompilation(
         { hash: "same" },
-        makeCopyingCompilation({ "index.html": "v2", "data.json": "1" }),
+        makeBuild({ copied, modified: ["public/index.html", "public"] }),
       ),
     );
 
@@ -1044,74 +1056,53 @@ describe("createHot", () => {
     hot.close();
   });
 
-  it("publishes built with an HTML module whose source changed", () => {
+  it("does not count a copied file a build makes anew when only a module changed", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
-    const page = (content) => ({
-      getAssets: () => [],
-      requestShortener: {},
-      modules: [
-        {
-          type: "html",
-          resource: "/app/src/index.html",
-          originalSource: () => ({ buffer: () => Buffer.from(content) }),
-          readableIdentifier: () => "./src/index.html",
-        },
-        {
-          type: "javascript/auto",
-          resource: "/app/src/index.js",
-          originalSource: () => ({ buffer: () => Buffer.from(content) }),
-          readableIdentifier: () => "./src/index.js",
-        },
-      ],
-    });
+    const copied = ["index.html"];
 
-    compiler.emitDone(withCompilation({ hash: "one" }, page("v1")));
+    compiler.emitDone(withCompilation({ hash: "one" }, makeBuild({ copied })));
     writes.length = 0;
 
-    // An HTML entry point changed: the update has nothing to apply it with.
+    // A plugin stamps the copied file on every build, so it is written with
+    // new content each time; the page is not stale for that.
     compiler.emitInvalid();
-    compiler.emitDone(withCompilation({ hash: "two" }, page("v2")));
+    compiler.emitDone(
+      withCompilation(
+        { hash: "two" },
+        makeBuild({ copied, modified: ["src/index.js"] }),
+      ),
+    );
 
-    expect(
-      writes.some((w) => w.includes('"changedFiles":["./src/index.html"]')),
-    ).toBe(true);
+    expect(writes.some((w) => w.includes('"action":"built"'))).toBe(true);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
 
     hot.close();
   });
 
-  it("passes over a copied file whose source can no longer be read", () => {
+  it("finds the source of a copied file named from the directory it is copied from", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
-    const build = (content) => ({
+    // As Rspack names it: from `public/`, which the asset does not say.
+    const build = (modified) => ({
+      ...makeBuild({ modified }),
       getAssets: () => [
         {
-          name: "gone.txt",
-          // What webpack leaves of a source once it is written.
-          source: {
-            buffer: () => {
-              throw new Error(
-                "Content and Map of this Source is not available",
-              );
-            },
-          },
-          info: { copied: true },
-        },
-        {
           name: "index.html",
-          source: { buffer: () => Buffer.from(content) },
-          info: { copied: true },
+          info: { copied: true, sourceFilename: "index.html" },
         },
       ],
     });
 
-    compiler.emitDone(withCompilation({}, build("v1")));
+    compiler.emitDone(withCompilation({ hash: "same" }, build()));
     writes.length = 0;
 
     compiler.emitInvalid();
-    compiler.emitDone(withCompilation({}, build("v2")));
+    compiler.emitDone(
+      withCompilation({ hash: "same" }, build(["public/index.html"])),
+    );
 
     expect(
       writes.some((w) => w.includes('"changedFiles":["index.html"]')),
@@ -1126,15 +1117,19 @@ describe("createHot", () => {
     const { writes } = attachClient({ handler: hot.handle });
 
     compiler.emitDone(
-      withCompilation({}, makeCopyingCompilation({ "index.html": "v1" })),
+      withCompilation({}, makeBuild({ copied: ["index.html"] })),
     );
     writes.length = 0;
 
+    // A file added to a copied directory: the watcher names the directory.
     compiler.emitInvalid();
     compiler.emitDone(
       withCompilation(
         {},
-        makeCopyingCompilation({ "index.html": "v1", "about.html": "v1" }),
+        makeBuild({
+          copied: ["index.html", "about.html"],
+          modified: ["public"],
+        }),
       ),
     );
 
@@ -1145,41 +1140,53 @@ describe("createHot", () => {
     hot.close();
   });
 
-  it("says nothing about copied files on the first build", () => {
+  it("publishes built with an HTML entry point whose file changed", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
 
     compiler.emitDone(
-      withCompilation({}, makeCopyingCompilation({ "index.html": "v1" })),
-    );
-
-    expect(writes.some((w) => w.includes('"action":"built"'))).toBe(true);
-    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
-
-    hot.close();
-  });
-
-  it("does not count a copied file made anew with the same content", () => {
-    const compiler = makeFakeCompiler();
-    const hot = createHot(compiler, {});
-    const { writes } = attachClient({ handler: hot.handle });
-
-    compiler.emitDone(
-      withCompilation(
-        { hash: "one" },
-        makeCopyingCompilation({ "index.html": "v1" }),
-      ),
+      withCompilation({ hash: "one" }, makeBuild({ html: ["index.html"] })),
     );
     writes.length = 0;
 
-    // A module changed; the copied file came back as a new source holding
-    // what it held, which webpack writes again all the same.
     compiler.emitInvalid();
     compiler.emitDone(
       withCompilation(
         { hash: "two" },
-        makeCopyingCompilation({ "index.html": "v1" }),
+        makeBuild({ html: ["index.html"], modified: ["src/index.html"] }),
+      ),
+    );
+
+    expect(
+      writes.some((w) => w.includes('"changedFiles":["./src/index.html"]')),
+    ).toBe(true);
+
+    writes.length = 0;
+
+    // A script it loads changed: an update, not a reload.
+    compiler.emitInvalid();
+    compiler.emitDone(
+      withCompilation(
+        { hash: "three" },
+        makeBuild({ html: ["index.html"], modified: ["src/index.js"] }),
+      ),
+    );
+
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
+
+    hot.close();
+  });
+
+  it("says nothing about changed files on the first build", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+
+    compiler.emitDone(
+      withCompilation(
+        {},
+        makeBuild({ copied: ["index.html"], modified: ["public/index.html"] }),
       ),
     );
 
@@ -1189,45 +1196,39 @@ describe("createHot", () => {
     hot.close();
   });
 
-  it("publishes sync when no copied file changed and the hash did not", () => {
+  it("publishes sync when nothing it copies changed and the hash did not", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
+    const copied = ["index.html"];
 
-    compiler.emitDone(
-      withCompilation(
-        { hash: "same" },
-        makeCopyingCompilation({ "index.html": "v1" }),
-      ),
-    );
+    compiler.emitDone(withCompilation({ hash: "same" }, makeBuild({ copied })));
     writes.length = 0;
 
+    // Started by `invalidate()`: nothing changed on disk.
+    compiler.emitInvalid();
+    compiler.emitDone(withCompilation({ hash: "same" }, makeBuild({ copied })));
+
+    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
+
+    hot.close();
+  });
+
+  it("catches a client up without the changed files of the last build", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const copied = ["index.html"];
+
+    compiler.emitDone(withCompilation({}, makeBuild({ copied })));
     compiler.emitInvalid();
     compiler.emitDone(
       withCompilation(
-        { hash: "same" },
-        makeCopyingCompilation({ "index.html": "v1" }),
+        {},
+        makeBuild({ copied, modified: ["public/index.html"] }),
       ),
     );
 
-    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
-    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
-
-    hot.close();
-  });
-
-  it("catches a client up without the copied files of the last build", () => {
-    const compiler = makeFakeCompiler();
-    const hot = createHot(compiler, {});
-
-    compiler.emitDone(
-      withCompilation({}, makeCopyingCompilation({ "index.html": "v1" })),
-    );
-    compiler.emitInvalid();
-    compiler.emitDone(
-      withCompilation({}, makeCopyingCompilation({ "index.html": "v2" })),
-    );
-
     const { writes } = attachClient({ handler: hot.handle });
 
     expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
@@ -1236,28 +1237,28 @@ describe("createHot", () => {
     hot.close();
   });
 
-  it("reports copied files on the bundle of a multi-compiler that copied them", () => {
+  it("reports changed files on the bundle of a multi-compiler that copied them", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
-    const build = (content) => ({
+    const build = (modified) => ({
       stats: [
         withCompilation(
           { name: "app", hash: "app-1" },
-          makeCopyingCompilation({ "index.html": content }),
+          makeBuild({ copied: ["index.html"], modified }),
         ),
         withCompilation(
           { name: "admin", hash: "admin-1" },
-          makeCopyingCompilation({}),
+          makeBuild({ modified }),
         ),
       ],
     });
 
-    compiler.emitDone(build("v1"));
+    compiler.emitDone(build());
     writes.length = 0;
 
     compiler.emitInvalid();
-    compiler.emitDone(build("v2"));
+    compiler.emitDone(build(["public/index.html"]));
 
     expect(
       writes.some(
@@ -1276,18 +1277,18 @@ describe("createHot", () => {
     hot.close();
   });
 
-  it("does not report again the copied files of a child that did not rebuild", () => {
+  it("does not report again the changed files of a child that did not rebuild", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
     const admin = (hash) =>
-      withCompilation({ name: "admin", hash }, makeCopyingCompilation({}));
+      withCompilation({ name: "admin", hash }, makeBuild());
 
     compiler.emitDone({
       stats: [
         withCompilation(
           { name: "app", hash: "app-1" },
-          makeCopyingCompilation({ "index.html": "v1" }),
+          makeBuild({ copied: ["index.html"] }),
         ),
         admin("admin-1"),
       ],
@@ -1296,7 +1297,7 @@ describe("createHot", () => {
     // The app's copy changes and only it rebuilds.
     const app = withCompilation(
       { name: "app", hash: "app-1" },
-      makeCopyingCompilation({ "index.html": "v2" }),
+      makeBuild({ copied: ["index.html"], modified: ["public/index.html"] }),
     );
 
     compiler.emitInvalid();
@@ -1311,7 +1312,7 @@ describe("createHot", () => {
     writes.length = 0;
 
     // Only admin rebuilds: webpack hands back the app's last stats as they
-    // were, and what that build copied is old news.
+    // were, and what started that build is old news.
     compiler.emitInvalid();
     compiler.emitDone({ stats: [app, admin("admin-2")] });
 
@@ -1325,25 +1326,21 @@ describe("createHot", () => {
     hot.close();
   });
 
-  it("reports the copied files of a failed build with the build that fixes it", () => {
+  it("reports the changed files of a failed build with the build that fixes it", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
     const { writes } = attachClient({ handler: hot.handle });
+    const copied = ["index.html"];
     const failing = (stats) => ({ ...stats, hasErrors: () => true });
 
-    compiler.emitDone(
-      withCompilation(
-        { hash: "one" },
-        makeCopyingCompilation({ "index.html": "v1" }),
-      ),
-    );
+    compiler.emitDone(withCompilation({ hash: "one" }, makeBuild({ copied })));
 
     compiler.emitInvalid();
     compiler.emitDone(
       failing(
         withCompilation(
           { hash: "two", errors: ["broken"] },
-          makeCopyingCompilation({ "index.html": "v2" }),
+          makeBuild({ copied, modified: ["public/index.html"] }),
         ),
       ),
     );
@@ -1352,13 +1349,12 @@ describe("createHot", () => {
 
     writes.length = 0;
 
-    // The fix touches the module alone: the copied file is as the failed
-    // build left it.
+    // The fix touches the module alone.
     compiler.emitInvalid();
     compiler.emitDone(
       withCompilation(
         { hash: "three" },
-        makeCopyingCompilation({ "index.html": "v2" }),
+        makeBuild({ copied, modified: ["src/index.js"] }),
       ),
     );
 

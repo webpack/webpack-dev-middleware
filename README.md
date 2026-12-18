@@ -1191,10 +1191,10 @@ The two parameters `apply` replaced still work, and narrow whatever mode is in f
 
 Some changes reach the page through no module, so there is no update to apply, and the hash can stay as it was:
 
-- A file copied to the output as it is — with webpack's [`output.copy`](https://webpack.js.org/configuration/output/#outputcopy), [copy-webpack-plugin](https://github.com/webpack/copy-webpack-plugin), Rspack's `CopyRspackPlugin`, or any plugin that marks the asset `copied`. Every copied file counts, since the middleware cannot tell which ones the page uses. Files are compared by content, so a plugin that copies a file again on every build without changing it, such as copy-webpack-plugin with a `transform` and no cache, does not reload the page on every edit.
-- An HTML entry point (`entry: "./src/index.html"`): the page itself. Its source is compared, not the page webpack makes of it, so an edit to a script it loads is still applied as an update.
+- A file copied to the output as it is — with webpack's [`output.copy`](https://webpack.js.org/configuration/output/#outputcopy), [copy-webpack-plugin](https://github.com/webpack/copy-webpack-plugin), Rspack's `CopyRspackPlugin`, or any plugin that marks the asset `copied`.
+- An HTML entry point (`entry: "./src/index.html"`): the page itself.
 
-The page loads itself again for either:
+The page loads itself again when you change one: when the file a copy is made from, or the HTML entry point's own file, is among the files that started the rebuild, or when a copied file is new since the last build. What a build writes does not count on its own, so a plugin that writes a copied file anew on every build — a timestamp in it, say — does not reload the page on every edit, and an edit to a script an HTML entry point loads is still applied as an update. A rebuild started with [`invalidate()`](#invalidatecallback) reloads nothing.
 
 ```js
 const compiler = webpack({

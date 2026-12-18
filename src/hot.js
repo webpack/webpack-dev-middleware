@@ -107,7 +107,7 @@
  * @property {number=} percent compilation progress (0-100)
  * @property {string=} message progress message
  * @property {string[]=} modules modules a build compiles because the page started using them, for `lazy-compiling`
- * @property {string[]=} changedFiles files the page may use that changed with no module update to carry them — copied files, HTML entries — for `built`
+ * @property {string[]=} changedFiles files the page may use that the developer changed and no module update carries — copied files, HTML entry points — for `built`
  * @property {string[]=} warnings warnings
  * @property {string[]=} errors errors
  */
@@ -183,7 +183,7 @@
 // The CORS rules, and the default each transport starts from, live with the
 // transport that applies them in `./servers`. What is left here is the mint
 // that hands one token to whichever of them is built.
-const { createHash } = require("node:crypto");
+const path = require("node:path");
 
 const { resolveToken } = require("./utils.js");
 
@@ -431,81 +431,104 @@ function bundlePayload(stats, action) {
 }
 
 /**
- * @param {EXPECTED_ANY} source a webpack source
- * @param {WeakMap<EXPECTED_ANY, string>} sourceDigests digests already taken, by source
- * @returns {string | undefined} its digest, or undefined when it cannot be read
- */
-function digestSource(source, sourceDigests) {
-  let digest = sourceDigests.get(source);
-
-  if (digest === undefined) {
-    try {
-      digest = createHash("sha256").update(source.buffer()).digest("base64");
-    } catch {
-      // A source webpack already let go of once it was written.
-      return undefined;
-    }
-
-    sourceDigests.set(source, digest);
-  }
-
-  return digest;
-}
-
-/**
- * A digest of each file the page may use that no hot update carries, by
- * name. Compared between builds: the page has to be loaded again to see one
- * that changed.
- * A file copied to the output as it is — `output.copy`, copy-webpack-plugin,
- * anything that marks an asset `copied` — is compared by content rather than
- * by what webpack wrote: a plugin that makes the source anew each build
- * (copy-webpack-plugin with a `transform` and no cache, say) has it written
- * every time, with nothing in it changed. An HTML module, such as an HTML entry
- * point, is the page itself, which an update cannot apply: its own source is
- * compared, not the page webpack makes of it, which changes with the name of
- * every script it loads. A source handed back as it was is not read again.
+ * The files a rebuild changed that the page may use and no hot update can
+ * carry: a file copied to the output as it is (`output.copy`,
+ * copy-webpack-plugin, anything that marks an asset `copied`) and an HTML
+ * module, such as an HTML entry point, which is the page itself.
+ *
+ * Judged by what started the rebuild, not by what it wrote: a plugin may make
+ * a copied file anew on every build, a timestamp in it, say, and the page is
+ * not stale for that. So a copied file counts when the file it is copied from
+ * is among those that changed, or when it is new since the last build; an
+ * HTML module when its own file is among them.
  * @param {EXPECTED_ANY} compilation compilation
- * @param {WeakMap<EXPECTED_ANY, string>} sourceDigests digests already taken, by source
- * @returns {Map<string, string>} digest of each file, by name
+ * @param {Set<string> | undefined} previousCopied the names of the files the bundle's last build copied, undefined on its first
+ * @returns {{ changed: string[], copied: Set<string> }} the names that changed, and those this build copied
  */
-function pageFileDigests(compilation, sourceDigests) {
-  /** @type {Map<string, string>} */
-  const digests = new Map();
+function changedPageFiles(compilation, previousCopied) {
+  /** @type {string[]} */
+  const changed = [];
+  /** @type {Set<string>} */
+  const copied = new Set();
 
   if (!compilation || typeof compilation.getAssets !== "function") {
-    return digests;
+    return { changed, copied };
   }
 
-  for (const { name, source, info } of compilation.getAssets()) {
-    if (info && info.copied) {
-      const digest = digestSource(source, sourceDigests);
+  const { compiler } = compilation;
+  // What webpack's watcher saw change; none on a first build, nor on one
+  // `invalidate()` started.
+  /** @type {ReadonlySet<string> | undefined} */
+  const modified = compiler && compiler.modifiedFiles;
+  const context = (compiler && compiler.context) || process.cwd();
+  /**
+   * @param {string} file a path, absolute or from the context
+   * @returns {boolean} whether it is among the files that changed
+   */
+  const wasModified = (file) =>
+    Boolean(modified) &&
+    /** @type {ReadonlySet<string>} */ (modified).has(
+      path.resolve(context, file),
+    );
 
-      if (digest !== undefined) {
-        digests.set(name, digest);
+  /**
+   * Webpack names the file a copy is made from from the context; Rspack from
+   * the directory it is copied from, which the asset does not say, so a
+   * changed file whose path ends with that name is taken for it.
+   * @param {string} sourceFilename the asset's `sourceFilename`
+   * @returns {boolean} whether the file it is copied from changed
+   */
+  const wasCopiedFrom = (sourceFilename) => {
+    if (!modified || modified.size === 0) {
+      return false;
+    }
+
+    if (wasModified(sourceFilename)) {
+      return true;
+    }
+
+    const tail = `${path.sep}${path.normalize(sourceFilename)}`;
+
+    for (const file of modified) {
+      if (file.endsWith(tail)) {
+        return true;
       }
     }
-  }
 
-  for (const module of compilation.modules || []) {
+    return false;
+  };
+
+  for (const { name, info } of compilation.getAssets()) {
+    if (!info || !info.copied) {
+      continue;
+    }
+
+    copied.add(name);
+
     if (
-      typeof module.type === "string" &&
-      module.type.startsWith("html") &&
-      typeof module.resource === "string" &&
-      typeof module.originalSource === "function"
+      previousCopied &&
+      (!previousCopied.has(name) ||
+        (typeof info.sourceFilename === "string" &&
+          wasCopiedFrom(info.sourceFilename)))
     ) {
-      const source = module.originalSource();
-      const digest = source && digestSource(source, sourceDigests);
+      changed.push(name);
+    }
+  }
 
-      if (digest !== undefined) {
-        digests.set(
-          module.readableIdentifier(compilation.requestShortener),
-          digest,
-        );
+  if (previousCopied) {
+    for (const module of compilation.modules || []) {
+      if (
+        typeof module.type === "string" &&
+        module.type.startsWith("html") &&
+        typeof module.resource === "string" &&
+        wasModified(module.resource.split("?", 1)[0])
+      ) {
+        changed.push(module.readableIdentifier(compilation.requestShortener));
       }
     }
   }
 
-  return digests;
+  return { changed, copied };
 }
 
 /**
@@ -661,12 +684,8 @@ function createHot(compiler, userOptions, statsOption) {
   let latestBundles = null;
   /** @type {WeakSet<EXPECTED_ANY>} compilations whose page files were looked at */
   const seenCompilations = new WeakSet();
-  /** @type {WeakMap<EXPECTED_ANY, string>} digest of a page file's source, so one handed back as it was is not read again */
-  const sourceDigests = new WeakMap();
-  /** @type {WeakMap<EXPECTED_ANY, Map<string, string>>} each compilation's page files, taken before they are written: webpack lets go of a source once it is */
-  const compilationDigests = new WeakMap();
-  /** @type {Map<string, Map<string, string>>} the page files of each bundle's last build */
-  const lastDigests = new Map();
+  /** @type {Map<string, Set<string>>} the names of the files each bundle's last build copied */
+  const lastCopied = new Map();
   /** @type {Map<string, Set<string>>} page files a failed build changed, by bundle */
   const pendingChanged = new Map();
   let valid = false;
@@ -784,21 +803,13 @@ function createHot(compiler, userOptions, statsOption) {
         const changed = new Set(pendingChanged.get(key));
 
         if (fresh) {
-          const digests =
-            compilationDigests.get(compilation) ||
-            pageFileDigests(compilation, sourceDigests);
-          const previous = lastDigests.get(key);
+          const previous = lastCopied.get(key);
+          const found = changedPageFiles(compilation, previous);
 
-          lastDigests.set(key, digests);
+          lastCopied.set(key, found.copied);
 
-          // The first build has nothing to be stale against. A file new since
-          // the last one counts: the page may have been asking for it.
-          if (previous) {
-            for (const [name, digest] of digests) {
-              if (previous.get(name) !== digest) {
-                changed.add(name);
-              }
-            }
+          for (const name of found.changed) {
+            changed.add(name);
           }
         }
 
@@ -808,8 +819,8 @@ function createHot(compiler, userOptions, statsOption) {
 
         // Asked of webpack rather than read off the payload, which carries
         // errors only when the `stats` option shows them. A build that failed
-        // keeps its files for the one that fixes it, which finds them as the
-        // failed one left them and would otherwise not know.
+        // keeps its files for the one that fixes it, which is started by
+        // another file and would otherwise not know.
         if (typeof result.hasErrors === "function" && result.hasErrors()) {
           pendingChanged.set(key, changed);
 
@@ -834,24 +845,6 @@ function createHot(compiler, userOptions, statsOption) {
     ? compiler.compilers
     : [compiler]) {
     child.hooks.invalid.tap(PLUGIN_NAME, onInvalid(child.name));
-
-    // As late as assets are processed, so a file is taken as it is written,
-    // and before webpack writes it and keeps only its size.
-    if (child.hooks.thisCompilation && child.webpack) {
-      const stage = child.webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT;
-
-      child.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
-        compilation.hooks.processAssets.tap(
-          { name: PLUGIN_NAME, stage },
-          () => {
-            compilationDigests.set(
-              compilation,
-              pageFileDigests(compilation, sourceDigests),
-            );
-          },
-        );
-      });
-    }
   }
   compiler.hooks.done.tap(PLUGIN_NAME, onDone);
 
