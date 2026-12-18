@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.9.1
+
+### Patch Changes
+
+- Follow RFC 9110 for conditional requests: `If-Range` serves a range only on an exact strong `ETag` or an exact `Last-Modified` match, `If-Match: *` succeeds without an `ETag`, and `If-Unmodified-Since` is ignored without a `Last-Modified`. (by [@alexander-akait](https://github.com/alexander-akait) in [#2550](https://github.com/webpack/webpack-dev-middleware/pull/2550))
+
+## 8.9.0
+
+### Minor Changes
+
+- Choose which entry points get the hot client with `hot.entries`: a list of names, or a function called with each entry point's name. Leave out a service worker, which otherwise gets the client and, once `splitChunks` moves the client into a shared chunk, never runs. (by [@alexander-akait](https://github.com/alexander-akait) in [#2543](https://github.com/webpack/webpack-dev-middleware/pull/2543))
+
 ## 8.8.0
 
 ### Minor Changes
