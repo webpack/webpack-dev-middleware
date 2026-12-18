@@ -107,6 +107,7 @@
  * @property {number=} percent compilation progress (0-100)
  * @property {string=} message progress message
  * @property {string[]=} modules modules a build compiles because the page started using them, for `lazy-compiling`
+ * @property {string[]=} changedFiles copied files that are new or whose source changed, which no module update carries, for `built`
  * @property {string[]=} warnings warnings
  * @property {string[]=} errors errors
  */
@@ -182,6 +183,8 @@
 // The CORS rules, and the default each transport starts from, live with the
 // transport that applies them in `./servers`. What is left here is the mint
 // that hands one token to whichever of them is built.
+const path = require("node:path");
+
 const { resolveToken } = require("./utils.js");
 
 const HOT_DEFAULT_PATH = "/__webpack_hmr";
@@ -408,6 +411,8 @@ function toBundles(statsResult, statsOptions, statsOption) {
  * @returns {Payload} SSE payload
  */
 function bundlePayload(stats, action) {
+  const { changedFiles } = /** @type {Payload} */ (stats);
+
   return {
     name: stats.name || "",
     action,
@@ -418,7 +423,58 @@ function bundlePayload(stats, action) {
     // change under it.
     warnings: [...formatErrors(stats.warnings || [])],
     errors: [...formatErrors(stats.errors || [])],
+    // Only on the build that changed them: a client caught up with `sync`
+    // later has the files already.
+    ...(action === "built" &&
+      changedFiles && { changedFiles: [...changedFiles] }),
   };
+}
+
+/**
+ * The files a rebuild copied to the output as they are (`output.copy`,
+ * copy-webpack-plugin, any asset marked `copied`) that are new, or whose
+ * source file is among those that started it. Judged by what the developer
+ * changed, not by what the build wrote: a plugin may write a copied file anew
+ * on every build, a timestamp in it, and the page is not stale for that.
+ * @param {EXPECTED_ANY} compilation compilation
+ * @param {Set<string> | undefined} previous the names the bundle's last build copied, undefined on its first
+ * @returns {{ changed: string[], copied: Set<string> }} the names that changed, and those this build copied
+ */
+function changedCopiedFiles(compilation, previous) {
+  const { compiler } = compilation;
+  // What the watcher saw change: nothing on a first build, nor on one
+  // `invalidate()` started.
+  /** @type {ReadonlySet<string> | undefined} */
+  const modified = compiler && compiler.modifiedFiles;
+  /** @type {string[]} */
+  const changed = [];
+  /** @type {Set<string>} */
+  const copied = new Set();
+
+  if (typeof compilation.getAssets !== "function") {
+    return { changed, copied };
+  }
+
+  for (const { name, info } of compilation.getAssets()) {
+    if (!info.copied) {
+      continue;
+    }
+
+    copied.add(name);
+
+    if (
+      previous &&
+      modified &&
+      modified.size > 0 &&
+      (!previous.has(name) ||
+        (typeof info.sourceFilename === "string" &&
+          modified.has(path.resolve(compiler.context, info.sourceFilename))))
+    ) {
+      changed.push(name);
+    }
+  }
+
+  return { changed, copied };
 }
 
 /**
@@ -473,7 +529,9 @@ function publishBundles(bundles, previousBundles, eventStream) {
     const changed =
       previousBundles === null ||
       previous === null ||
-      previous.hash !== stats.hash;
+      previous.hash !== stats.hash ||
+      // Copied files can change with the hash staying put.
+      Boolean(/** @type {Payload} */ (stats).changedFiles);
 
     eventStream.publish(bundlePayload(stats, changed ? "built" : "sync"));
   }
@@ -570,6 +628,10 @@ function createHot(compiler, userOptions, statsOption) {
   // format a build's problems again, nor to hold on to its stats.
   /** @type {Payload[] | null} */
   let latestBundles = null;
+  /** @type {WeakSet<EXPECTED_ANY>} compilations already looked at: a multi-compiler hands back the last stats of a child that did not rebuild */
+  const seenCompilations = new WeakSet();
+  /** @type {Map<string, Set<string>>} the names each bundle's last build copied */
+  const lastCopied = new Map();
   let valid = false;
   let closed = false;
   let lastProgressPercent = -1;
@@ -666,8 +728,32 @@ function createHot(compiler, userOptions, statsOption) {
   const onDone = (statsResult) => {
     if (closed) return;
 
+    const results = "stats" in statsResult ? statsResult.stats : [statsResult];
     const bundles = toBundles(statsResult, statsOptions, statsOption).map(
-      (stats) => bundlePayload(stats, "built"),
+      (stats, index) => {
+        const payload = bundlePayload(stats, "built");
+        const { compilation } = results[index] || {};
+
+        if (!compilation || seenCompilations.has(compilation)) {
+          return payload;
+        }
+
+        seenCompilations.add(compilation);
+
+        const key = `${index}\0${payload.name}`;
+        const { changed, copied } = changedCopiedFiles(
+          compilation,
+          lastCopied.get(key),
+        );
+
+        lastCopied.set(key, copied);
+
+        if (changed.length > 0) {
+          payload.changedFiles = changed.toSorted();
+        }
+
+        return payload;
+      },
     );
 
     publishBundles(bundles, latestBundles, eventStream);

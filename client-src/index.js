@@ -660,7 +660,7 @@ function getEventSourceWrapper() {
 // eslint-disable-next-line jsdoc/reject-any-type
 /** @typedef {any} EXPECTED_ANY */
 
-/** @typedef {{ name?: string, errors: string[], warnings: string[], hash: string, time?: number, action?: string, file?: string, percent?: number, message?: string, modules?: string[] }} HMRPayload */
+/** @typedef {{ name?: string, errors: string[], warnings: string[], hash: string, time?: number, action?: string, file?: string, percent?: number, message?: string, modules?: string[], changedFiles?: string[] }} HMRPayload */
 
 /**
  * @returns {{
@@ -1053,6 +1053,36 @@ function processMessage(obj) {
       }
       if (shouldApply) {
         const mode = applyMode();
+        // A copied file changed, which no update carries and the hash may
+        // not show: only loading the page again does. Reported as a build
+        // first, as any other.
+        const changed =
+          obj.action === "built" && Array.isArray(obj.changedFiles)
+            ? obj.changedFiles
+            : [];
+
+        if (changed.length > 0) {
+          const files =
+            changed.length > 2
+              ? `"${changed.slice(0, 2).join('", "')}" and ${changed.length - 2} more`
+              : `"${changed.join('", "')}"`;
+
+          if (mode === "hmr" || mode === "reload") {
+            log.info(`${files} changed. Reloading...`);
+            sendMessage("Reload", changed[0]);
+            reloadPage();
+
+            // A worker cannot reload itself, only ask its page to, which may
+            // not happen: the update is still applied to it below.
+            if (typeof window !== "undefined") {
+              break;
+            }
+          } else if (mode === "hmr-only") {
+            log.warn(
+              `${files} changed, which no update can apply: reload the page to see it.`,
+            );
+          }
+        }
 
         if (mode === "hmr" || mode === "hmr-only") {
           // Posted before the update is applied, in the shape

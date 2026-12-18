@@ -393,6 +393,10 @@ type Payload = {
    */
   modules?: string[] | undefined;
   /**
+   * copied files that are new or whose source changed, which no module update carries, for `built`
+   */
+  changedFiles?: string[] | undefined;
+  /**
    * warnings
    */
   warnings?: string[] | undefined;
