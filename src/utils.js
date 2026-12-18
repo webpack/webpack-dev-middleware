@@ -1716,10 +1716,43 @@ function addClientPerCompilation(compiler, entry, report, entries) {
         );
       }),
     );
+    // A page `hot.entries` chooses hands the choice to the scripts it loads,
+    // which webpack makes entry points of their own.
+    /** @type {Set<string>} */
+    const pageScripts = new Set();
+
+    if (entries !== undefined) {
+      for (const page of pages) {
+        if (!wanted(page)) {
+          continue;
+        }
+
+        for (const dependency of /** @type {EXPECTED_ANY} */ (
+          compilation.entries.get(page)
+        ).dependencies) {
+          const module = /** @type {EXPECTED_ANY} */ (
+            compilation.moduleGraph.getModule(dependency)
+          );
+          const htmlEntries =
+            module && module.buildInfo && module.buildInfo.htmlEntries;
+
+          for (const kind of ["script", "script-module"]) {
+            for (const script of (htmlEntries && htmlEntries[kind]) || []) {
+              if (script && typeof script.entryName === "string") {
+                pageScripts.add(script.entryName);
+              }
+            }
+          }
+        }
+      }
+    }
+
     const withoutClient = entriesWithoutClient(compilation);
     const missing =
       withoutClient &&
-      withoutClient.filter((name) => !pages.has(name) && wanted(name));
+      withoutClient.filter(
+        (name) => !pages.has(name) && (wanted(name) || pageScripts.has(name)),
+      );
     // No entry point at all, as with `entry: {}`, is one without the client
     // too: it goes in as an entry every entry point gets, as an entry a plugin
     // adds later would.

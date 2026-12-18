@@ -1004,42 +1004,6 @@ function processMessage(obj) {
           `bundle ${obj.name ? `'${obj.name}' ` : ""}rebuilt in ${obj.time}ms`,
         );
       }
-      // A file the page uses that no update can carry changed: one copied to
-      // the output as it is — `output.copy`, copy-webpack-plugin — or the
-      // page's own HTML, an HTML entry point. There may be nothing to apply,
-      // and the hash may not even move, so loading the page again is the only
-      // way it sees the change, whichever bundle it came from. A build that
-      // failed waits for the fix, as an update would.
-      if (
-        obj.action === "built" &&
-        obj.errors.length === 0 &&
-        Array.isArray(obj.changedFiles) &&
-        obj.changedFiles.length > 0
-      ) {
-        const mode = applyMode();
-        const changed = obj.changedFiles;
-        const files =
-          changed.length > 2
-            ? `"${changed.slice(0, 2).join('", "')}" and ${changed.length - 2} more`
-            : `"${changed.join('", "')}"`;
-
-        if (mode === "hmr" || mode === "reload") {
-          log.info(`${files} changed. Reloading...`);
-          sendMessage("Reload", changed[0]);
-          reloadPage();
-
-          // A worker cannot reload itself, only ask its page to, which may
-          // not happen: the update is still applied to it below.
-          if (typeof window !== "undefined") {
-            break;
-          }
-        } else if (mode === "hmr-only") {
-          log.warn(
-            `${files} changed, which no update can apply: reload the page to see it.`,
-          );
-        }
-      }
-
       // Not a `return`: a sibling bundle's event is still delivered to a
       // `subscribeAll` handler, which is documented to see every message.
       if (obj.name && options.name && obj.name !== options.name) {
@@ -1089,6 +1053,40 @@ function processMessage(obj) {
       }
       if (shouldApply) {
         const mode = applyMode();
+        // A file the page uses that no update can carry changed: one copied
+        // to the output as it is — `output.copy`, copy-webpack-plugin — or
+        // the page's own HTML, an HTML entry point. There may be nothing to
+        // apply, and the hash may not even move, so loading the page again is
+        // the only way it sees the change. Only this bundle's: a sibling's
+        // reaches the page as any build of a sibling does, above. Reported
+        // as a build first, as any other: the page may not leave at once.
+        const changed =
+          obj.action === "built" && Array.isArray(obj.changedFiles)
+            ? obj.changedFiles
+            : [];
+
+        if (changed.length > 0) {
+          const files =
+            changed.length > 2
+              ? `"${changed.slice(0, 2).join('", "')}" and ${changed.length - 2} more`
+              : `"${changed.join('", "')}"`;
+
+          if (mode === "hmr" || mode === "reload") {
+            log.info(`${files} changed. Reloading...`);
+            sendMessage("Reload", changed[0]);
+            reloadPage();
+
+            // A worker cannot reload itself, only ask its page to, which may
+            // not happen: the update is still applied to it below.
+            if (typeof window !== "undefined") {
+              break;
+            }
+          } else if (mode === "hmr-only") {
+            log.warn(
+              `${files} changed, which no update can apply: reload the page to see it.`,
+            );
+          }
+        }
 
         if (mode === "hmr" || mode === "hmr-only") {
           // Posted before the update is applied, in the shape

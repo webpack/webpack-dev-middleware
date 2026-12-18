@@ -1111,6 +1111,60 @@ describe("createHot", () => {
     hot.close();
   });
 
+  it("does not take a module's own file for the file a copy is made from", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+    // Named as Rspack names it, from the directory it is copied from; a
+    // module of the same name changes.
+    const build = (modified) => ({
+      ...makeBuild({ modified }),
+      getAssets: () => [
+        {
+          name: "index.js",
+          info: { copied: true, sourceFilename: "index.js" },
+        },
+      ],
+    });
+
+    compiler.emitDone(withCompilation({ hash: "one" }, build()));
+    writes.length = 0;
+
+    compiler.emitInvalid();
+    compiler.emitDone(
+      withCompilation({ hash: "two" }, build(["src/index.js"])),
+    );
+
+    expect(writes.some((w) => w.includes('"action":"built"'))).toBe(true);
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
+
+    hot.close();
+  });
+
+  it("does not count a copied file new in a build `invalidate()` started", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+
+    compiler.emitDone(
+      withCompilation({}, makeBuild({ copied: ["index.html"] })),
+    );
+    writes.length = 0;
+
+    // Nothing changed on disk; a plugin copied one more file all the same.
+    compiler.emitInvalid();
+    compiler.emitDone(
+      withCompilation(
+        {},
+        makeBuild({ copied: ["index.html", "extra.txt"], modified: [] }),
+      ),
+    );
+
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
+
+    hot.close();
+  });
+
   it("counts a copied file that is new since the last build", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});

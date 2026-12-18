@@ -246,6 +246,31 @@ describe("adding the client in a build", () => {
     expect(Object.values(found).filter((count) => count === 1)).toHaveLength(1);
   });
 
+  it("gives the scripts of an HTML entry point 'hot.entries' names the client", async () => {
+    fs.writeFileSync(
+      path.join(context, "index.html"),
+      '<!doctype html><html><body><script src="./a.js"></script></body></html>',
+    );
+
+    const compilation = await build(
+      create(
+        { entry: { main: "./index.html", b: "./b.js" } },
+        { ...HOT, entries: ["main"] },
+      ),
+    );
+    const found = clients(compilation);
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(found.main).toBe(0);
+    expect(found.b).toBe(0);
+    // The page's script, an entry point webpack names itself.
+    expect(
+      Object.entries(found).filter(
+        ([name, count]) => name !== "main" && name !== "b" && count === 1,
+      ),
+    ).toHaveLength(1);
+  });
+
   it("runs an added client before the entry point's own modules", async () => {
     fs.writeFileSync(
       path.join(context, "b.js"),

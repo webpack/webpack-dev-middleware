@@ -461,6 +461,22 @@ function changedPageFiles(compilation, previousCopied) {
   /** @type {ReadonlySet<string> | undefined} */
   const modified = compiler && compiler.modifiedFiles;
   const context = (compiler && compiler.context) || process.cwd();
+  /** @type {Set<string> | undefined} */
+  let moduleFilesCache;
+  /** @returns {Set<string>} the files the compilation's modules are built from */
+  const moduleFiles = () => {
+    if (!moduleFilesCache) {
+      moduleFilesCache = new Set();
+
+      for (const module of compilation.modules || []) {
+        if (typeof module.resource === "string") {
+          moduleFilesCache.add(module.resource.split("?", 1)[0]);
+        }
+      }
+    }
+
+    return moduleFilesCache;
+  };
   /**
    * @param {string} file a path, absolute or from the context
    * @returns {boolean} whether it is among the files that changed
@@ -490,7 +506,9 @@ function changedPageFiles(compilation, previousCopied) {
     const tail = `${path.sep}${path.normalize(sourceFilename)}`;
 
     for (const file of modified) {
-      if (file.endsWith(tail)) {
+      // A module's own file is code, which an update carries, not the file a
+      // copy is made from: `src/config.js` is not `public/config.js`.
+      if (file.endsWith(tail) && !moduleFiles().has(file)) {
         return true;
       }
     }
@@ -505,8 +523,12 @@ function changedPageFiles(compilation, previousCopied) {
 
     copied.add(name);
 
+    // New since the last build only counts for a build the watcher started:
+    // one `invalidate()` started changes nothing the developer did.
     if (
       previousCopied &&
+      modified &&
+      modified.size > 0 &&
       (!previousCopied.has(name) ||
         (typeof info.sourceFilename === "string" &&
           wasCopiedFrom(info.sourceFilename)))
