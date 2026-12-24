@@ -9,7 +9,7 @@ import WebSocketClient from "./clients/WebSocketClient.js";
 import createSocket from "./clients/createSocket.js";
 import * as indicator from "./indicator.js";
 import configureOverlay from "./overlay.js";
-import applyUpdate from "./process-update.js";
+import applyUpdate, { isOwnBundle } from "./process-update.js";
 import { log, setLogLevel, setLogName } from "./utils/log.js";
 import ownServerUrl from "./utils/own-server-url.js";
 import reloadPage, { listenForWorkerReloads } from "./utils/reload.js";
@@ -72,6 +72,7 @@ import withToken from "./utils/with-token.js";
  * @property {string} token the secret the endpoint requires, when it requires one, put on the connection url — empty when it requires none
  * @property {boolean | "circular" | "linear"} progress show an indicator while a rebuild is in progress — `true` and `"circular"` a small badge, `"linear"` a thin bar across the top of the viewport
  * @property {boolean} lazyCompilation show which modules a build compiles because the page started using them, under lazy compilation
+ * @property {boolean} copied load the page again when a file copied to the output is new or its source changed
  */
 
 // The reporter is a singleton on the page (see `REPORTER_KEY` below). Declared
@@ -101,6 +102,7 @@ const options = {
   token: "",
   progress: true,
   lazyCompilation: true,
+  copied: true,
 };
 
 /**
@@ -562,6 +564,10 @@ function setOverrides(overrides) {
 
   if (overrides.lazyCompilation) {
     options.lazyCompilation = overrides.lazyCompilation !== "false";
+  }
+
+  if (overrides.copied) {
+    options.copied = overrides.copied !== "false";
   }
 
   if (
@@ -1056,10 +1062,16 @@ function processMessage(obj) {
         // A copied file changed, which no update carries and the hash may
         // not show: only loading the page again does. Reported as a build
         // first, as any other.
+        // Only for this page's own bundle: a client given no `name` learns it
+        // from the build whose hash is the page's.
         const changed =
-          obj.action === "built" && Array.isArray(obj.changedFiles)
+          options.copied &&
+          obj.action === "built" &&
+          Array.isArray(obj.changedFiles) &&
+          isOwnBundle(obj.name, obj.hash) === true
             ? obj.changedFiles
             : [];
+        let reloaded = false;
 
         if (changed.length > 0) {
           const files =
@@ -1071,6 +1083,7 @@ function processMessage(obj) {
             log.info(`${files} changed. Reloading...`);
             sendMessage("Reload", changed[0]);
             reloadPage();
+            reloaded = true;
 
             // A worker cannot reload itself, only ask its page to, which may
             // not happen: the update is still applied to it below.
@@ -1108,7 +1121,9 @@ function processMessage(obj) {
           // left alone it would stay on the old code. One whose hash is the
           // page's own changes nothing, whichever action carried it.
           mode === "reload" &&
-          obj.hash !== __webpack_hash__
+          obj.hash !== __webpack_hash__ &&
+          // A worker already asked its page, above.
+          !reloaded
         ) {
           log.info("App updated. Reloading...");
           reloadPage();

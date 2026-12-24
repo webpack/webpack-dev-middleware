@@ -1082,6 +1082,20 @@ describe("createHot", () => {
     expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
   });
 
+  it("keeps what a failed build changed for the build that fixes it", () => {
+    // Errors left out of the payload by the `stats` option: webpack is asked.
+    const failing = (build) => ({ ...build, hasErrors: () => true });
+    const writes = publishedAfterFirst([
+      copyingBuild(["index.html"]),
+      failing(copyingBuild(["index.html"], ["public/index.html"])),
+      copyingBuild(["index.html"], ["src/index.js"]),
+    ]);
+    const named = writes.filter((w) => w.includes('"changedFiles"'));
+
+    expect(named).toHaveLength(1);
+    expect(named[0]).toContain('"changedFiles":["index.html"]');
+  });
+
   it("does not name again what a child that did not rebuild copied", () => {
     const app = {
       ...copyingBuild(["index.html"], ["public/index.html"]),

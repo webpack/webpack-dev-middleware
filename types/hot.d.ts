@@ -242,6 +242,10 @@ type HotClientOptions = {
    */
   lazyCompilation?: boolean | undefined;
   /**
+   * load the page again when a file copied to the output is new or its source changed
+   */
+  copied?: boolean | undefined;
+  /**
    * what a build does to the page — apply the update and reload if it cannot be applied, apply it and stop with a message if it cannot, load the page again on any build that changed something, or leave the page alone
    */
   apply?: ("hmr" | "hmr-only" | "reload" | "nothing") | undefined;

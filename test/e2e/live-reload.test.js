@@ -440,6 +440,29 @@ describe("live reload (browser)", () => {
     );
   });
 
+  it("leaves the page alone for a copied file when `copied` is `false`", async () => {
+    app = await createHotApp({
+      query: "?copied=false",
+      code: acceptedApp("v1"),
+      files: { "notes.txt": "v1" },
+      copy: ["notes.txt"],
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await plantReloadMarker(page);
+
+    app.editFile("notes.txt", "v2");
+    await console_.waitFor("rebuilt in");
+    await settle();
+
+    expect(await readReloadMarker(page)).toBe(true);
+    expect(console_.messages.join("\n")).not.toContain("changed. Reloading");
+  });
+
   it("only says a copied file changed to a page that never reloads", async () => {
     app = await createHotApp({
       query: "?apply=hmr-only",

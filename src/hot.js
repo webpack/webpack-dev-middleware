@@ -50,6 +50,7 @@
  * @property {(boolean | Record<string, EXPECTED_ANY>)=} overlay show build problems and uncaught runtime errors in an overlay
  * @property {(boolean | "circular" | "linear")=} progress show an indicator while a rebuild is in progress
  * @property {boolean=} lazyCompilation show which modules a build compiles because the page started using them, under lazy compilation
+ * @property {boolean=} copied load the page again when a file copied to the output is new or its source changed
  * @property {("hmr" | "hmr-only" | "reload" | "nothing")=} apply what a build does to the page — apply the update and reload if it cannot be applied, apply it and stop with a message if it cannot, load the page again on any build that changed something, or leave the page alone
  * @property {(boolean | { retries?: number, timeout?: number })=} connect whether to connect when the entry runs, and how the connection is held open
  * @property {string=} pageParamPrefix prefix of the page-url parameters that override `apply` for a single page
@@ -632,6 +633,8 @@ function createHot(compiler, userOptions, statsOption) {
   const seenCompilations = new WeakSet();
   /** @type {Map<string, Set<string>>} the names each bundle's last build copied */
   const lastCopied = new Map();
+  /** @type {Map<string, Set<string>>} copied files a failed build changed, kept for the build that fixes it */
+  const pendingCopied = new Map();
   let valid = false;
   let closed = false;
   let lastProgressPercent = -1;
@@ -732,7 +735,8 @@ function createHot(compiler, userOptions, statsOption) {
     const bundles = toBundles(statsResult, statsOptions, statsOption).map(
       (stats, index) => {
         const payload = bundlePayload(stats, "built");
-        const { compilation } = results[index] || {};
+        const result = results[index] || {};
+        const { compilation } = result;
 
         if (!compilation || seenCompilations.has(compilation)) {
           return payload;
@@ -748,8 +752,26 @@ function createHot(compiler, userOptions, statsOption) {
 
         lastCopied.set(key, copied);
 
-        if (changed.length > 0) {
-          payload.changedFiles = changed.toSorted();
+        const pending = new Set([
+          ...(pendingCopied.get(key) || []),
+          ...changed,
+        ]);
+
+        // Asked of webpack, not read off the payload, which carries errors
+        // only when the `stats` option shows them: a failed build keeps its
+        // files for the build that fixes it, which no copied file may start.
+        if (typeof result.hasErrors === "function" && result.hasErrors()) {
+          if (pending.size > 0) {
+            pendingCopied.set(key, pending);
+          }
+
+          return payload;
+        }
+
+        pendingCopied.delete(key);
+
+        if (pending.size > 0) {
+          payload.changedFiles = [...pending].toSorted();
         }
 
         return payload;
