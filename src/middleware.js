@@ -454,6 +454,11 @@ async function getFilenameFromUrl(context, url) {
 
   const { options, stats } = context;
 
+  // None after a build that failed outright, so nothing to serve.
+  if (!stats) {
+    return;
+  }
+
   /** @type {Stats[]} */
   const allStats =
     /** @type {MultiStats} */
