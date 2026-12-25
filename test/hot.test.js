@@ -1,4 +1,5 @@
 import http from "node:http";
+import path from "node:path";
 
 import { problemLine } from "../client-src/problem";
 import createHot, {
@@ -983,6 +984,148 @@ describe("createHot", () => {
     expect(writes.some((w) => w.includes('"action":"built"'))).toBe(false);
 
     hot.close();
+  });
+
+  const CONTEXT = path.resolve("/app");
+
+  /**
+   * @param {string[]} copied the files the build copied, from `public/`
+   * @param {string[]=} modified the files that started it
+   * @returns {EXPECTED_OBJECT} fake stats of that build
+   */
+  function copyingBuild(copied, modified) {
+    return {
+      ...makeFakeStats({ hash: "same" }),
+      compilation: {
+        compiler: {
+          context: CONTEXT,
+          modifiedFiles:
+            modified &&
+            new Set(modified.map((file) => path.resolve(CONTEXT, file))),
+        },
+        getAssets: () => [
+          { name: "main.js", info: {} },
+          ...copied.map((name) => ({
+            name,
+            info: { copied: true, sourceFilename: `public/${name}` },
+          })),
+        ],
+      },
+    };
+  }
+
+  /**
+   * @param {EXPECTED_OBJECT[]} builds the builds, one after another
+   * @returns {string[]} what the second and later ones published
+   */
+  function publishedAfterFirst(builds) {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+
+    compiler.emitDone(builds[0]);
+    writes.length = 0;
+
+    for (const build of builds.slice(1)) {
+      compiler.emitInvalid();
+      compiler.emitDone(build);
+    }
+
+    hot.close();
+
+    return writes;
+  }
+
+  it("names a copied file whose source changed, though the hash did not", () => {
+    const writes = publishedAfterFirst([
+      copyingBuild(["index.html", "data.json"]),
+      copyingBuild(["index.html", "data.json"], ["public/index.html"]),
+    ]);
+
+    expect(
+      writes.some(
+        (w) =>
+          w.includes('"action":"built"') &&
+          w.includes('"changedFiles":["index.html"]'),
+      ),
+    ).toBe(true);
+  });
+
+  it("names a copied file that is new", () => {
+    const writes = publishedAfterFirst([
+      copyingBuild(["index.html"]),
+      copyingBuild(["index.html", "about.html"], ["public"]),
+    ]);
+
+    expect(
+      writes.some((w) => w.includes('"changedFiles":["about.html"]')),
+    ).toBe(true);
+  });
+
+  it("names nothing when only a module changed, whatever the build wrote", () => {
+    // A plugin may write a copied file anew on every build.
+    const writes = publishedAfterFirst([
+      copyingBuild(["index.html"]),
+      copyingBuild(["index.html"], ["src/index.js"]),
+    ]);
+
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
+  });
+
+  it("names nothing for a first build, nor one `invalidate()` started", () => {
+    const writes = publishedAfterFirst([
+      copyingBuild(["index.html"], ["public/index.html"]),
+      copyingBuild(["index.html", "extra.txt"], []),
+    ]);
+
+    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
+    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
+  });
+
+  it("keeps what a failed build changed for the build that fixes it", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
+    // Errors left out of the payload by the `stats` option: webpack is asked.
+    const failing = {
+      ...copyingBuild(["index.html"], ["public/index.html"]),
+      hasErrors: () => true,
+    };
+
+    compiler.emitDone(copyingBuild(["index.html"]));
+    writes.length = 0;
+
+    compiler.emitInvalid();
+    compiler.emitDone(failing);
+
+    const fromFailed = writes.splice(0);
+
+    compiler.emitInvalid();
+    compiler.emitDone(copyingBuild(["index.html"], ["src/index.js"]));
+
+    const fromFix = writes.splice(0);
+
+    hot.close();
+
+    expect(fromFailed.some((w) => w.includes('"changedFiles"'))).toBe(false);
+    expect(
+      fromFix.filter((w) => w.includes('"changedFiles":["index.html"]')),
+    ).toHaveLength(1);
+  });
+
+  it("does not name again what a child that did not rebuild copied", () => {
+    const app = {
+      ...copyingBuild(["index.html"], ["public/index.html"]),
+      name: "app",
+    };
+    const writes = publishedAfterFirst([
+      { stats: [{ ...copyingBuild(["index.html"]), name: "app" }] },
+      { stats: [app] },
+      // Webpack hands back the same stats for a child that did not rebuild.
+      { stats: [app] },
+    ]);
+
+    expect(writes.filter((w) => w.includes('"changedFiles"'))).toHaveLength(1);
   });
 
   it("publishes built when the bundle's hash changed", () => {
