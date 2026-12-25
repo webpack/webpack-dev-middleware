@@ -745,7 +745,7 @@ module.exports = {
 };
 ```
 
-An entry point that already has the client is left alone, so this keeps working with the default `hot.inject`. It is decided in each build, once its entries are all there, and per entry point: in a build with `landing` and `dashboard` where only `landing` has the client, `dashboard` still gets one, because they are separate pages and it would otherwise connect to nothing.
+An entry point that already has the client is left alone, so this keeps working with the default `hot.inject`. An HTML entry point, or the page [`output.html`](https://webpack.js.org/configuration/output/#outputhtml) makes for one, gets none itself: the scripts it loads are entry points of their own, and they get it, also when [`hot.entries`](#hotentries) names the page. It is decided in each build, once its entries are all there, and per entry point: in a build with `landing` and `dashboard` where only `landing` has the client, `dashboard` still gets one, because they are separate pages and it would otherwise connect to nothing.
 
 The client is recognized by the file an entry resolves to, so an `entry` function, an alias, a loader and the entries other plugins add are all seen as they are, and by the request `webpack-dev-middleware/client` (with or without a query), for an entry that is compiled lazily. Your own `./src/client/index.js` is your own file. A client imported from inside your own code rather than listed as an entry is not seen, and gets a second copy; `hot.inject: "plugin"` is the way out.
 
