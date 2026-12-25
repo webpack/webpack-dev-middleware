@@ -1689,8 +1689,68 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     }
 
     const names = [...compilation.entries.keys()];
+    // An HTML entry point — `entry: "./index.html"`, or the page
+    // `output.html` makes for one — is a page, not code: the scripts it loads
+    // are entry points of their own, and those get the client. Given one, the
+    // page would emit a script under the name its own script already has.
+    const pages = new Set(
+      names.filter((name) => {
+        const { dependencies } = /** @type {EXPECTED_ANY} */ (
+          compilation.entries.get(name)
+        );
+
+        return (
+          dependencies.length > 0 &&
+          dependencies.every((/** @type {EXPECTED_ANY} */ dependency) => {
+            const module = /** @type {EXPECTED_ANY} */ (
+              compilation.moduleGraph.getModule(dependency)
+            );
+
+            return (
+              Boolean(module) &&
+              typeof module.type === "string" &&
+              module.type.startsWith("html")
+            );
+          })
+        );
+      }),
+    );
+    // A page `hot.entries` chooses hands the choice to the scripts it loads.
+    /** @type {Set<string>} */
+    const pageScripts = new Set();
+
+    if (entries !== undefined) {
+      for (const page of pages) {
+        if (!wanted(page)) {
+          continue;
+        }
+
+        for (const dependency of /** @type {EXPECTED_ANY} */ (
+          compilation.entries.get(page)
+        ).dependencies) {
+          const module = /** @type {EXPECTED_ANY} */ (
+            compilation.moduleGraph.getModule(dependency)
+          );
+          const htmlEntries =
+            module && module.buildInfo && module.buildInfo.htmlEntries;
+
+          for (const kind of ["script", "script-module"]) {
+            for (const script of (htmlEntries && htmlEntries[kind]) || []) {
+              if (script && typeof script.entryName === "string") {
+                pageScripts.add(script.entryName);
+              }
+            }
+          }
+        }
+      }
+    }
+
     const withoutClient = entriesWithoutClient(compilation);
-    const missing = withoutClient && withoutClient.filter(wanted);
+    const missing =
+      withoutClient &&
+      withoutClient.filter(
+        (name) => !pages.has(name) && (wanted(name) || pageScripts.has(name)),
+      );
     // No entry point at all, as with `entry: {}`, is one without the client
     // too: it goes in as an entry every entry point gets, as an entry a plugin
     // adds later would.
