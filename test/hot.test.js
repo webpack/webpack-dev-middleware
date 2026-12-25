@@ -1083,17 +1083,34 @@ describe("createHot", () => {
   });
 
   it("keeps what a failed build changed for the build that fixes it", () => {
+    const compiler = makeFakeCompiler();
+    const hot = createHot(compiler, {});
+    const { writes } = attachClient({ handler: hot.handle });
     // Errors left out of the payload by the `stats` option: webpack is asked.
-    const failing = (build) => ({ ...build, hasErrors: () => true });
-    const writes = publishedAfterFirst([
-      copyingBuild(["index.html"]),
-      failing(copyingBuild(["index.html"], ["public/index.html"])),
-      copyingBuild(["index.html"], ["src/index.js"]),
-    ]);
-    const named = writes.filter((w) => w.includes('"changedFiles"'));
+    const failing = {
+      ...copyingBuild(["index.html"], ["public/index.html"]),
+      hasErrors: () => true,
+    };
 
-    expect(named).toHaveLength(1);
-    expect(named[0]).toContain('"changedFiles":["index.html"]');
+    compiler.emitDone(copyingBuild(["index.html"]));
+    writes.length = 0;
+
+    compiler.emitInvalid();
+    compiler.emitDone(failing);
+
+    const fromFailed = writes.splice(0);
+
+    compiler.emitInvalid();
+    compiler.emitDone(copyingBuild(["index.html"], ["src/index.js"]));
+
+    const fromFix = writes.splice(0);
+
+    hot.close();
+
+    expect(fromFailed.some((w) => w.includes('"changedFiles"'))).toBe(false);
+    expect(
+      fromFix.filter((w) => w.includes('"changedFiles":["index.html"]')),
+    ).toHaveLength(1);
   });
 
   it("does not name again what a child that did not rebuild copied", () => {

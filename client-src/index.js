@@ -1062,13 +1062,14 @@ function processMessage(obj) {
         // A copied file changed, which no update carries and the hash may
         // not show: only loading the page again does. Reported as a build
         // first, as any other.
-        // Only for this page's own bundle: a client given no `name` learns it
-        // from the build whose hash is the page's.
+        // Only for this page's own bundle: a client given a `name` knows it
+        // (a sibling's left above); one given none learns it from the build
+        // whose hash is the page's.
         const changed =
           options.copied &&
           obj.action === "built" &&
           Array.isArray(obj.changedFiles) &&
-          isOwnBundle(obj.name, obj.hash) === true
+          (Boolean(options.name) || isOwnBundle(obj.name, obj.hash) === true)
             ? obj.changedFiles
             : [];
         let reloaded = false;
