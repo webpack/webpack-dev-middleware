@@ -75,4 +75,41 @@ describe("a build that fails outright", () => {
       done();
     });
   });
+
+  it("passes a server-side rendering request on as an error", async () => {
+    const compiler = webpack({
+      ...webpackConfig,
+      infrastructureLogging: { level: "none" },
+      plugins: [failingPlugin],
+    });
+
+    instance = middleware(compiler, { serverSideRender: true });
+
+    const app = connect();
+    const render = jest.fn((req, res) => res.end("rendered"));
+
+    app.use(instance);
+    app.use(render);
+
+    const response = await request(app).get("/");
+
+    expect(response.statusCode).toBe(500);
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stats of a build a later 'done' tap fails", (done) => {
+    const compiler = webpack({
+      ...webpackConfig,
+      infrastructureLogging: { level: "none" },
+    });
+
+    instance = middleware(compiler);
+    compiler.hooks.done.tap("throwing", () => {
+      throw new Error("A later 'done' tap failed");
+    });
+    instance.waitUntilValid((stats) => {
+      expect(stats).toBeDefined();
+      done();
+    });
+  });
 });

@@ -905,6 +905,12 @@ function wdm(compiler, options = {}, isPlugin = false) {
    * @returns {void}
    */
   const failed = () => {
+    // A `done` tap that throws fails a build `done` already finished: its
+    // stats stand, and are delivered as scheduled.
+    if (context.state) {
+      return;
+    }
+
     context.state = true;
     context.stats = undefined;
 

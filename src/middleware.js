@@ -695,6 +695,19 @@ function wrapper(context) {
         ready(
           context,
           () => {
+            // A build that failed outright left no stats to render with.
+            if (!context.stats) {
+              resolve(
+                next(
+                  err ||
+                    new Error(
+                      "The webpack build failed, so there is nothing to render",
+                    ),
+                ),
+              );
+              return;
+            }
+
             setState(res, "webpack", { devMiddleware: context });
             resolve(next(err));
           },
