@@ -1639,9 +1639,10 @@ const HOT_PLUGIN_NAME = "webpack-dev-middleware";
  * source types, yet builds JavaScript; one whose types follow the modules that
  * import it, as a stylesheet's do, may hold stale ones when a rebuild keeps it.
  * @param {EXPECTED_ANY} module module
+ * @param {EXPECTED_ANY} moduleGraph the compilation's module graph
  * @returns {boolean} true unless it surely builds none
  */
-function buildsJavaScript(module) {
+function buildsJavaScript(module, moduleGraph) {
   // Rspack's modules have no source types to read.
   if (typeof module.getSourceTypes !== "function") {
     return true;
@@ -1661,7 +1662,27 @@ function buildsJavaScript(module) {
       ? module.getSourceBasicTypes()
       : module.getSourceTypes();
 
-  return types.has("javascript");
+  if (types.has("javascript")) {
+    return true;
+  }
+
+  if (typeof module.getReferencedSourceTypes === "function") {
+    return false;
+  }
+
+  // Before webpack 5.108 such types stay cached across rebuilds: a script
+  // importing the module, not a stylesheet, means it builds JavaScript now.
+  for (const { originModule } of moduleGraph.getIncomingConnections(module)) {
+    if (
+      originModule &&
+      !String(originModule.type).startsWith("css") &&
+      originModule.getSourceTypes().has("javascript")
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -1777,7 +1798,10 @@ function addClientPerCompilation(compiler, entry, report, entries) {
               compilation.moduleGraph.getModule(dependency)
             );
 
-            return Boolean(module) && !buildsJavaScript(module);
+            return (
+              Boolean(module) &&
+              !buildsJavaScript(module, compilation.moduleGraph)
+            );
           })
         );
       }),

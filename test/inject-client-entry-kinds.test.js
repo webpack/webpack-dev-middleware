@@ -436,7 +436,10 @@ describe("adding the client to each kind of entry point", () => {
   let context;
 
   beforeEach(() => {
-    context = fs.mkdtempSync(path.join(os.tmpdir(), "wdm-entry-kinds-"));
+    // macOS links the temp directory elsewhere; the watcher reports real paths.
+    context = fs.mkdtempSync(
+      path.join(fs.realpathSync.native(os.tmpdir()), "wdm-entry-kinds-"),
+    );
 
     for (const [name, source] of Object.entries(FILES)) {
       fs.writeFileSync(path.join(context, name), source);
@@ -649,11 +652,13 @@ describe("adding the client to each kind of entry point", () => {
     let sawChange = false;
 
     compiler.hooks.watchRun.tap("test", () => {
-      sawChange = Boolean(
+      // Match by ending too, in case the watcher reports a linked path.
+      sawChange =
         written &&
-        compiler.modifiedFiles &&
-        compiler.modifiedFiles.has(changed),
-      );
+        [...(compiler.modifiedFiles || [])].some(
+          (/** @type {string} */ modified) =>
+            modified === changed || modified.endsWith(`${path.sep}${file}`),
+        );
     });
 
     return new Promise((resolve, reject) => {
@@ -737,15 +742,40 @@ describe("adding the client to each kind of entry point", () => {
 
   // A stylesheet's source types follow the modules importing it, and webpack
   // keeps them cached while the stylesheet itself is unchanged.
-  it("gives a stylesheet's entry point the client once a script imports its exports", async () => {
-    const { compiler, compilation } = await rebuild(
-      { entry: { style: "./themed.module.css", app: "./a.js" } },
-      "a.js",
-      'import * as theme from "./themed.module.css";\nconsole.log(theme);',
-    );
+  // Webpack before 5.108 has no fresh types to read: hiding them emulates it.
+  it.each([
+    ["", false],
+    [", without fresh source types", true],
+  ])(
+    "gives a stylesheet's entry point the client once a script imports its exports%s",
+    async (_title, hideFreshTypes) => {
+      const { prototype } = webpack.NormalModule;
+      const own = Object.getOwnPropertyDescriptor(
+        prototype,
+        "getReferencedSourceTypes",
+      );
 
-    expect(compilation.errors).toStrictEqual([]);
-    expect(Object.keys(compilation.assets)).toContain("style.js");
-    expectOneClientWhereScriptsRun(compiler, compilation);
-  });
+      if (hideFreshTypes) {
+        prototype.getReferencedSourceTypes = undefined;
+      }
+
+      try {
+        const { compiler, compilation } = await rebuild(
+          { entry: { style: "./themed.module.css", app: "./a.js" } },
+          "a.js",
+          'import * as theme from "./themed.module.css";\nconsole.log(theme);',
+        );
+
+        expect(compilation.errors).toStrictEqual([]);
+        expect(Object.keys(compilation.assets)).toContain("style.js");
+        expectOneClientWhereScriptsRun(compiler, compilation);
+      } finally {
+        if (own) {
+          Object.defineProperty(prototype, "getReferencedSourceTypes", own);
+        } else {
+          delete prototype.getReferencedSourceTypes;
+        }
+      }
+    },
+  );
 });
