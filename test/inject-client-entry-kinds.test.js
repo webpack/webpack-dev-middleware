@@ -28,6 +28,7 @@ const FILES = {
   "imports-style.js": 'import "./style.css";\nconsole.log("styled");',
   "style.css": "body { color: red; }",
   "other.css": "p { color: blue; }",
+  "uses-image.css": 'body { background: url("./image.svg"); }',
   "themed.module.css": ".title { color: green; }",
   "image.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
   "text.txt": "text",
@@ -81,6 +82,10 @@ const SCENARIOS = [
     { entry: { app: "./a.js", style: "./style.css" } },
   ],
   ["an asset", { entry: "./image.svg" }],
+  [
+    "an asset a stylesheet uses",
+    { entry: { image: "./image.svg", style: "./uses-image.css" } },
+  ],
   ["an inline asset", { entry: { app: "./a.js", text: "./text.txt" } }],
   ["JSON", { entry: "./data.json" }],
   ["a page loading a script", { entry: "./page.html" }],
@@ -468,10 +473,10 @@ describe("adding the client to each kind of entry point", () => {
 
   /**
    * @param {EXPECTED_ANY} config webpack configuration
-   * @param {{ client?: boolean, hot?: EXPECTED_ANY }=} options with the client injected, or `HotModuleReplacementPlugin` alone
+   * @param {{ client?: boolean, hot?: EXPECTED_ANY, log?: EXPECTED_ANY }=} options with the client injected, or `HotModuleReplacementPlugin` alone
    * @returns {EXPECTED_ANY} a compiler writing to memory
    */
-  function create(config, { client = true, hot = HOT } = {}) {
+  function create(config, { client = true, hot = HOT, log = logger } = {}) {
     const compiler = webpack({
       mode: "development",
       devtool: false,
@@ -488,7 +493,7 @@ describe("adding the client to each kind of entry point", () => {
     compiler.outputFileSystem = createFsFromVolume(new Volume());
 
     if (client) {
-      injectHotClient([compiler], hot, logger);
+      injectHotClient([compiler], hot, log);
     } else {
       new webpack.HotModuleReplacementPlugin().apply(compiler);
     }
@@ -653,6 +658,23 @@ describe("adding the client to each kind of entry point", () => {
     expect(compilation.errors).toStrictEqual([]);
     expect(compilation.getAsset("style.js")).toBeUndefined();
     expectOneClientWhereScriptsRun(compiler, compilation);
+  });
+
+  // No client is left without the token: none was meant to be there.
+  it("says nothing about a token when only stylesheets and assets are built", async () => {
+    /** @type {string[]} */
+    const warnings = [];
+    const compiler = create(
+      { entry: { style: "./style.css", image: "./image.svg" } },
+      {
+        hot: { ...HOT, token: "a-token" },
+        log: { ...logger, warn: (message) => warnings.push(message) },
+      },
+    );
+    const compilation = await build(compiler);
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(warnings).toStrictEqual([]);
   });
 
   it("gives a stylesheet a script depending on holds the runtime its script", async () => {

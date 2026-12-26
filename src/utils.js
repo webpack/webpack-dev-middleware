@@ -1639,8 +1639,10 @@ const HOT_PLUGIN_NAME = "webpack-dev-middleware";
 const NON_SCRIPT_SOURCE_TYPES = new Set([
   "css",
   "css-import",
+  "css-text",
   "css-url",
   "asset",
+  "asset-url",
 ]);
 
 /**
@@ -1890,7 +1892,11 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     if (entry === undefined || !needsClient) {
       if (entry === undefined && needsClient) {
         report.cannotAdd();
-      } else if (entry !== undefined && names.length > 0) {
+      } else if (
+        entry !== undefined &&
+        // A stylesheet or an asset is left without on purpose.
+        names.some((name) => !withoutScript.has(name))
+      ) {
         report.nothingAdded();
       }
 
