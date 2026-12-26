@@ -1542,6 +1542,7 @@ Required: `No`
 
 A function executed when the bundle becomes valid.
 If the bundle is valid at the time of calling, the callback is executed immediately.
+After a build that fails outright (webpack reports an error rather than a build with errors), it is called with no stats, so it does not wait for a build that never comes.
 
 ```js
 const express = require("express");
