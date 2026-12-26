@@ -56,7 +56,46 @@ module.exports.hrtime = function hrtime(previous) {
   },
 };
 
-const REQUIRE = /require\("([^"]+)"\)/g;
+const REQUIRE = /require\((["'])([^"']+)\1\)/g;
+
+/**
+ * @param {string} text text to match literally
+ * @returns {string} it as a regular expression source
+ */
+function escapeRegExp(text) {
+  return text.replaceAll(/[$()*+.?[\\\]^{|}]/g, "\\$&");
+}
+
+/**
+ * Fails unless every require of `request` in `source` takes, by destructuring,
+ * only names the stand-in gives.
+ * @param {string} source a webpack module, as webpack wrote it
+ * @param {string} request what it requires a stand-in with
+ * @param {{ names: string[] }} standIn the stand-in
+ * @param {string} message the error to fail with
+ */
+function checkStandInImports(source, request, standIn, message) {
+  const quoted = `(["'])${escapeRegExp(request)}\\1`;
+  const requires = source.match(new RegExp(`require\\(${quoted}\\)`, "g"));
+  const imports = [
+    ...source.matchAll(
+      new RegExp(
+        `const\\s*\\{([^}]+)\\}\\s*=\\s*require\\(${quoted.replace("\\1", "\\2")}\\)`,
+        "g",
+      ),
+    ),
+  ];
+  const names = imports.flatMap((imported) =>
+    imported[1].split(",").map((name) => name.split(":")[0].trim()),
+  );
+
+  if (
+    imports.length !== (requires || []).length ||
+    names.some((name) => !standIn.names.includes(name))
+  ) {
+    throw new Error(message);
+  }
+}
 
 // Afresh, so no copy a former webpack needed is left behind.
 await rm(OUT, { recursive: true, force: true });
@@ -113,44 +152,44 @@ for (let index = 0; index < queue.length; index++) {
   // `.cjs`, because `client/` is marked as ES modules and these are not; each
   // require between them has to name the renamed file. A page has nothing to
   // load any other require with.
-  const code = /** @type {string} */ (result && result.code).replaceAll(
-    REQUIRE,
-    (_match, request) => {
-      if (!request.startsWith(".")) {
-        throw new Error(
-          `webpack/lib/${module} requires "${request}", which a page cannot load`,
-        );
-      }
+  const transformed = /** @type {string} */ (result && result.code);
 
-      const required = path
-        .relative(WEBPACK_LIB, path.resolve(path.dirname(file), request))
-        .split(path.sep)
-        .join("/");
-      const target = required.endsWith(".js") ? required : `${required}.js`;
-      const targetStandIn =
-        STAND_INS[/** @type {keyof typeof STAND_INS} */ (target)];
+  // One this script cannot follow, such as `require(name)`, fails as well.
+  if (
+    (transformed.match(/\brequire\(/g) || []).length !==
+    (transformed.match(REQUIRE) || []).length
+  ) {
+    throw new Error(
+      `webpack/lib/${module} has a require this script cannot follow`,
+    );
+  }
 
-      if (targetStandIn) {
-        const imported = new RegExp(
-          `const \\{([^}]+)\\} = require\\("${request.replaceAll(".", "\\.")}"\\)`,
-        ).exec(original);
-        const names = imported
-          ? imported[1].split(",").map((name) => name.trim())
-          : [];
+  const code = transformed.replaceAll(REQUIRE, (_match, _quote, request) => {
+    if (!request.startsWith(".")) {
+      throw new Error(
+        `webpack/lib/${module} requires "${request}", which a page cannot load`,
+      );
+    }
 
-        if (
-          !imported ||
-          names.some((name) => !targetStandIn.names.includes(name))
-        ) {
-          throw new Error(
-            `webpack/lib/${module} asks webpack/lib/${target} for more than its stand-in gives: ${targetStandIn.names.join(", ")}`,
-          );
-        }
-      }
+    const required = path
+      .relative(WEBPACK_LIB, path.resolve(path.dirname(file), request))
+      .split(path.sep)
+      .join("/");
+    const target = required.endsWith(".js") ? required : `${required}.js`;
+    const targetStandIn =
+      STAND_INS[/** @type {keyof typeof STAND_INS} */ (target)];
 
-      return `require("./${copyName(target)}")`;
-    },
-  );
+    if (targetStandIn) {
+      checkStandInImports(
+        original,
+        request,
+        targetStandIn,
+        `webpack/lib/${module} asks webpack/lib/${target} for more than its stand-in gives: ${targetStandIn.names.join(", ")}`,
+      );
+    }
+
+    return `require("./${copyName(target)}")`;
+  });
 
   await writeFile(path.join(OUT, copyName(module)), `${header}${code}\n`);
 }
