@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { transformFileAsync } from "@babel/core";
+import { parse } from "acorn";
 
 // Not `import.meta.dirname`: this package supports node.js 20.9, which does not
 // have it.
@@ -56,14 +57,62 @@ module.exports.hrtime = function hrtime(previous) {
   },
 };
 
-const REQUIRE = /require\((["'])([^"']+)\1\)/g;
-
 /**
- * @param {string} text text to match literally
- * @returns {string} it as a regular expression source
+ * Every use of `require` in a module's code, comments and strings aside. Each
+ * must be a call with one string, or the module fails the build.
+ * @param {string} source a module's code
+ * @param {string} message the error to fail with
+ * @returns {{ call: EXPECTED_ANY, parent: EXPECTED_ANY }[]} the calls, in order
  */
-function escapeRegExp(text) {
-  return text.replaceAll(/[$()*+.?[\\\]^{|}]/g, "\\$&");
+function findRequires(source, message) {
+  /** @type {{ call: EXPECTED_ANY, parent: EXPECTED_ANY }[]} */
+  const calls = [];
+
+  /**
+   * @param {EXPECTED_ANY} node a syntax node
+   * @param {EXPECTED_ANY[]} parents its ancestors, nearest last
+   */
+  function visit(node, parents) {
+    const parent = parents.at(-1) || {};
+
+    // A property named `require`, as in `a.require` or `{ require: a }`, is
+    // not the function.
+    const isPropertyName =
+      (parent.type === "MemberExpression" && parent.property === node) ||
+      (parent.type === "Property" && parent.key === node);
+
+    if (
+      node.type === "Identifier" &&
+      node.name === "require" &&
+      (!isPropertyName || parent.computed)
+    ) {
+      const [argument] = parent.arguments || [];
+
+      if (
+        parent.type !== "CallExpression" ||
+        parent.callee !== node ||
+        parent.arguments.length !== 1 ||
+        argument.type !== "Literal" ||
+        typeof argument.value !== "string"
+      ) {
+        throw new Error(message);
+      }
+
+      calls.push({ call: parent, parent: parents.at(-2) });
+    }
+
+    for (const value of Object.values(node)) {
+      for (const child of Array.isArray(value) ? value : [value]) {
+        if (child && typeof child.type === "string") {
+          visit(child, [...parents, node]);
+        }
+      }
+    }
+  }
+
+  visit(parse(source, { ecmaVersion: "latest", sourceType: "script" }), []);
+
+  return calls.toSorted((a, b) => a.call.start - b.call.start);
 }
 
 /**
@@ -75,25 +124,28 @@ function escapeRegExp(text) {
  * @param {string} message the error to fail with
  */
 function checkStandInImports(source, request, standIn, message) {
-  const quoted = `(["'])${escapeRegExp(request)}\\1`;
-  const requires = source.match(new RegExp(`require\\(${quoted}\\)`, "g"));
-  const imports = [
-    ...source.matchAll(
-      new RegExp(
-        `const\\s*\\{([^}]+)\\}\\s*=\\s*require\\(${quoted.replace("\\1", "\\2")}\\)`,
-        "g",
-      ),
-    ),
-  ];
-  const names = imports.flatMap((imported) =>
-    imported[1].split(",").map((name) => name.split(":", 1)[0].trim()),
-  );
+  for (const { call, parent } of findRequires(source, message)) {
+    if (call.arguments[0].value !== request) {
+      continue;
+    }
 
-  if (
-    imports.length !== (requires || []).length ||
-    names.some((name) => !standIn.names.includes(name))
-  ) {
-    throw new Error(message);
+    const pattern =
+      parent && parent.type === "VariableDeclarator" && parent.init === call
+        ? parent.id
+        : undefined;
+
+    if (
+      !pattern ||
+      pattern.type !== "ObjectPattern" ||
+      pattern.properties.some(
+        (/** @type {EXPECTED_ANY} */ property) =>
+          property.type !== "Property" ||
+          property.computed ||
+          !standIn.names.includes(property.key.name),
+      )
+    ) {
+      throw new Error(message);
+    }
   }
 }
 
@@ -155,16 +207,16 @@ for (let index = 0; index < queue.length; index++) {
   const transformed = /** @type {string} */ (result && result.code);
 
   // One this script cannot follow, such as `require(name)`, fails as well.
-  if (
-    (transformed.match(/\brequire\(/g) || []).length !==
-    (transformed.match(REQUIRE) || []).length
-  ) {
-    throw new Error(
-      `webpack/lib/${module} has a require this script cannot follow`,
-    );
-  }
+  const calls = findRequires(
+    transformed,
+    `webpack/lib/${module} has a require this script cannot follow`,
+  );
+  let code = transformed;
 
-  const code = transformed.replaceAll(REQUIRE, (_match, _quote, request) => {
+  // From the last, so the positions of those before stay right.
+  for (const { call } of calls.toReversed()) {
+    const request = call.arguments[0].value;
+
     if (!request.startsWith(".")) {
       throw new Error(
         `webpack/lib/${module} requires "${request}", which a page cannot load`,
@@ -188,8 +240,8 @@ for (let index = 0; index < queue.length; index++) {
       );
     }
 
-    return `require("./${copyName(target)}")`;
-  });
+    code = `${code.slice(0, call.start)}require("./${copyName(target)}")${code.slice(call.end)}`;
+  }
 
   await writeFile(path.join(OUT, copyName(module)), `${header}${code}\n`);
 }
