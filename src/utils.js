@@ -1826,7 +1826,7 @@ function addClientPerCompilation(compiler, entry, report, entries) {
       ]);
     const withoutScript = new Set(
       names.filter((name) => {
-        const { dependencies, includeDependencies = [] } =
+        const { dependencies, includeDependencies } =
           /** @type {EXPECTED_ANY} */ (compilation.entries.get(name));
 
         return (
@@ -2353,6 +2353,7 @@ module.exports = {
   CORS_LOCAL_ORIGINS,
   HOT_DEFAULT_TOKEN,
   applyCors,
+  buildsJavaScript,
   clientQuery,
   createMimeTypes,
   createMultipartByteranges,
