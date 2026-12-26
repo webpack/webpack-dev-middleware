@@ -897,6 +897,41 @@ function wdm(compiler, options = {}, isPlugin = false) {
   compiler.hooks.invalid.tap(PLUGIN_NAME, invalid);
   compiler.hooks.done.tap(PLUGIN_NAME, done);
 
+  // A build that fails outright (an error passed to the watch callback, not
+  // one in the stats) calls no `done`, so the requests waiting on it would
+  // wait forever. They are let through to what the output holds instead, and
+  // the next build starts the wait again.
+  /**
+   * @returns {void}
+   */
+  const failed = () => {
+    // A `done` tap that throws fails a build `done` already finished: its
+    // stats stand, and are delivered as scheduled.
+    if (context.state) {
+      return;
+    }
+
+    context.state = true;
+    context.stats = undefined;
+
+    const { callbacks } = context;
+
+    context.callbacks = [];
+
+    for (const callback of callbacks) {
+      callback(undefined);
+    }
+  };
+
+  for (const failingCompiler of isMultipleCompiler(compiler)
+    ? compiler.compilers
+    : [compiler]) {
+    /** @type {Compiler} */ (failingCompiler).hooks.failed.tap(
+      PLUGIN_NAME,
+      failed,
+    );
+  }
+
   if (options.hot) {
     context.hot = createHot(
       compiler,
