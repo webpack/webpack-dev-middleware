@@ -94,12 +94,25 @@ async function createEntryApp({ files, config, scriptsOf = [] }) {
 
   app.use(instance);
 
-  const server = await new Promise((resolve, reject) => {
-    const created = app.listen(0);
+  /** @type {EXPECTED_ANY} */
+  let server;
 
-    created.once("listening", () => resolve(created));
-    created.once("error", reject);
-  });
+  try {
+    server = await new Promise((resolve, reject) => {
+      const created = app.listen(0);
+
+      created.once("listening", () => resolve(created));
+      created.once("error", reject);
+    });
+  } catch (error) {
+    // Nothing gets the handle to close, so stop the watcher here.
+    await new Promise((resolve) => {
+      instance.close(resolve);
+    });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+
+    throw error;
+  }
 
   await new Promise((resolve) => {
     instance.waitUntilValid(resolve);

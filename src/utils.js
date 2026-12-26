@@ -1635,6 +1635,36 @@ function entriesWithoutClient(compilation) {
 const HOT_PLUGIN_NAME = "webpack-dev-middleware";
 
 /**
+ * Whether a module builds JavaScript. A shared or remote module names its own
+ * source types, yet builds JavaScript; one whose types follow the modules that
+ * import it, as a stylesheet's do, may hold stale ones when a rebuild keeps it.
+ * @param {EXPECTED_ANY} module module
+ * @returns {boolean} true unless it surely builds none
+ */
+function buildsJavaScript(module) {
+  // Rspack's modules have no source types to read.
+  if (typeof module.getSourceTypes !== "function") {
+    return true;
+  }
+
+  const referenced =
+    typeof module.getReferencedSourceTypes === "function"
+      ? module.getReferencedSourceTypes()
+      : undefined;
+
+  if (referenced) {
+    return referenced.has("javascript");
+  }
+
+  const types =
+    typeof module.getSourceBasicTypes === "function"
+      ? module.getSourceBasicTypes()
+      : module.getSourceTypes();
+
+  return types.has("javascript");
+}
+
+/**
  * Add the client to a compiler's entry points that lack it, decided for each
  * build once its entries are all there: an `entry` function, an alias and the
  * entries other plugins add are seen as they are, not guessed from the
@@ -1747,12 +1777,7 @@ function addClientPerCompilation(compiler, entry, report, entries) {
               compilation.moduleGraph.getModule(dependency)
             );
 
-            // Rspack's modules have no source types to read.
-            return (
-              Boolean(module) &&
-              typeof module.getSourceTypes === "function" &&
-              !module.getSourceTypes().has("javascript")
-            );
+            return Boolean(module) && !buildsJavaScript(module);
           })
         );
       }),

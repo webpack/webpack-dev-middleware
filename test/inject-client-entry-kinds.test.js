@@ -28,6 +28,7 @@ const FILES = {
   "imports-style.js": 'import "./style.css";\nconsole.log("styled");',
   "style.css": "body { color: red; }",
   "other.css": "p { color: blue; }",
+  "themed.module.css": ".title { color: green; }",
   "image.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
   "text.txt": "text",
   "data.json": '{ "a": 1 }',
@@ -161,6 +162,36 @@ const SCENARIOS = [
         shared: "./shared.js",
         page: { import: "./page.html", dependOn: "shared" },
       },
+    },
+  ],
+  [
+    // Its module names its own source types, yet builds JavaScript.
+    "an entry point resolving to a shared module",
+    {
+      entry: { app: "shared-lib" },
+      plugins: [
+        new webpack.sharing.ConsumeSharedPlugin({
+          consumes: {
+            "shared-lib": {
+              import: "./a.js",
+              eager: true,
+              requiredVersion: false,
+            },
+          },
+        }),
+      ],
+    },
+  ],
+  [
+    "an entry point resolving to a remote module",
+    {
+      entry: { app: "remote/thing" },
+      plugins: [
+        new webpack.container.ContainerReferencePlugin({
+          remoteType: "var",
+          remotes: { remote: "remoteContainer" },
+        }),
+      ],
     },
   ],
   [
@@ -601,6 +632,63 @@ describe("adding the client to each kind of entry point", () => {
       '<!doctype html><html><head><title>page, edited</title></head><body><script src="./a.js"></script></body></html>',
   };
 
+  /**
+   * Builds in watch mode, writes `source` to `file`, and waits for the rebuild.
+   * @param {EXPECTED_ANY} config webpack configuration
+   * @param {string} file the file to change
+   * @param {string} source its new content
+   * @returns {Promise<{ compiler: EXPECTED_ANY, compilation: EXPECTED_ANY }>} the compiler and its rebuild
+   */
+  function rebuild(config, file, source) {
+    const compiler = create(config);
+    const changed = path.join(context, file);
+    let builds = 0;
+    let written = false;
+    // The fixtures were written just before, so the watcher may rebuild once
+    // for them first: wait for a run that started after the change and saw it.
+    let sawChange = false;
+
+    compiler.hooks.watchRun.tap("test", () => {
+      sawChange = Boolean(
+        written &&
+        compiler.modifiedFiles &&
+        compiler.modifiedFiles.has(changed),
+      );
+    });
+
+    return new Promise((resolve, reject) => {
+      const watching = compiler.watch(
+        {},
+        (
+          /** @type {Error | null} */ error,
+          /** @type {EXPECTED_ANY} */ stats,
+        ) => {
+          if (error) {
+            watching.close(() => reject(error));
+
+            return;
+          }
+
+          builds++;
+
+          if (builds === 1) {
+            // Past the watcher's start, so the change is seen as one.
+            setTimeout(() => {
+              if (fs.existsSync(context)) {
+                fs.writeFileSync(changed, source);
+                written = true;
+              }
+            }, 300);
+          } else if (sawChange) {
+            watching.close(() =>
+              resolve({ compiler, compilation: stats.compilation }),
+            );
+          }
+        },
+      );
+    });
+  }
+
   // What editing each file a build reads does across a rebuild.
   describe.each([
     [
@@ -640,49 +728,24 @@ describe("adding the client to each kind of entry point", () => {
         /** @type {Record<string, string>} */ (EDITS)[file],
       ]),
     )("keeps one client after %s changes", async (file, source) => {
-      const compiler = create(config);
-      /** @type {EXPECTED_ANY[]} */
-      const builds = [];
+      const { compiler, compilation } = await rebuild(config, file, source);
 
-      await new Promise((resolve, reject) => {
-        const watching = compiler.watch(
-          {},
-          (
-            /** @type {Error | null} */ error,
-            /** @type {EXPECTED_ANY} */ stats,
-          ) => {
-            if (error) {
-              watching.close(() => reject(error));
-
-              return;
-            }
-
-            builds.push(stats.compilation);
-
-            if (builds.length === 1) {
-              // Past the watcher's start, so the change is seen as one.
-              setTimeout(() => {
-                if (fs.existsSync(context)) {
-                  fs.writeFileSync(path.join(context, file), source);
-                }
-              }, 300);
-            } else {
-              try {
-                expect(stats.compilation.errors).toStrictEqual([]);
-                expectOneClientWhereScriptsRun(compiler, stats.compilation);
-              } catch (err) {
-                watching.close(() => reject(err));
-
-                return;
-              }
-
-              watching.close(resolve);
-            }
-          },
-        );
-      });
-
-      expect(builds).toHaveLength(2);
+      expect(compilation.errors).toStrictEqual([]);
+      expectOneClientWhereScriptsRun(compiler, compilation);
     });
+  });
+
+  // A stylesheet's source types follow the modules importing it, and webpack
+  // keeps them cached while the stylesheet itself is unchanged.
+  it("gives a stylesheet's entry point the client once a script imports its exports", async () => {
+    const { compiler, compilation } = await rebuild(
+      { entry: { style: "./themed.module.css", app: "./a.js" } },
+      "a.js",
+      'import * as theme from "./themed.module.css";\nconsole.log(theme);',
+    );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(Object.keys(compilation.assets)).toContain("style.js");
+    expectOneClientWhereScriptsRun(compiler, compilation);
   });
 });
