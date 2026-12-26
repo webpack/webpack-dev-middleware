@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.9.2
+
+### Patch Changes
+
+- Answer the requests waiting on a build that fails outright (an error passed to the watch callback rather than one in the stats, such as `Conflict: Multiple chunks emit assets to the same filename`) instead of leaving them, and `waitUntilValid` callbacks, waiting forever. They are passed on, since there is nothing to serve, and the next build starts the wait again. (by [@alexander-akait](https://github.com/alexander-akait) in [#2559](https://github.com/webpack/webpack-dev-middleware/pull/2559))
+
+- Give the hot client to the scripts an HTML entry point loads rather than to the page itself, also when `hot.entries` names the page. With `output.html`, the client added to the page made it emit a script under the name its own script already had, and the first build never finished. (by [@alexander-akait](https://github.com/alexander-akait) in [#2557](https://github.com/webpack/webpack-dev-middleware/pull/2557))
+
 ## 8.9.1
 
 ### Patch Changes
