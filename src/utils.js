@@ -1715,6 +1715,48 @@ function addClientPerCompilation(compiler, entry, report, entries) {
         );
       }),
     );
+    // An entry point another one depends on holds the runtime they share.
+    /** @type {Set<string>} */
+    const dependedOn = new Set();
+
+    for (const name of names) {
+      const { dependOn } = /** @type {EXPECTED_ANY} */ (
+        compilation.entries.get(name)
+      ).options;
+
+      for (const base of dependOn || []) {
+        dependedOn.add(base);
+      }
+    }
+
+    // An entry point that builds no JavaScript — a stylesheet, as `.css` or
+    // the one a page links, or an asset — has no script for a page to load,
+    // and given the client it would emit one nobody loads. One that others
+    // depend on still gets it: their runtime is in its script.
+    const withoutScript = new Set(
+      names.filter((name) => {
+        const { dependencies } = /** @type {EXPECTED_ANY} */ (
+          compilation.entries.get(name)
+        );
+
+        return (
+          !dependedOn.has(name) &&
+          dependencies.length > 0 &&
+          dependencies.every((/** @type {EXPECTED_ANY} */ dependency) => {
+            const module = /** @type {EXPECTED_ANY} */ (
+              compilation.moduleGraph.getModule(dependency)
+            );
+
+            // Rspack's modules have no source types to read.
+            return (
+              Boolean(module) &&
+              typeof module.getSourceTypes === "function" &&
+              !module.getSourceTypes().has("javascript")
+            );
+          })
+        );
+      }),
+    );
     // A page `hot.entries` chooses hands the choice to the scripts it loads.
     /** @type {Set<string>} */
     const pageScripts = new Set();
@@ -1749,7 +1791,10 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     const missing =
       withoutClient &&
       withoutClient.filter(
-        (name) => !pages.has(name) && (wanted(name) || pageScripts.has(name)),
+        (name) =>
+          !pages.has(name) &&
+          !withoutScript.has(name) &&
+          (wanted(name) || pageScripts.has(name)),
       );
     // No entry point at all, as with `entry: {}`, is one without the client
     // too: it goes in as an entry every entry point gets, as an entry a plugin
