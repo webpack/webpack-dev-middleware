@@ -86,7 +86,7 @@ function checkStandInImports(source, request, standIn, message) {
     ),
   ];
   const names = imports.flatMap((imported) =>
-    imported[1].split(",").map((name) => name.split(":")[0].trim()),
+    imported[1].split(",").map((name) => name.split(":", 1)[0].trim()),
   );
 
   if (
