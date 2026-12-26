@@ -1634,6 +1634,23 @@ function entriesWithoutClient(compilation) {
 // What the middleware taps webpack's hooks as.
 const HOT_PLUGIN_NAME = "webpack-dev-middleware";
 
+// Source types known to emit no script. Any other, such as a shared or remote
+// module's own (which webpack before 5.106 reports alone), counts as one.
+const NON_SCRIPT_SOURCE_TYPES = new Set([
+  "css",
+  "css-import",
+  "css-url",
+  "asset",
+]);
+
+/**
+ * @param {Set<string>} types a module's source types
+ * @returns {boolean} true unless every one is known to emit no script
+ */
+function hasScriptSourceType(types) {
+  return [...types].some((type) => !NON_SCRIPT_SOURCE_TYPES.has(type));
+}
+
 /**
  * Whether a module builds JavaScript. A shared or remote module names its own
  * source types, yet builds JavaScript; one whose types follow the modules that
@@ -1654,7 +1671,7 @@ function buildsJavaScript(module, moduleGraph) {
       : undefined;
 
   if (referenced) {
-    return referenced.has("javascript");
+    return hasScriptSourceType(referenced);
   }
 
   const types =
@@ -1662,7 +1679,7 @@ function buildsJavaScript(module, moduleGraph) {
       ? module.getSourceBasicTypes()
       : module.getSourceTypes();
 
-  if (types.has("javascript")) {
+  if (hasScriptSourceType(types)) {
     return true;
   }
 
@@ -1784,25 +1801,37 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     // the one a page links, or an asset — has no script for a page to load,
     // and given the client it would emit one nobody loads. One that others
     // depend on still gets it: their runtime is in its script.
-    const withoutScript = new Set(
-      names.filter((name) => {
-        const { dependencies } = /** @type {EXPECTED_ANY} */ (
-          compilation.entries.get(name)
-        );
+    /**
+     * @param {EXPECTED_ANY[]} dependencies an entry's dependencies
+     * @returns {boolean} true when each resolved to a module building no script
+     */
+    const allBuildNoScript = (dependencies) =>
+      dependencies.every((dependency) => {
+        const module = compilation.moduleGraph.getModule(dependency);
 
         return (
+          Boolean(module) && !buildsJavaScript(module, compilation.moduleGraph)
+        );
+      });
+    // What every entry point holds besides its own, as `EntryPlugin` with no
+    // name adds: a script there gives each one a script.
+    const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+    const globalBuildsNoScript =
+      !globalEntry ||
+      allBuildNoScript([
+        ...globalEntry.dependencies,
+        ...globalEntry.includeDependencies,
+      ]);
+    const withoutScript = new Set(
+      names.filter((name) => {
+        const { dependencies, includeDependencies = [] } =
+          /** @type {EXPECTED_ANY} */ (compilation.entries.get(name));
+
+        return (
+          globalBuildsNoScript &&
           !dependedOn.has(name) &&
           dependencies.length > 0 &&
-          dependencies.every((/** @type {EXPECTED_ANY} */ dependency) => {
-            const module = /** @type {EXPECTED_ANY} */ (
-              compilation.moduleGraph.getModule(dependency)
-            );
-
-            return (
-              Boolean(module) &&
-              !buildsJavaScript(module, compilation.moduleGraph)
-            );
-          })
+          allBuildNoScript([...dependencies, ...includeDependencies])
         );
       }),
     );

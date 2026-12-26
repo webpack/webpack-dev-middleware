@@ -195,6 +195,22 @@ const SCENARIOS = [
     },
   ],
   [
+    // `EntryPlugin` with no name adds its script to every entry point.
+    "a stylesheet beside a script every entry point holds",
+    {
+      entry: { style: "./style.css" },
+      plugins: [
+        {
+          apply(/** @type {EXPECTED_ANY} */ compiler) {
+            new webpack.EntryPlugin(compiler.context, "./a.js", {
+              name: undefined,
+            }).apply(compiler);
+          },
+        },
+      ],
+    },
+  ],
+  [
     "a script depending on a page",
     {
       entry: {
@@ -567,6 +583,47 @@ describe("adding the client to each kind of entry point", () => {
         compilation,
         known.withoutRuntime,
       );
+    });
+  });
+
+  // Webpack before 5.106 has neither method: hiding them from each module
+  // while the client is added emulates it.
+  describe.each(
+    SCENARIOS.filter(([title]) => / (shared|remote) module$/.test(title)),
+  )("%s, without basic or fresh source types", (_title, config) => {
+    it("runs one client wherever a script runs, and none elsewhere", async () => {
+      const methods = ["getSourceBasicTypes", "getReferencedSourceTypes"];
+      const hideTypes = {
+        apply(/** @type {EXPECTED_ANY} */ compiler) {
+          compiler.hooks.thisCompilation.tap(
+            "test",
+            (/** @type {EXPECTED_ANY} */ compilation) => {
+              compilation.hooks.succeedModule.tap(
+                "test",
+                (/** @type {EXPECTED_ANY} */ module) => {
+                  for (const method of methods) module[method] = undefined;
+                },
+              );
+            },
+          );
+          compiler.hooks.finishMake.tap(
+            { name: "test", stage: 1000 },
+            (/** @type {EXPECTED_ANY} */ compilation) => {
+              for (const module of compilation.modules) {
+                for (const method of methods) delete module[method];
+              }
+            },
+          );
+        },
+      };
+      const compiler = create({
+        ...config,
+        plugins: [...config.plugins, hideTypes],
+      });
+      const compilation = await build(compiler);
+
+      expect(compilation.errors).toStrictEqual([]);
+      expectOneClientWhereScriptsRun(compiler, compilation);
     });
   });
 
