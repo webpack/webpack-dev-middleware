@@ -25,12 +25,13 @@ import {
  * @returns {Promise<{ name: string | undefined, request: string }[]>} the entries added, and to which entry point
  */
 async function addedEntries(compiler, { rspack = false } = {}) {
-  const tap = compiler.hooks.finishMake.taps.find(
+  // In the order webpack runs them.
+  const taps = compiler.hooks.finishMake.taps.filter(
     (/** @type {EXPECTED_OBJECT} */ item) =>
       item.name === "webpack-dev-middleware",
   );
 
-  if (!tap) {
+  if (taps.length === 0) {
     return [];
   }
 
@@ -67,11 +68,13 @@ async function addedEntries(compiler, { rspack = false } = {}) {
     },
   };
 
-  await new Promise((resolve, reject) => {
-    tap.fn(compilation, (/** @type {Error | undefined} */ error) =>
-      error ? reject(error) : resolve(undefined),
-    );
-  });
+  for (const tap of taps) {
+    await new Promise((resolve, reject) => {
+      tap.fn(compilation, (/** @type {Error | undefined} */ error) =>
+        error ? reject(error) : resolve(undefined),
+      );
+    });
+  }
 
   return added;
 }

@@ -66,7 +66,7 @@ const ASSET_RULES = [
 // asset or a script, alone or depending on one another. Each runs twice, with
 // the client and with `HotModuleReplacementPlugin` alone, so whatever the
 // client changes beyond itself shows up as a difference.
-/** @type {[string, EXPECTED_ANY, { runtimeOnlyWithClient?: boolean, withoutRuntime?: string[] }?][]} */
+/** @type {[string, EXPECTED_ANY, { runtimeOnlyWithClient?: boolean, withoutRuntime?: string[], clientOfItsOwn?: boolean }?][]} */
 const SCENARIOS = [
   ["a script", { entry: "./a.js" }],
   ["scripts", { entry: { a: "./a.js", b: "./b.js" } }],
@@ -89,10 +89,20 @@ const SCENARIOS = [
   ["an inline asset", { entry: { app: "./a.js", text: "./text.txt" } }],
   ["JSON", { entry: "./data.json" }],
   ["a page loading a script", { entry: "./page.html" }],
-  ["a page of markup only", { entry: "./markup.html" }],
+  // From webpack 5.114.5 a page with no script loads the entry points it
+  // depends on, and one holding the client is added for it.
+  [
+    "a page of markup only",
+    { entry: "./markup.html" },
+    { clientOfItsOwn: webpackSince("5.114.5") },
+  ],
   ["a page with an inline script", { entry: "./inline.html" }],
   ["a page linking a stylesheet", { entry: "./styled.html" }],
-  ["a page linking only a stylesheet", { entry: "./style-only.html" }],
+  [
+    "a page linking only a stylesheet",
+    { entry: "./style-only.html" },
+    { clientOfItsOwn: webpackSince("5.114.5") },
+  ],
   ["a page loading a module script", { entry: "./module.html" }],
   ["a page with an image", { entry: "./img.html" }],
   ["a page loading two scripts", { entry: "./two-scripts.html" }],
@@ -473,10 +483,13 @@ describe("adding the client to each kind of entry point", () => {
 
   /**
    * @param {EXPECTED_ANY} config webpack configuration
-   * @param {{ client?: boolean, hot?: EXPECTED_ANY, log?: EXPECTED_ANY }=} options with the client injected, or `HotModuleReplacementPlugin` alone
+   * @param {{ client?: boolean, hot?: EXPECTED_ANY, log?: EXPECTED_ANY, release?: string }=} options with the client injected, or `HotModuleReplacementPlugin` alone, and the webpack release it reads
    * @returns {EXPECTED_ANY} a compiler writing to memory
    */
-  function create(config, { client = true, hot = HOT, log = logger } = {}) {
+  function create(
+    config,
+    { client = true, hot = HOT, log = logger, release = undefined } = {},
+  ) {
     const compiler = webpack({
       mode: "development",
       devtool: false,
@@ -491,6 +504,13 @@ describe("adding the client to each kind of entry point", () => {
     });
 
     compiler.outputFileSystem = createFsFromVolume(new Volume());
+
+    // The release the client reads, in place of the installed one.
+    if (release !== undefined) {
+      compiler.webpack = Object.create(compiler.webpack, {
+        version: { value: release },
+      });
+    }
 
     if (client) {
       injectHotClient([compiler], hot, log);
@@ -635,16 +655,67 @@ describe("adding the client to each kind of entry point", () => {
   // Without the one whose runtime webpack alone does not emit.
   describe.each(
     SCENARIOS.filter(([, , known = {}]) => !known.runtimeOnlyWithClient),
-  )("%s", (_title, config) => {
+  )("%s", (_title, config, known = {}) => {
     it("emits no file the build would not emit without the client", async () => {
       const withClient = await build(create(config));
       const without = await build(create(config, { client: false }));
+      const expected = byExtension(Object.keys(without.assets));
+
+      // A page with no script loads one holding the client.
+      if (known.clientOfItsOwn) {
+        expected[".js"] = (expected[".js"] || 0) + 1;
+      }
 
       // By extension, not by name: a chunk split out of shared modules is
       // named after them, and the client is one of them.
       expect(byExtension(Object.keys(withClient.assets))).toStrictEqual(
-        byExtension(Object.keys(without.assets)),
+        expected,
       );
+    });
+  });
+
+  describe("a page with no script", () => {
+    it.each([
+      ["of markup only", "./markup.html"],
+      ["linking only a stylesheet", "./style-only.html"],
+    ])(
+      "%s depends on an entry point holding the client, from webpack 5.114.5",
+      async (_title, page) => {
+        const compilation = await build(
+          create({ entry: page }, { release: "5.114.5" }),
+        );
+        const client = compilation.entries.get("main.hot-client");
+
+        expect(compilation.errors).toStrictEqual([]);
+        expect(compilation.entries.get("main").options.dependOn).toStrictEqual([
+          "main.hot-client",
+        ]);
+        expect(
+          client.dependencies.map(
+            (/** @type {EXPECTED_ANY} */ dependency) =>
+              compilation.moduleGraph.getModule(dependency).resource,
+          ),
+        ).toStrictEqual([expect.stringContaining(CLIENT)]);
+      },
+    );
+
+    it.each([
+      ["before webpack 5.114.5", "5.114.4", "./markup.html", {}],
+      ["with a script", "5.114.5", "./page.html", {}],
+      [
+        "that `hot.entries` leaves out",
+        "5.114.5",
+        "./markup.html",
+        { entries: [] },
+      ],
+    ])("gets none %s", async (_title, release, page, hot) => {
+      const compilation = await build(
+        create({ entry: page }, { hot: { ...HOT, ...hot }, release }),
+      );
+
+      expect(compilation.errors).toStrictEqual([]);
+      expect(compilation.entries.has("main.hot-client")).toBe(false);
+      expect(compilation.entries.get("main").options.dependOn).toBeUndefined();
     });
   });
 

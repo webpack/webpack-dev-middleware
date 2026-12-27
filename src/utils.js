@@ -1705,6 +1705,81 @@ function buildsJavaScript(module, moduleGraph) {
 }
 
 /**
+ * Whether the page an entry point is loads the entry points it depends on
+ * when it has no script of its own, as webpack does from 5.114.5.
+ * @param {Compiler} compiler compiler
+ * @returns {boolean} true when it does
+ */
+function loadsPageDependOn(compiler) {
+  const [major, minor, patch] = String(compiler.webpack.version || "")
+    .split(".")
+    .map(Number);
+
+  return (
+    major > 5 || (major === 5 && (minor > 114 || (minor === 114 && patch >= 5)))
+  );
+}
+
+/**
+ * Whether an entry point is an HTML page: `entry: "./index.html"`, or the page
+ * `output.html` makes for one.
+ * @param {import("webpack").Compilation} compilation compilation
+ * @param {string} name entry point
+ * @returns {boolean} true when each of its modules is HTML
+ */
+function isPage(compilation, name) {
+  const { dependencies } = /** @type {EXPECTED_ANY} */ (
+    compilation.entries.get(name)
+  );
+
+  return (
+    dependencies.length > 0 &&
+    dependencies.every((/** @type {EXPECTED_ANY} */ dependency) => {
+      const module = /** @type {EXPECTED_ANY} */ (
+        compilation.moduleGraph.getModule(dependency)
+      );
+
+      return (
+        Boolean(module) &&
+        typeof module.type === "string" &&
+        module.type.startsWith("html")
+      );
+    })
+  );
+}
+
+/**
+ * The scripts an HTML page loads, as webpack extracted them.
+ * @param {import("webpack").Compilation} compilation compilation
+ * @param {string} name the page's entry point
+ * @returns {string[]} their entry points
+ */
+function getPageScripts(compilation, name) {
+  /** @type {string[]} */
+  const scripts = [];
+
+  for (const dependency of /** @type {EXPECTED_ANY} */ (
+    compilation.entries.get(name)
+  ).dependencies) {
+    const module = /** @type {EXPECTED_ANY} */ (
+      compilation.moduleGraph.getModule(dependency)
+    );
+    const htmlEntries =
+      module && module.buildInfo && module.buildInfo.htmlEntries;
+
+    for (const kind of ["script", "script-module"]) {
+      for (const script of (htmlEntries && htmlEntries[kind]) || []) {
+        if (script && typeof script.entryName === "string") {
+          scripts.push(script.entryName);
+        }
+      }
+    }
+  }
+
+  return scripts;
+}
+
+/**
  * Add the client to a compiler's entry points that lack it, decided for each
  * build once its entries are all there: an `entry` function, an alias and the
  * entries other plugins add are seen as they are, not guessed from the
@@ -1749,6 +1824,67 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     );
   }
 
+  // A page with no script of its own loads the entry points it depends on, so
+  // one holding the client is added for it. Before webpack creates the
+  // page's own entries, which reads what it depends on.
+  compiler.hooks.finishMake.tapAsync(
+    { name: HOT_PLUGIN_NAME, stage: -1 },
+    (compilation, done) => {
+      if (
+        entry === undefined ||
+        compilation.compiler !== compiler ||
+        !loadsPageDependOn(compiler)
+      ) {
+        done();
+
+        return;
+      }
+
+      const names = [...compilation.entries.keys()];
+      const withoutClient = new Set(entriesWithoutClient(compilation) || []);
+      const pages = names.filter(
+        (name) =>
+          withoutClient.has(name) &&
+          wanted(name) &&
+          /** @type {EXPECTED_ANY} */ (compilation.entries.get(name)).options
+            .dependOn === undefined &&
+          isPage(compilation, name) &&
+          getPageScripts(compilation, name).length === 0 &&
+          !compilation.entries.has(`${name}.hot-client`),
+      );
+
+      Promise.all(
+        pages.map(
+          (page) =>
+            new Promise((resolve, reject) => {
+              const name = `${page}.hot-client`;
+
+              compilation.addEntry(
+                compiler.context,
+                compiler.webpack.EntryPlugin.createDependency(entry, { name }),
+                { name },
+                (error) => {
+                  if (error) {
+                    reject(error);
+
+                    return;
+                  }
+
+                  // A copy: webpack hands each build the configured options.
+                  const data = /** @type {EXPECTED_ANY} */ (
+                    compilation.entries.get(page)
+                  );
+
+                  data.options = { ...data.options, dependOn: [name] };
+                  resolve(undefined);
+                },
+              );
+            }),
+        ),
+      ).then(() => done(), done);
+    },
+  );
+
   compiler.hooks.finishMake.tapAsync(HOT_PLUGIN_NAME, (compilation, done) => {
     // A child compiler's compilation, such as html-webpack-plugin's, is not a
     // page.
@@ -1763,28 +1899,7 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     // `output.html` makes for one — is a page, not code: the scripts it loads
     // are entry points of their own, and those get the client. Given one, the
     // page would emit a script under the name its own script already has.
-    const pages = new Set(
-      names.filter((name) => {
-        const { dependencies } = /** @type {EXPECTED_ANY} */ (
-          compilation.entries.get(name)
-        );
-
-        return (
-          dependencies.length > 0 &&
-          dependencies.every((/** @type {EXPECTED_ANY} */ dependency) => {
-            const module = /** @type {EXPECTED_ANY} */ (
-              compilation.moduleGraph.getModule(dependency)
-            );
-
-            return (
-              Boolean(module) &&
-              typeof module.type === "string" &&
-              module.type.startsWith("html")
-            );
-          })
-        );
-      }),
-    );
+    const pages = new Set(names.filter((name) => isPage(compilation, name)));
     // An entry point another one depends on holds the runtime they share.
     /** @type {Set<string>} */
     const dependedOn = new Set();
@@ -1847,22 +1962,8 @@ function addClientPerCompilation(compiler, entry, report, entries) {
           continue;
         }
 
-        for (const dependency of /** @type {EXPECTED_ANY} */ (
-          compilation.entries.get(page)
-        ).dependencies) {
-          const module = /** @type {EXPECTED_ANY} */ (
-            compilation.moduleGraph.getModule(dependency)
-          );
-          const htmlEntries =
-            module && module.buildInfo && module.buildInfo.htmlEntries;
-
-          for (const kind of ["script", "script-module"]) {
-            for (const script of (htmlEntries && htmlEntries[kind]) || []) {
-              if (script && typeof script.entryName === "string") {
-                pageScripts.add(script.entryName);
-              }
-            }
-          }
+        for (const script of getPageScripts(compilation, page)) {
+          pageScripts.add(script);
         }
       }
     }

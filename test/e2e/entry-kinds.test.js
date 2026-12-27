@@ -13,6 +13,12 @@ const describeWithPageUpdates = webpackSince("5.114.0")
   ? describe
   : describe.skip;
 
+// A page with no script of its own loads the entry points it depends on, and
+// so the client, from webpack 5.114.5.
+const describeWithPageDependOn = webpackSince("5.114.5")
+  ? describe
+  : describe.skip;
+
 /**
  * A script that renders `text` and takes its own updates, so a change to it
  * reaches the page without loading it again.
@@ -444,6 +450,55 @@ describe("hot for each kind of entry point (browser)", () => {
       await plantMarker(browserPage);
       app.edit("style.css", `body { color: ${GREEN}; }`);
       await waitForColor(browserPage, GREEN);
+    });
+  });
+
+  describeWithPageDependOn("a page with no script of its own", () => {
+    it("runs one client in a page of markup only, and reloads for its markup", async () => {
+      app = await createEntryApp({
+        files: { "index.html": page({ title: "v1" }) },
+        config: { entry: "./index.html" },
+      });
+      ({ page: browserPage, browser } = await runBrowser());
+      const connections = countConnections(browserPage);
+
+      await browserPage.goto(app.url("index.html"));
+      await waitForTitle(browserPage, "v1");
+      await settle();
+
+      expect(connections.count()).toBe(1);
+
+      app.edit("index.html", page({ title: "v2" }));
+      await waitForTitle(browserPage, "v2");
+      await settle();
+
+      expect(connections.count()).toBe(2);
+    });
+
+    it("runs one client in a page linking only a stylesheet, and applies its edits in place", async () => {
+      app = await createEntryApp({
+        files: {
+          "index.html": page({
+            head: '<link rel="stylesheet" href="./style.css">',
+          }),
+          "style.css": `body { color: ${RED}; }`,
+        },
+        config: { entry: "./index.html" },
+      });
+      ({ page: browserPage, browser } = await runBrowser());
+      const connections = countConnections(browserPage);
+
+      await browserPage.goto(app.url("index.html"));
+      await waitForColor(browserPage, RED);
+      await settle();
+
+      expect(connections.count()).toBe(1);
+
+      await plantMarker(browserPage);
+      app.edit("style.css", `body { color: ${GREEN}; }`);
+      await waitForColor(browserPage, GREEN);
+
+      expect(await notReloaded(browserPage)).toBe(true);
     });
   });
 });
