@@ -1711,12 +1711,19 @@ function buildsJavaScript(module, moduleGraph) {
  * @returns {boolean} true when it does
  */
 function loadsPageDependOn(compiler) {
-  const [major, minor, patch] = String(compiler.webpack.version || "")
-    .split(".")
-    .map(Number);
+  // A prerelease, as `5.115.0-rc.1`, comes before its own release.
+  const version = String(compiler.webpack.version || "");
+  const dash = version.indexOf("-");
+  const core = dash === -1 ? version : version.slice(0, dash);
+  const prerelease = dash === -1 ? undefined : version.slice(dash + 1);
+  const [major, minor, patch] = core.split(".").map(Number);
 
   return (
-    major > 5 || (major === 5 && (minor > 114 || (minor === 114 && patch >= 5)))
+    major > 5 ||
+    (major === 5 &&
+      (minor > 114 ||
+        (minor === 114 &&
+          (patch > 5 || (patch === 5 && prerelease === undefined)))))
   );
 }
 
@@ -1824,6 +1831,10 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     );
   }
 
+  // The builds that gave a page with no script of its own the client.
+  /** @type {WeakSet<import("webpack").Compilation>} */
+  const pageClients = new WeakSet();
+
   // A page with no script of its own loads the entry points it depends on, so
   // one holding the client is added for it. Before webpack creates the
   // page's own entries, which reads what it depends on.
@@ -1858,11 +1869,18 @@ function addClientPerCompilation(compiler, entry, report, entries) {
           (page) =>
             new Promise((resolve, reject) => {
               const name = `${page}.hot-client`;
+              const data = /** @type {EXPECTED_ANY} */ (
+                compilation.entries.get(page)
+              );
+              // An entry point that depends on another has no runtime of its
+              // own: the page's, as `optimization.runtimeChunk` gives it, goes
+              // to the one it depends on.
+              const { runtime, ...options } = data.options;
 
               compilation.addEntry(
                 compiler.context,
                 compiler.webpack.EntryPlugin.createDependency(entry, { name }),
-                { name },
+                { name, ...(runtime !== undefined && { runtime }) },
                 (error) => {
                   if (error) {
                     reject(error);
@@ -1871,11 +1889,8 @@ function addClientPerCompilation(compiler, entry, report, entries) {
                   }
 
                   // A copy: webpack hands each build the configured options.
-                  const data = /** @type {EXPECTED_ANY} */ (
-                    compilation.entries.get(page)
-                  );
-
-                  data.options = { ...data.options, dependOn: [name] };
+                  data.options = { ...options, dependOn: [name] };
+                  pageClients.add(compilation);
                   resolve(undefined);
                 },
               );
@@ -1995,6 +2010,7 @@ function addClientPerCompilation(compiler, entry, report, entries) {
         report.cannotAdd();
       } else if (
         entry !== undefined &&
+        !pageClients.has(compilation) &&
         // A stylesheet or an asset is left without on purpose.
         names.some((name) => !withoutScript.has(name))
       ) {

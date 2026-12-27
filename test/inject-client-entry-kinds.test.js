@@ -700,6 +700,62 @@ describe("adding the client to each kind of entry point", () => {
     );
 
     it.each([
+      ["a runtime of its own", { runtime: "rt" }, {}],
+      ["`optimization.runtimeChunk`", {}, { runtimeChunk: "single" }],
+    ])(
+      "with %s leaves the runtime to the entry point it depends on",
+      async (_title, options, optimization) => {
+        const compilation = await build(
+          create(
+            {
+              entry: { main: { import: "./markup.html", ...options } },
+              optimization,
+            },
+            { release: "5.114.5" },
+          ),
+        );
+
+        expect(compilation.errors).toStrictEqual([]);
+        expect(compilation.entries.get("main").options.runtime).toBeUndefined();
+        expect(
+          compilation.entries.get("main.hot-client").options.runtime,
+        ).toBeDefined();
+      },
+    );
+
+    it("says nothing about a token it gave the client with", async () => {
+      /** @type {string[]} */
+      const warnings = [];
+      const compilation = await build(
+        create(
+          { entry: "./markup.html" },
+          {
+            hot: { ...HOT, token: "a-token" },
+            log: { ...logger, warn: (message) => warnings.push(message) },
+            release: "5.114.5",
+          },
+        ),
+      );
+
+      expect(compilation.errors).toStrictEqual([]);
+      expect(compilation.entries.has("main.hot-client")).toBe(true);
+      expect(warnings).toStrictEqual([]);
+    });
+
+    it.each([
+      ["5.114.6-beta.1", true],
+      ["5.115.0-rc.1", true],
+      ["6.0.0", true],
+      ["5.114.5-beta.1", false],
+    ])("with webpack %s gets one: %s", async (release, expected) => {
+      const compilation = await build(
+        create({ entry: "./markup.html" }, { release }),
+      );
+
+      expect(compilation.entries.has("main.hot-client")).toBe(expected);
+    });
+
+    it.each([
       ["before webpack 5.114.5", "5.114.4", "./markup.html", {}],
       ["with a script", "5.114.5", "./page.html", {}],
       [
