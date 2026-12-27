@@ -1787,6 +1787,70 @@ function getPageScripts(compilation, name) {
 }
 
 /**
+ * The file a script chunk is written to, as far as its name decides it.
+ * @param {EXPECTED_ANY} template `output.filename` or an entry point's own
+ * @param {string} name the chunk's name
+ * @returns {string | null | undefined} the file, undefined when a hash in it keeps it apart, null when it can't be told
+ */
+function scriptFilename(template, name) {
+  let filename = template;
+
+  if (typeof filename === "function") {
+    try {
+      filename = filename({ chunk: { name, id: name, runtime: name } });
+    } catch {
+      filename = undefined;
+    }
+  }
+
+  if (typeof filename !== "string") {
+    return null;
+  }
+
+  if (/\[(?:chunk|content)hash(?::\d+)?\]/.test(filename)) {
+    return undefined;
+  }
+
+  return filename.replaceAll(/\[(?:name|id)(?::\d+)?\]/g, name);
+}
+
+/**
+ * The names an entry point can't take: the entry points', their runtimes'
+ * and those of every script an HTML module loads, which webpack adds later.
+ * @param {import("webpack").Compilation} compilation compilation
+ * @returns {Set<string>} the names
+ */
+function takenNames(compilation) {
+  /** @type {Set<string>} */
+  const names = new Set(compilation.entries.keys());
+
+  for (const { options } of compilation.entries.values()) {
+    if (typeof options.runtime === "string") {
+      names.add(options.runtime);
+    }
+  }
+
+  for (const module of compilation.modules) {
+    const { buildInfo, type } = /** @type {EXPECTED_ANY} */ (module);
+    const htmlEntries = buildInfo && buildInfo.htmlEntries;
+
+    if (typeof type !== "string" || !type.startsWith("html") || !htmlEntries) {
+      continue;
+    }
+
+    for (const kind of ["script", "script-module"]) {
+      for (const script of htmlEntries[kind] || []) {
+        if (script && typeof script.entryName === "string") {
+          names.add(script.entryName);
+        }
+      }
+    }
+  }
+
+  return names;
+}
+
+/**
  * Add the client to a compiler's entry points that lack it, decided for each
  * build once its entries are all there: an `entry` function, an alias and the
  * entries other plugins add are seen as they are, not guessed from the
@@ -1853,34 +1917,70 @@ function addClientPerCompilation(compiler, entry, report, entries) {
 
       const names = [...compilation.entries.keys()];
       const withoutClient = new Set(entriesWithoutClient(compilation) || []);
-      // Runtime names share the entry points' names, so one taken is left.
-      const runtimes = new Set(
-        names.map(
-          (name) =>
-            /** @type {EXPECTED_ANY} */ (compilation.entries.get(name)).options
-              .runtime,
-        ),
-      );
-      const { filename } = compilation.outputOptions;
-      // One fixed file name can't hold the client beside another script.
-      const fixedFilename =
-        typeof filename === "string" &&
-        !/\[(?:name|id|(?:chunk|content)hash)(?::\d+)?\]/.test(filename);
       const pages = names.filter(
         (name) =>
-          !fixedFilename &&
           withoutClient.has(name) &&
           wanted(name) &&
           /** @type {EXPECTED_ANY} */ (compilation.entries.get(name)).options
             .dependOn === undefined &&
           isPage(compilation, name) &&
-          getPageScripts(compilation, name).length === 0 &&
-          !compilation.entries.has(`${name}.hot-client`) &&
-          !runtimes.has(`${name}.hot-client`),
+          getPageScripts(compilation, name).length === 0,
       );
+      // A page with no script of its own writes no script file.
+      const withoutScript = new Set(
+        names.filter(
+          (name) =>
+            isPage(compilation, name) &&
+            getPageScripts(compilation, name).length === 0,
+        ),
+      );
+      const taken = takenNames(compilation);
+      const { filename } = compilation.outputOptions;
+      // The files the other scripts are written to, which the client's must
+      // not be: a fixed name, or one a function gives, can hold only one.
+      /** @type {(string | null | undefined)[]} */
+      const files = [...taken]
+        .filter((name) => !withoutScript.has(name))
+        .map((name) => {
+          const data = /** @type {EXPECTED_ANY} */ (
+            compilation.entries.get(name)
+          );
+
+          return scriptFilename(
+            (data && data.options.filename) || filename,
+            name,
+          );
+        });
+      /**
+       * @param {string} name the client's entry point
+       * @returns {boolean} true when it has a name and a file of its own
+       */
+      const fits = (name) => {
+        const file = scriptFilename(filename, name);
+
+        if (taken.has(name)) {
+          return false;
+        }
+
+        // A file that can't be told may be any other script's.
+        if (
+          file === null
+            ? files.some((other) => other !== undefined)
+            : file !== undefined &&
+              files.some((other) => other === null || other === file)
+        ) {
+          return false;
+        }
+
+        taken.add(name);
+        files.push(file);
+
+        return true;
+      };
+      const clients = pages.filter((page) => fits(`${page}.hot-client`));
 
       Promise.all(
-        pages.map(
+        clients.map(
           (page) =>
             new Promise((resolve, reject) => {
               const name = `${page}.hot-client`;
