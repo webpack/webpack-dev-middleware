@@ -91,7 +91,21 @@ function hasHmrPlugin(compiler) {
  * @returns {EXPECTED_OBJECT} a compiler that has not been run
  */
 function makeCompiler(config = {}) {
-  return webpack({ entry: "./app.js", mode: "development", ...config });
+  const compiler = webpack({
+    entry: "./app.js",
+    mode: "development",
+    ...config,
+  });
+
+  // These drive the middleware's own `finishMake` tap with a stand-in
+  // compilation, which webpack's `RuntimeEntryPlugin` takes over where there is
+  // one: `inject-client-build.test.js` builds with that for real.
+  compiler.webpack = new Proxy(compiler.webpack, {
+    get: (target, key) =>
+      key === "RuntimeEntryPlugin" ? undefined : target[key],
+  });
+
+  return compiler;
 }
 
 // Every target webpack resolves a platform from, so a change to the check has
