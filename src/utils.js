@@ -1634,6 +1634,76 @@ function entriesWithoutClient(compilation) {
 // What the middleware taps webpack's hooks as.
 const HOT_PLUGIN_NAME = "webpack-dev-middleware";
 
+// Source types known to emit no script. Any other, such as a shared or remote
+// module's own (which webpack before 5.106 reports alone), counts as one.
+const NON_SCRIPT_SOURCE_TYPES = new Set([
+  "css",
+  "css-import",
+  "css-text",
+  "css-url",
+  "asset",
+  "asset-url",
+]);
+
+/**
+ * @param {Set<string>} types a module's source types
+ * @returns {boolean} true unless every one is known to emit no script
+ */
+function hasScriptSourceType(types) {
+  return [...types].some((type) => !NON_SCRIPT_SOURCE_TYPES.has(type));
+}
+
+/**
+ * Whether a module builds JavaScript. A shared or remote module names its own
+ * source types, yet builds JavaScript; one whose types follow the modules that
+ * import it, as a stylesheet's do, may hold stale ones when a rebuild keeps it.
+ * @param {EXPECTED_ANY} module module
+ * @param {EXPECTED_ANY} moduleGraph the compilation's module graph
+ * @returns {boolean} true unless it surely builds none
+ */
+function buildsJavaScript(module, moduleGraph) {
+  // Rspack's modules have no source types to read.
+  if (typeof module.getSourceTypes !== "function") {
+    return true;
+  }
+
+  const referenced =
+    typeof module.getReferencedSourceTypes === "function"
+      ? module.getReferencedSourceTypes()
+      : undefined;
+
+  if (referenced) {
+    return hasScriptSourceType(referenced);
+  }
+
+  const types =
+    typeof module.getSourceBasicTypes === "function"
+      ? module.getSourceBasicTypes()
+      : module.getSourceTypes();
+
+  if (hasScriptSourceType(types)) {
+    return true;
+  }
+
+  if (typeof module.getReferencedSourceTypes === "function") {
+    return false;
+  }
+
+  // Before webpack 5.108 such types stay cached across rebuilds: a script
+  // importing the module, not a stylesheet, means it builds JavaScript now.
+  for (const { originModule } of moduleGraph.getIncomingConnections(module)) {
+    if (
+      originModule &&
+      !String(originModule.type).startsWith("css") &&
+      originModule.getSourceTypes().has("javascript")
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Add the client to a compiler's entry points that lack it, decided for each
  * build once its entries are all there: an `entry` function, an alias and the
@@ -1715,6 +1785,58 @@ function addClientPerCompilation(compiler, entry, report, entries) {
         );
       }),
     );
+    // An entry point another one depends on holds the runtime they share.
+    /** @type {Set<string>} */
+    const dependedOn = new Set();
+
+    for (const name of names) {
+      const { dependOn } = /** @type {EXPECTED_ANY} */ (
+        compilation.entries.get(name)
+      ).options;
+
+      for (const base of dependOn || []) {
+        dependedOn.add(base);
+      }
+    }
+
+    // An entry point that builds no JavaScript — a stylesheet, as `.css` or
+    // the one a page links, or an asset — has no script for a page to load,
+    // and given the client it would emit one nobody loads. One that others
+    // depend on still gets it: their runtime is in its script.
+    /**
+     * @param {EXPECTED_ANY[]} dependencies an entry's dependencies
+     * @returns {boolean} true when each resolved to a module building no script
+     */
+    const allBuildNoScript = (dependencies) =>
+      dependencies.every((dependency) => {
+        const module = compilation.moduleGraph.getModule(dependency);
+
+        return (
+          Boolean(module) && !buildsJavaScript(module, compilation.moduleGraph)
+        );
+      });
+    // What every entry point holds besides its own, as `EntryPlugin` with no
+    // name adds: a script there gives each one a script.
+    const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+    const globalBuildsNoScript =
+      !globalEntry ||
+      allBuildNoScript([
+        ...globalEntry.dependencies,
+        ...globalEntry.includeDependencies,
+      ]);
+    const withoutScript = new Set(
+      names.filter((name) => {
+        const { dependencies, includeDependencies } =
+          /** @type {EXPECTED_ANY} */ (compilation.entries.get(name));
+
+        return (
+          globalBuildsNoScript &&
+          !dependedOn.has(name) &&
+          dependencies.length > 0 &&
+          allBuildNoScript([...dependencies, ...includeDependencies])
+        );
+      }),
+    );
     // A page `hot.entries` chooses hands the choice to the scripts it loads.
     /** @type {Set<string>} */
     const pageScripts = new Set();
@@ -1749,7 +1871,10 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     const missing =
       withoutClient &&
       withoutClient.filter(
-        (name) => !pages.has(name) && (wanted(name) || pageScripts.has(name)),
+        (name) =>
+          !pages.has(name) &&
+          !withoutScript.has(name) &&
+          (wanted(name) || pageScripts.has(name)),
       );
     // No entry point at all, as with `entry: {}`, is one without the client
     // too: it goes in as an entry every entry point gets, as an entry a plugin
@@ -1767,7 +1892,11 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     if (entry === undefined || !needsClient) {
       if (entry === undefined && needsClient) {
         report.cannotAdd();
-      } else if (entry !== undefined && names.length > 0) {
+      } else if (
+        entry !== undefined &&
+        // A stylesheet or an asset is left without on purpose.
+        names.some((name) => !withoutScript.has(name))
+      ) {
         report.nothingAdded();
       }
 
@@ -2224,6 +2353,7 @@ module.exports = {
   CORS_LOCAL_ORIGINS,
   HOT_DEFAULT_TOKEN,
   applyCors,
+  buildsJavaScript,
   clientQuery,
   createMimeTypes,
   createMultipartByteranges,
