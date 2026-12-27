@@ -740,32 +740,6 @@ describe("adding the client to each kind of entry point", () => {
         {},
       ],
       [
-        "a fixed output file name",
-        { main: "./markup.html", other: "./a.js" },
-        { filename: "bundle.js" },
-      ],
-      [
-        "a file name a function fixes",
-        { main: "./markup.html", other: "./a.js" },
-        { filename: () => "bundle.js" },
-      ],
-      [
-        "a file name a function can't tell",
-        { main: "./markup.html", other: "./a.js" },
-        {
-          filename: (/** @type {EXPECTED_ANY} */ data) =>
-            data.chunk.hash.slice(0, 1) && "[name].js",
-        },
-      ],
-      [
-        "another entry point's own file name",
-        {
-          main: "./markup.html",
-          other: { import: "./a.js", filename: "main.hot-client.js" },
-        },
-        {},
-      ],
-      [
         "a script another page names",
         { main: "./markup.html", other: "./named-script.html" },
         {},
@@ -784,35 +758,58 @@ describe("adding the client to each kind of entry point", () => {
       },
     );
 
-    it("gets one under a fixed file name no other script uses", async () => {
-      const compilation = await build(
-        create(
-          { entry: "./markup.html", output: { filename: "bundle.js" } },
-          { release: "5.114.5" },
-        ),
-      );
+    it.each([
+      ["a fixed name", { other: "./a.js" }, { filename: "bundle.js" }],
+      ["a function", { other: "./a.js" }, { filename: () => "bundle.js" }],
+      [
+        "a function reading chunk data",
+        { other: "./a.js" },
+        {
+          filename: (/** @type {EXPECTED_ANY} */ data) => `${data.chunk.id}.js`,
+        },
+      ],
+      [
+        "chunk ids",
+        { other: { import: "./a.js", filename: "1.js" } },
+        { filename: "[id].js" },
+      ],
+      [
+        "another entry point's own name",
+        { other: { import: "./a.js", filename: "main.hot-client.js" } },
+        {},
+      ],
+      [
+        "a page's own name for its scripts",
+        { other: { import: "./page.html", filename: "main.[name].js" } },
+        {},
+      ],
+      [
+        "a stylesheet beside it",
+        { style: "./style.css" },
+        { filename: "bundle.js" },
+      ],
+    ])(
+      "gets a file of its own whatever %s gives the others",
+      async (_title, entry, output) => {
+        const compilation = await build(
+          create(
+            {
+              entry: { main: "./markup.html", ...entry },
+              output,
+              optimization: { chunkIds: "natural" },
+            },
+            { release: "5.114.5" },
+          ),
+        );
+        const [file] = compilation.namedChunks.get("main.hot-client").files;
 
-      expect(compilation.errors).toStrictEqual([]);
-      expect(compilation.entries.has("main.hot-client")).toBe(true);
-      expect(compilation.assets["bundle.js"]).toBeDefined();
-    });
-
-    it("gets one under a fixed file name a hash keeps apart", async () => {
-      const compilation = await build(
-        create(
-          {
-            entry: { main: "./markup.html", other: "./a.js" },
-            output: { filename: "bundle.[contenthash].js" },
-          },
-          { release: "5.114.5" },
-        ),
-      );
-
-      expect(compilation.errors).toStrictEqual([]);
-      expect(compilation.entries.get("main").options.dependOn).toStrictEqual([
-        "main.hot-client",
-      ]);
-    });
+        expect(compilation.errors).toStrictEqual([]);
+        expect(compilation.entries.get("main").options.dependOn).toStrictEqual([
+          "main.hot-client",
+        ]);
+        expect(file).toMatch(/^main\.hot-client\.[\da-f]+\.js$/);
+      },
+    );
 
     it("fails the build when the client's entry point can't be added", async () => {
       const compiler = create(
