@@ -1861,7 +1861,10 @@ function addClientPerCompilation(compiler, entry, report, entries) {
             .dependOn === undefined &&
           isPage(compilation, name) &&
           getPageScripts(compilation, name).length === 0 &&
-          !compilation.entries.has(`${name}.hot-client`),
+          !compilation.entries.has(`${name}.hot-client`) &&
+          // A runtime already named so leaves the name to it.
+          /** @type {EXPECTED_ANY} */ (compilation.entries.get(name)).options
+            .runtime !== `${name}.hot-client`,
       );
 
       Promise.all(

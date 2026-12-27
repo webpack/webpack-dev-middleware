@@ -7,7 +7,9 @@ import webpack from "webpack";
  * @returns {boolean} true when the installed webpack has it
  */
 function webpackSince(version) {
-  const installed = webpack.version.split(".").map(Number);
+  // A prerelease, as `5.115.0-rc.1`, comes before its own release.
+  const [core, prerelease] = webpack.version.split("-", 2);
+  const installed = core.split(".").map(Number);
   const wanted = version.split(".").map(Number);
 
   for (let i = 0; i < wanted.length; i++) {
@@ -16,7 +18,7 @@ function webpackSince(version) {
     }
   }
 
-  return true;
+  return prerelease === undefined;
 }
 
 export default webpackSince;

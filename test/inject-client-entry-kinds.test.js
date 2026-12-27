@@ -723,6 +723,52 @@ describe("adding the client to each kind of entry point", () => {
       },
     );
 
+    it("gets none when its runtime takes the client's name", async () => {
+      const compilation = await build(
+        create(
+          {
+            entry: {
+              main: { import: "./markup.html", runtime: "main.hot-client" },
+            },
+          },
+          { release: "5.114.5" },
+        ),
+      );
+
+      expect(compilation.errors).toStrictEqual([]);
+      expect(compilation.entries.has("main.hot-client")).toBe(false);
+    });
+
+    it("fails the build when the client's entry point can't be added", async () => {
+      const compiler = create(
+        {
+          entry: "./markup.html",
+          plugins: [
+            {
+              apply(/** @type {EXPECTED_ANY} */ refusing) {
+                refusing.hooks.thisCompilation.tap(
+                  "refuse",
+                  (/** @type {EXPECTED_ANY} */ compilation) => {
+                    const addEntry = compilation.addEntry.bind(compilation);
+
+                    compilation.addEntry = (
+                      /** @type {EXPECTED_ANY[]} */ ...args
+                    ) =>
+                      args[2].name === "main.hot-client"
+                        ? args[3](new Error("refused"))
+                        : addEntry(...args);
+                  },
+                );
+              },
+            },
+          ],
+        },
+        { release: "5.114.5" },
+      );
+
+      await expect(build(compiler)).rejects.toThrow("refused");
+    });
+
     it("says nothing about a token it gave the client with", async () => {
       /** @type {string[]} */
       const warnings = [];
