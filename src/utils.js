@@ -1853,8 +1853,22 @@ function addClientPerCompilation(compiler, entry, report, entries) {
 
       const names = [...compilation.entries.keys()];
       const withoutClient = new Set(entriesWithoutClient(compilation) || []);
+      // Runtime names share the entry points' names, so one taken is left.
+      const runtimes = new Set(
+        names.map(
+          (name) =>
+            /** @type {EXPECTED_ANY} */ (compilation.entries.get(name)).options
+              .runtime,
+        ),
+      );
+      const { filename } = compilation.outputOptions;
+      // One fixed file name can't hold the client beside another script.
+      const fixedFilename =
+        typeof filename === "string" &&
+        !/\[(?:name|id|(?:chunk|content)hash)(?::\d+)?\]/.test(filename);
       const pages = names.filter(
         (name) =>
+          !fixedFilename &&
           withoutClient.has(name) &&
           wanted(name) &&
           /** @type {EXPECTED_ANY} */ (compilation.entries.get(name)).options
@@ -1862,9 +1876,7 @@ function addClientPerCompilation(compiler, entry, report, entries) {
           isPage(compilation, name) &&
           getPageScripts(compilation, name).length === 0 &&
           !compilation.entries.has(`${name}.hot-client`) &&
-          // A runtime already named so leaves the name to it.
-          /** @type {EXPECTED_ANY} */ (compilation.entries.get(name)).options
-            .runtime !== `${name}.hot-client`,
+          !runtimes.has(`${name}.hot-client`),
       );
 
       Promise.all(

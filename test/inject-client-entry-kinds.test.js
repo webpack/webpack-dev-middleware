@@ -723,21 +723,36 @@ describe("adding the client to each kind of entry point", () => {
       },
     );
 
-    it("gets none when its runtime takes the client's name", async () => {
-      const compilation = await build(
-        create(
-          {
-            entry: {
-              main: { import: "./markup.html", runtime: "main.hot-client" },
-            },
-          },
-          { release: "5.114.5" },
-        ),
-      );
+    it.each([
+      [
+        "its own runtime",
+        { main: { import: "./markup.html", runtime: "main.hot-client" } },
+        {},
+      ],
+      [
+        "another entry point's runtime",
+        {
+          main: "./markup.html",
+          other: { import: "./a.js", runtime: "main.hot-client" },
+        },
+        {},
+      ],
+      [
+        "a fixed output file name",
+        { main: "./markup.html", other: "./a.js" },
+        { filename: "bundle.js" },
+      ],
+    ])(
+      "gets none when the client's entry point would clash with %s",
+      async (_title, entry, output) => {
+        const compilation = await build(
+          create({ entry, output }, { release: "5.114.5" }),
+        );
 
-      expect(compilation.errors).toStrictEqual([]);
-      expect(compilation.entries.has("main.hot-client")).toBe(false);
-    });
+        expect(compilation.errors).toStrictEqual([]);
+        expect(compilation.entries.has("main.hot-client")).toBe(false);
+      },
+    );
 
     it("fails the build when the client's entry point can't be added", async () => {
       const compiler = create(
