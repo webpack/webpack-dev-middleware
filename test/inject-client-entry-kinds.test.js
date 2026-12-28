@@ -742,6 +742,54 @@ describe("adding the client to each kind of entry point", () => {
     expectOneClientWhereScriptsRun(compiler, compilation);
   });
 
+  it("gives the client to the entry point holding the runtime of one 'hot.entries' names", async () => {
+    const compiler = create(
+      {
+        entry: {
+          shared: "./shared.js",
+          app: { import: "./uses-shared.js", dependOn: "shared" },
+        },
+      },
+      { hot: { ...HOT, entries: ["app"] } },
+    );
+    const compilation = await build(compiler);
+    // Across the chunks a page loading `app` loads, its runtime's among them.
+    const app = compilation.entrypoints.get("app");
+    const clients = [...new Set([...app.chunks, app.getRuntimeChunk()])]
+      .flatMap((chunk) => compilation.chunkGraph.getChunkModules(chunk))
+      .filter(
+        (module) =>
+          typeof module.resource === "string" &&
+          module.resource.split("?", 1)[0] === CLIENT,
+      );
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients).toHaveLength(1);
+  });
+
+  it("says a token went to no client when only a stylesheet sits beside a client every entry point gets", async () => {
+    /** @type {string[]} */
+    const warnings = [];
+    const compiler = create(
+      {
+        entry: { style: "./style.css" },
+        plugins: [
+          new webpack.EntryPlugin(context, CLIENT, { name: undefined }),
+        ],
+      },
+      {
+        hot: { ...HOT, token: "a-token" },
+        log: { ...logger, warn: (message) => warnings.push(message) },
+      },
+    );
+    const compilation = await build(compiler);
+
+    expect(compilation.errors).toStrictEqual([]);
+    expect(
+      warnings.filter((message) => message.includes("'hot.token'")),
+    ).toHaveLength(1);
+  });
+
   it.each([
     ["says", { app: [CLIENT, "./a.js"] }, 1],
     ["says nothing", { app: "./a.js" }, 0],

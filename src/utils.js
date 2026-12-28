@@ -1740,6 +1740,48 @@ function pageScriptEntries(compilation, wanted) {
 }
 
 /**
+ * The entry points holding the runtime of one `wanted` picks that depends on
+ * others: those it depends on, followed to the ones depending on none.
+ * @param {import("webpack").Compilation} compilation compilation, after `make`
+ * @param {(name: string) => boolean} wanted which entry points get the client
+ * @returns {Set<string>} their names
+ */
+function runtimeEntries(compilation, wanted) {
+  /** @type {Set<string>} */
+  const runtimes = new Set();
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @type {string[]} */
+  const queue = [];
+
+  for (const [name, { options }] of compilation.entries) {
+    if (options.dependOn && wanted(name)) {
+      queue.push(...options.dependOn);
+    }
+  }
+
+  while (queue.length > 0) {
+    const name = /** @type {string} */ (queue.pop());
+
+    if (seen.has(name)) {
+      continue;
+    }
+
+    seen.add(name);
+
+    const dependOn = compilation.entries.get(name)?.options.dependOn;
+
+    if (dependOn) {
+      queue.push(...dependOn);
+    } else {
+      runtimes.add(name);
+    }
+  }
+
+  return runtimes;
+}
+
+/**
  * Add the client through webpack's `RuntimeEntryPlugin`, which places it once
  * per runtime wherever an entry point runs JavaScript, and gives a page with
  * no script of its own one running it.
@@ -1763,12 +1805,12 @@ function addClientWithRuntimeEntryPlugin(
         : () => true;
   /**
    * What decides, per compilation, who gets the client.
-   * @type {WeakMap<import("webpack").Compilation, { without: Set<string> | null, scripts: Set<string>, added: boolean }>}
+   * @type {WeakMap<import("webpack").Compilation, { without: Set<string> | null, scripts: Set<string>, runtimes: Set<string>, added: boolean }>}
    */
   const decisions = new WeakMap();
   /**
    * @param {import("webpack").Compilation} compilation compilation, after `make`
-   * @returns {{ without: Set<string> | null, scripts: Set<string>, added: boolean }} what decides who gets the client
+   * @returns {{ without: Set<string> | null, scripts: Set<string>, runtimes: Set<string>, added: boolean }} what decides who gets the client
    */
   const decide = (compilation) => {
     let decision = decisions.get(compilation);
@@ -1783,6 +1825,12 @@ function addClientWithRuntimeEntryPlugin(
           entries === undefined
             ? new Set()
             : pageScriptEntries(compilation, wanted),
+        // webpack gives an entry point with `dependOn` nothing: the one holding
+        // its runtime gets the client for it.
+        runtimes:
+          entries === undefined
+            ? new Set()
+            : runtimeEntries(compilation, wanted),
         added: false,
       };
       decisions.set(compilation, decision);
@@ -1803,7 +1851,9 @@ function addClientWithRuntimeEntryPlugin(
       const add =
         decision.without !== null &&
         decision.without.has(name) &&
-        (wanted(name) || decision.scripts.has(name));
+        (wanted(name) ||
+          decision.scripts.has(name) ||
+          decision.runtimes.has(name));
 
       if (add) {
         decision.added = true;
@@ -1820,17 +1870,20 @@ function addClientWithRuntimeEntryPlugin(
         return;
       }
 
-      // A stylesheet or an asset is left without on purpose.
-      const runsScript = [...compilation.entries.values()].some(
-        ({ dependencies, includeDependencies }) =>
-          [...dependencies, ...includeDependencies].some((dependency) => {
-            const module = compilation.moduleGraph.getModule(dependency);
+      // A stylesheet or an asset is left without on purpose. An entry every
+      // entry point gets, as a client added by hand, gives each one a script.
+      const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+      const runsScript = [
+        ...compilation.entries.values(),
+        ...(globalEntry ? [globalEntry] : []),
+      ].some(({ dependencies, includeDependencies }) =>
+        [...dependencies, ...includeDependencies].some((dependency) => {
+          const module = compilation.moduleGraph.getModule(dependency);
 
-            return (
-              Boolean(module) &&
-              buildsJavaScript(module, compilation.moduleGraph)
-            );
-          }),
+          return (
+            Boolean(module) && buildsJavaScript(module, compilation.moduleGraph)
+          );
+        }),
       );
 
       if (runsScript) {
