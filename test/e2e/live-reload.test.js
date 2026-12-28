@@ -440,6 +440,44 @@ describe("live reload (browser)", () => {
     );
   });
 
+  it("reloads once for a copied file, not again once the page reconnects", async () => {
+    app = await createHotApp({
+      code: acceptedApp("v1"),
+      files: { "notes.txt": "v1" },
+      copy: ["notes.txt"],
+    });
+    ({ page, browser } = await runBrowser());
+    const console_ = collectConsole(page);
+    let loads = 0;
+
+    page.on("load", () => {
+      loads += 1;
+    });
+
+    await page.goto(app.url);
+    await waitForAppText(page, "v1");
+    await console_.waitFor("connected");
+    await plantReloadMarker(page);
+
+    const before = loads;
+
+    app.editFile("notes.txt", "v2");
+
+    await page.waitForFunction(() => globalThis.__notReloaded === undefined, {
+      polling: 100,
+      timeout: 30000,
+    });
+    await waitForAppText(page, "v1");
+    // The page is told of the file once, by the build that changed it: once
+    // it reconnects, it only catches up, and stays.
+    await settle();
+    await plantReloadMarker(page);
+    await settle();
+
+    expect(await readReloadMarker(page)).toBe(true);
+    expect(loads - before).toBe(1);
+  });
+
   it("leaves the page alone for a copied file when `copied` is `false`", async () => {
     app = await createHotApp({
       query: "?copied=false",
