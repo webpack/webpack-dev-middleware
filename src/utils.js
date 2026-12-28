@@ -1705,6 +1705,222 @@ function buildsJavaScript(module, moduleGraph) {
 }
 
 /**
+ * The entry points a page's scripts make, for each page `wanted` picks: such
+ * a script gets the client for its page.
+ * @param {import("webpack").Compilation} compilation compilation, after `make`
+ * @param {(name: string) => boolean} wanted which entry points get the client
+ * @returns {Set<string>} the scripts' entry names
+ */
+function pageScriptEntries(compilation, wanted) {
+  /** @type {Set<string>} */
+  const scripts = new Set();
+
+  for (const [name, { dependencies }] of compilation.entries) {
+    for (const dependency of dependencies) {
+      const module = /** @type {EXPECTED_ANY} */ (
+        compilation.moduleGraph.getModule(dependency)
+      );
+      const htmlEntries = module?.buildInfo?.htmlEntries;
+
+      if (!htmlEntries || !wanted(name)) {
+        continue;
+      }
+
+      for (const kind of ["script", "script-module"]) {
+        for (const script of htmlEntries[kind] || []) {
+          if (typeof script?.entryName === "string") {
+            scripts.add(script.entryName);
+          }
+        }
+      }
+    }
+  }
+
+  return scripts;
+}
+
+/**
+ * The entry points holding the runtime of one `wanted` picks that depends on
+ * others: those it depends on, followed to the ones depending on none.
+ * @param {import("webpack").Compilation} compilation compilation, after `make`
+ * @param {(name: string) => boolean} wanted which entry points get the client
+ * @returns {Set<string>} their names
+ */
+function runtimeEntries(compilation, wanted) {
+  /** @type {Set<string>} */
+  const runtimes = new Set();
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @type {string[]} */
+  const queue = [];
+
+  // What every entry point gets, as a global entry's scripts, runs in each.
+  const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+  const shared = globalEntry
+    ? [...globalEntry.dependencies, ...globalEntry.includeDependencies]
+    : [];
+
+  for (const [name, entry] of compilation.entries) {
+    if (!entry.options.dependOn || !wanted(name)) {
+      continue;
+    }
+
+    // A stylesheet's or an asset's entry point runs nothing a client serves.
+    const runs = [
+      ...entry.dependencies,
+      ...entry.includeDependencies,
+      ...shared,
+    ].some((dependency) => {
+      const module = /** @type {EXPECTED_ANY} */ (
+        compilation.moduleGraph.getModule(dependency)
+      );
+
+      return (
+        Boolean(module) &&
+        (Boolean(module.buildInfo?.htmlEntries) ||
+          buildsJavaScript(module, compilation.moduleGraph))
+      );
+    });
+
+    if (runs) {
+      queue.push(...entry.options.dependOn);
+    }
+  }
+
+  while (queue.length > 0) {
+    const name = /** @type {string} */ (queue.pop());
+
+    if (seen.has(name)) {
+      continue;
+    }
+
+    seen.add(name);
+
+    const dependOn = compilation.entries.get(name)?.options.dependOn;
+
+    if (dependOn) {
+      queue.push(...dependOn);
+    } else {
+      runtimes.add(name);
+    }
+  }
+
+  return runtimes;
+}
+
+/**
+ * Add the client through webpack's `RuntimeEntryPlugin`, which places it once
+ * per runtime wherever an entry point runs JavaScript, and gives a page with
+ * no script of its own one running it.
+ * @param {Compiler} compiler compiler
+ * @param {string} entry the client request
+ * @param {() => void} nothingAdded what to say when every entry point already had it
+ * @param {HotOptions["entries"]=} entries which entry points get the client, every one when left out
+ */
+function addClientWithRuntimeEntryPlugin(
+  compiler,
+  entry,
+  nothingAdded,
+  entries,
+) {
+  /** @type {(name: string) => boolean} */
+  const wanted =
+    typeof entries === "function"
+      ? (name) => Boolean(entries(name))
+      : Array.isArray(entries)
+        ? (name) => entries.includes(name)
+        : () => true;
+  /**
+   * What decides, per compilation, who gets the client.
+   * @type {WeakMap<import("webpack").Compilation, { without: Set<string> | null, scripts: Set<string>, runtimes: Set<string>, added: boolean }>}
+   */
+  const decisions = new WeakMap();
+  /**
+   * @param {import("webpack").Compilation} compilation compilation, after `make`
+   * @returns {{ without: Set<string> | null, scripts: Set<string>, runtimes: Set<string>, added: boolean }} what decides who gets the client
+   */
+  const decide = (compilation) => {
+    let decision = decisions.get(compilation);
+
+    if (decision === undefined) {
+      const without = entriesWithoutClient(compilation);
+
+      decision = {
+        without: without && new Set(without),
+        // A page `hot.entries` chooses hands the choice to the scripts it loads.
+        scripts:
+          entries === undefined
+            ? new Set()
+            : pageScriptEntries(compilation, wanted),
+        // webpack gives an entry point with `dependOn` nothing: the one holding
+        // its runtime gets the client for it.
+        runtimes:
+          entries === undefined
+            ? new Set()
+            : runtimeEntries(compilation, wanted),
+        added: false,
+      };
+      decisions.set(compilation, decision);
+    }
+
+    return decision;
+  };
+  const { RuntimeEntryPlugin } = /** @type {EXPECTED_ANY} */ (compiler.webpack);
+
+  new RuntimeEntryPlugin(compiler.context, entry, {
+    filter: (
+      /** @type {string} */ name,
+      /** @type {import("webpack").Compilation} */ compilation,
+    ) => {
+      const decision = decide(compilation);
+      // One holding the client already, as one the developer added, or an
+      // entry every entry point gets, needs no second copy.
+      const add =
+        decision.without !== null &&
+        decision.without.has(name) &&
+        (wanted(name) ||
+          decision.scripts.has(name) ||
+          decision.runtimes.has(name));
+
+      if (add) {
+        decision.added = true;
+      }
+
+      return add;
+    },
+  }).apply(compiler);
+
+  compiler.hooks.thisCompilation.tap(HOT_PLUGIN_NAME, (compilation) => {
+    // After the plugin has placed the client.
+    compilation.hooks.seal.tap(HOT_PLUGIN_NAME, () => {
+      if (decide(compilation).added) {
+        return;
+      }
+
+      // A stylesheet or an asset is left without on purpose. An entry every
+      // entry point gets, as a client added by hand, gives each one a script.
+      const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+      const runsScript = [
+        ...compilation.entries.values(),
+        ...(globalEntry ? [globalEntry] : []),
+      ].some(({ dependencies, includeDependencies }) =>
+        [...dependencies, ...includeDependencies].some((dependency) => {
+          const module = compilation.moduleGraph.getModule(dependency);
+
+          return (
+            Boolean(module) && buildsJavaScript(module, compilation.moduleGraph)
+          );
+        }),
+      );
+
+      if (runsScript) {
+        nothingAdded();
+      }
+    });
+  });
+}
+
+/**
  * Add the client to a compiler's entry points that lack it, decided for each
  * build once its entries are all there: an `entry` function, an alias and the
  * entries other plugins add are seen as they are, not guessed from the
@@ -2298,15 +2514,29 @@ function injectHotClient(compilers, options, logger) {
         }
       }
 
-      addClientPerCompilation(
-        compiler,
-        entry,
-        {
-          cannotAdd: warnAboutTransport,
-          nothingAdded: warnAboutToken,
-        },
-        options.entries,
-      );
+      // webpack places the client itself since it has `RuntimeEntryPlugin`.
+      // TODO(next major): require that webpack and drop `addClientPerCompilation`.
+      if (
+        entry !== undefined &&
+        /** @type {EXPECTED_ANY} */ (compiler.webpack).RuntimeEntryPlugin
+      ) {
+        addClientWithRuntimeEntryPlugin(
+          compiler,
+          entry,
+          warnAboutToken,
+          options.entries,
+        );
+      } else {
+        addClientPerCompilation(
+          compiler,
+          entry,
+          {
+            cannotAdd: warnAboutTransport,
+            nothingAdded: warnAboutToken,
+          },
+          options.entries,
+        );
+      }
     }
 
     // Applying a build to the page by reloading it, or not at all, has no use
