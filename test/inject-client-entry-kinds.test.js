@@ -1124,6 +1124,29 @@ describe("adding the client to each kind of entry point", () => {
       expect(clients(compilation, "app")).toBe(0);
     });
 
+    it("gives one to the entry point such a stylesheet depends on when every entry point gets a script", async () => {
+      const { compilation } = await buildWith(
+        {
+          entry: {
+            app: "./a.js",
+            style: { import: "./style.css", dependOn: "app" },
+          },
+          plugins: [
+            {
+              apply(/** @type {EXPECTED_ANY} */ compiler) {
+                new webpack.EntryPlugin(compiler.context, "./b.js", {
+                  name: undefined,
+                }).apply(compiler);
+              },
+            },
+          ],
+        },
+        { ...HOT, entries: ["style"] },
+      );
+
+      expect(clients(compilation, "app")).toBe(1);
+    });
+
     it("follows 'dependOn' through entry points to the one holding the runtime", async () => {
       const { compilation } = await buildWith(
         {

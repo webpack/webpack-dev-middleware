@@ -1754,13 +1754,23 @@ function runtimeEntries(compilation, wanted) {
   /** @type {string[]} */
   const queue = [];
 
-  for (const [name, { options, dependencies }] of compilation.entries) {
-    if (!options.dependOn || !wanted(name)) {
+  // What every entry point gets, as a global entry's scripts, runs in each.
+  const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+  const shared = globalEntry
+    ? [...globalEntry.dependencies, ...globalEntry.includeDependencies]
+    : [];
+
+  for (const [name, entry] of compilation.entries) {
+    if (!entry.options.dependOn || !wanted(name)) {
       continue;
     }
 
     // A stylesheet's or an asset's entry point runs nothing a client serves.
-    const runs = dependencies.some((dependency) => {
+    const runs = [
+      ...entry.dependencies,
+      ...entry.includeDependencies,
+      ...shared,
+    ].some((dependency) => {
       const module = /** @type {EXPECTED_ANY} */ (
         compilation.moduleGraph.getModule(dependency)
       );
@@ -1773,7 +1783,7 @@ function runtimeEntries(compilation, wanted) {
     });
 
     if (runs) {
-      queue.push(...options.dependOn);
+      queue.push(...entry.options.dependOn);
     }
   }
 
