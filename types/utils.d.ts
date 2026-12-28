@@ -144,6 +144,18 @@ export function applyCors(
   headers: Record<string, string>,
 ): void;
 /**
+ * Whether a module builds JavaScript. A shared or remote module names its own
+ * source types, yet builds JavaScript; one whose types follow the modules that
+ * import it, as a stylesheet's do, may hold stale ones when a rebuild keeps it.
+ * @param {EXPECTED_ANY} module module
+ * @param {EXPECTED_ANY} moduleGraph the compilation's module graph
+ * @returns {boolean} true unless it surely builds none
+ */
+export function buildsJavaScript(
+  module: EXPECTED_ANY,
+  moduleGraph: EXPECTED_ANY,
+): boolean;
+/**
  * The browser options, as the client reads them from its resource query.
  * @param {EXPECTED_ANY} client the `hot.client` option
  * @param {string=} resolvedPath the path the endpoint is served at
