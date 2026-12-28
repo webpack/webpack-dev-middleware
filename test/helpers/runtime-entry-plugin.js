@@ -3,9 +3,21 @@ import webpack from "webpack";
 const PLUGIN_NAME = "RuntimeEntryPluginStandIn";
 
 /**
+ * @param {import("webpack").Module} module module
+ * @returns {boolean} whether it builds JavaScript, which a stylesheet or an asset does not
+ */
+function runsJavaScript(module) {
+  return /** @type {ReadonlySet<string>} */ (
+    module.getSourceBasicTypes
+      ? module.getSourceBasicTypes()
+      : module.getSourceTypes()
+  ).has("javascript");
+}
+
+/**
  * Stands in for webpack's `RuntimeEntryPlugin` on a webpack without it: in
  * `finishMake`, it adds its module first to each entry point that has no
- * `dependOn` and that `filter` accepts.
+ * `dependOn`, builds JavaScript or holds others' runtime, and `filter` accepts.
  */
 export default class RuntimeEntryPlugin {
   /**
@@ -35,10 +47,23 @@ export default class RuntimeEntryPlugin {
     compiler.hooks.finishMake.tapPromise(
       { name: PLUGIN_NAME, stage: 100 },
       async (compilation) => {
-        const names = [...compilation.entries]
+        const { entries, moduleGraph } = compilation;
+        const dependedOn = new Set(
+          [...entries.values()].flatMap(
+            ({ options }) => options.dependOn || [],
+          ),
+        );
+        const names = [...entries]
           .filter(
-            ([name, { options }]) =>
-              !options.dependOn && this.accepts(name, compilation),
+            ([name, { options, dependencies }]) =>
+              !options.dependOn &&
+              (dependedOn.has(name) ||
+                dependencies.some((dependency) => {
+                  const module = moduleGraph.getModule(dependency);
+
+                  return Boolean(module) && runsJavaScript(module);
+                })) &&
+              this.accepts(name, compilation),
           )
           .map(([name]) => name);
 

@@ -1754,8 +1754,25 @@ function runtimeEntries(compilation, wanted) {
   /** @type {string[]} */
   const queue = [];
 
-  for (const [name, { options }] of compilation.entries) {
-    if (options.dependOn && wanted(name)) {
+  for (const [name, { options, dependencies }] of compilation.entries) {
+    if (!options.dependOn || !wanted(name)) {
+      continue;
+    }
+
+    // A stylesheet's or an asset's entry point runs nothing a client serves.
+    const runs = dependencies.some((dependency) => {
+      const module = /** @type {EXPECTED_ANY} */ (
+        compilation.moduleGraph.getModule(dependency)
+      );
+
+      return (
+        Boolean(module) &&
+        (Boolean(module.buildInfo?.htmlEntries) ||
+          buildsJavaScript(module, compilation.moduleGraph))
+      );
+    });
+
+    if (runs) {
       queue.push(...options.dependOn);
     }
   }

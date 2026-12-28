@@ -1110,6 +1110,20 @@ describe("adding the client to each kind of entry point", () => {
       expect(clients(compilation, "app")).toBe(1);
     });
 
+    it("gives none to the entry point a stylesheet 'hot.entries' names depends on", async () => {
+      const { compilation } = await buildWith(
+        {
+          entry: {
+            app: "./a.js",
+            style: { import: "./style.css", dependOn: "app" },
+          },
+        },
+        { ...HOT, entries: ["style"] },
+      );
+
+      expect(clients(compilation, "app")).toBe(0);
+    });
+
     it("follows 'dependOn' through entry points to the one holding the runtime", async () => {
       const { compilation } = await buildWith(
         {
