@@ -7,6 +7,7 @@ import webpack from "webpack";
 
 import { injectHotClient } from "../src/utils";
 
+import RuntimeEntryPluginStandIn from "./helpers/runtime-entry-plugin";
 import webpackSince from "./helpers/webpack-since";
 
 // eslint-disable-next-line jsdoc/reject-any-type
@@ -487,12 +488,18 @@ describe("adding the client to each kind of entry point", () => {
 
   /**
    * @param {EXPECTED_ANY} config webpack configuration
-   * @param {{ client?: boolean, hot?: EXPECTED_ANY, log?: EXPECTED_ANY, legacy?: boolean }=} options with the client injected, or `HotModuleReplacementPlugin` alone; `legacy` as webpack before `RuntimeEntryPlugin`
+   * @param {{ client?: boolean, hot?: EXPECTED_ANY, log?: EXPECTED_ANY, legacy?: boolean, standIn?: boolean }=} options with the client injected, or `HotModuleReplacementPlugin` alone; `legacy` as webpack before `RuntimeEntryPlugin`; `standIn` with a stand-in for it
    * @returns {EXPECTED_ANY} a compiler writing to memory
    */
   function create(
     config,
-    { client = true, hot = HOT, log = logger, legacy = false } = {},
+    {
+      client = true,
+      hot = HOT,
+      log = logger,
+      legacy = false,
+      standIn = false,
+    } = {},
   ) {
     const compiler = webpack({
       mode: "development",
@@ -515,6 +522,15 @@ describe("adding the client to each kind of entry point", () => {
       compiler.webpack = new Proxy(compiler.webpack, {
         get: (target, key) =>
           key === "RuntimeEntryPlugin" ? undefined : target[key],
+      });
+    }
+
+    if (standIn) {
+      compiler.webpack = new Proxy(compiler.webpack, {
+        get: (target, key) =>
+          key === "RuntimeEntryPlugin"
+            ? RuntimeEntryPluginStandIn
+            : target[key],
       });
     }
 
@@ -1014,4 +1030,147 @@ describe("adding the client to each kind of entry point", () => {
       }
     },
   );
+
+  // The path taken on webpack with `RuntimeEntryPlugin`, run on any webpack.
+  describe("through a stand-in for webpack's 'RuntimeEntryPlugin'", () => {
+    /**
+     * @param {EXPECTED_ANY} compilation compilation
+     * @param {string} name entry point
+     * @returns {number} how many clients its chunks and runtime chunk hold
+     */
+    function clients(compilation, name) {
+      const entrypoint = compilation.entrypoints.get(name);
+
+      return [...new Set([...entrypoint.chunks, entrypoint.getRuntimeChunk()])]
+        .flatMap((chunk) => compilation.chunkGraph.getChunkModules(chunk))
+        .filter(
+          (module) =>
+            typeof module.resource === "string" &&
+            module.resource.split("?", 1)[0] === CLIENT,
+        ).length;
+    }
+
+    /**
+     * @param {EXPECTED_ANY} config webpack configuration
+     * @param {EXPECTED_ANY=} hot hot options
+     * @returns {Promise<{ compilation: EXPECTED_ANY, warnings: string[] }>} the build and what it warned
+     */
+    async function buildWith(config, hot = HOT) {
+      /** @type {string[]} */
+      const warnings = [];
+      const compilation = await build(
+        create(config, {
+          hot,
+          standIn: true,
+          log: { ...logger, warn: (message) => warnings.push(message) },
+        }),
+      );
+
+      expect(compilation.errors).toStrictEqual([]);
+
+      return { compilation, warnings };
+    }
+
+    it("gives each entry point one client", async () => {
+      const { compilation } = await buildWith({
+        entry: { app: "./a.js", other: "./b.js" },
+      });
+
+      expect(clients(compilation, "app")).toBe(1);
+      expect(clients(compilation, "other")).toBe(1);
+    });
+
+    it.each([
+      ["a list", ["app"]],
+      ["a function", (/** @type {string} */ name) => name === "app"],
+    ])(
+      "gives it only to those 'hot.entries' names, as %s",
+      async (_title, entries) => {
+        const { compilation } = await buildWith(
+          { entry: { app: "./a.js", other: "./b.js" } },
+          { ...HOT, entries },
+        );
+
+        expect(clients(compilation, "app")).toBe(1);
+        expect(clients(compilation, "other")).toBe(0);
+      },
+    );
+
+    it("gives it to the entry point holding the runtime of one 'hot.entries' names", async () => {
+      const { compilation } = await buildWith(
+        {
+          entry: {
+            shared: "./shared.js",
+            app: { import: "./uses-shared.js", dependOn: "shared" },
+          },
+        },
+        { ...HOT, entries: ["app"] },
+      );
+
+      expect(clients(compilation, "app")).toBe(1);
+    });
+
+    it("follows 'dependOn' through entry points to the one holding the runtime", async () => {
+      const { compilation } = await buildWith(
+        {
+          entry: {
+            base: "./b.js",
+            shared: { import: "./shared.js", dependOn: "base" },
+            app: { import: "./uses-shared.js", dependOn: "shared" },
+            other: { import: "./a.js", dependOn: "shared" },
+          },
+        },
+        { ...HOT, entries: ["app", "other"] },
+      );
+
+      expect(compilation.entrypoints.get("app").getRuntimeChunk().name).toBe(
+        "base",
+      );
+      expect(clients(compilation, "app")).toBe(1);
+      expect(clients(compilation, "other")).toBe(1);
+    });
+
+    it("gives it to the script of a page 'hot.entries' names", async () => {
+      const { compilation } = await buildWith(
+        { entry: { page: "./page.html" } },
+        { ...HOT, entries: ["page"] },
+      );
+      const scripts = [...compilation.entrypoints.keys()].filter(
+        (name) => name !== "page",
+      );
+
+      expect(
+        scripts.reduce((sum, name) => sum + clients(compilation, name), 0),
+      ).toBe(1);
+    });
+
+    it.each([
+      ["every entry point already had one", { app: [CLIENT, "./a.js"] }, [], 1],
+      ["none was added", { app: "./a.js" }, [], 0],
+      [
+        "only a stylesheet sits beside a client every entry point gets",
+        { style: "./style.css" },
+        [new webpack.EntryPlugin(context, CLIENT, { name: undefined })],
+        1,
+      ],
+      [
+        "only stylesheets and assets are built",
+        { style: "./style.css", image: "./image.svg" },
+        [],
+        0,
+      ],
+    ])(
+      "warns about a token that went to no client when %s",
+      async (_title, entry, plugins, count) => {
+        const { warnings } = await buildWith(
+          { entry, plugins },
+          { ...HOT, token: "a-token" },
+        );
+
+        expect(
+          warnings.filter((message) => message.includes("'hot.token'")),
+        ).toHaveLength(count);
+      },
+    );
+  });
 });
