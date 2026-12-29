@@ -1,6 +1,6 @@
-export = t;
-declare function t(
-  l: any,
+export = i;
+declare function i(
+  o: any,
   {
     instancePath,
     parentData,
@@ -11,6 +11,6 @@ declare function t(
     rootData?: any;
   },
 ): boolean;
-declare namespace t {
-  export { t as default };
+declare namespace i {
+  export { i as default };
 }

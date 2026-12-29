@@ -146,7 +146,7 @@
     "router": "^2.2.0",
     "supertest": "^7.2.2",
     "typescript": "^6.0.3",
-    "webpack": "^5.113.0",
+    "webpack": "^5.114.5",
     "ws": "^8.18.3"
   },
   "peerDependencies": {

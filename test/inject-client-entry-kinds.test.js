@@ -858,7 +858,7 @@ describe("adding the client to each kind of entry point", () => {
     const without = await build(create(config, { client: false }));
 
     // The runtime both share is in the stylesheet's chunk, which webpack
-    // alone emits no script for; given the client, it emits one.
+    // emits a script for, with the client or without it.
     expect(withClient.errors).toStrictEqual([]);
     expect(withClient.entrypoints.get("app").getRuntimeChunk().name).toBe(
       "style",
@@ -871,6 +871,7 @@ describe("adding the client to each kind of entry point", () => {
     expect(Object.keys(without.assets).toSorted()).toStrictEqual([
       "app.js",
       "style.css",
+      "style.js",
     ]);
   });
 
