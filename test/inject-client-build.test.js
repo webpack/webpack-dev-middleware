@@ -19,8 +19,13 @@ const logger = { warn: () => {}, log: () => {} };
 
 // Real builds, for what a build decides that a configuration does not say: an
 // `entry` function's entries, an alias, a child compiler's compilation, a
-// rebuild. `inject-client.test.js` covers the rest without building.
-describe("adding the client in a build", () => {
+// rebuild. `inject-client.test.js` covers the rest without building. Each runs
+// through webpack's `RuntimeEntryPlugin` and as webpack before it, which the
+// middleware places the client for itself.
+describe.each([
+  ["through webpack's 'RuntimeEntryPlugin'", false],
+  ["as webpack before 'RuntimeEntryPlugin'", true],
+])("adding the client in a build, %s", (_title, legacy) => {
   /** @type {string} */
   let context;
 
@@ -54,6 +59,14 @@ describe("adding the client in a build", () => {
     });
 
     compiler.outputFileSystem = createFsFromVolume(new Volume());
+
+    if (legacy) {
+      compiler.webpack = new Proxy(compiler.webpack, {
+        get: (target, key) =>
+          key === "RuntimeEntryPlugin" ? undefined : target[key],
+      });
+    }
+
     injectHotClient([compiler], hot, logger);
 
     return compiler;
@@ -144,6 +157,18 @@ describe("adding the client in a build", () => {
 
     expect(compilation.errors).toStrictEqual([]);
     expect(clients(compilation)).toStrictEqual({ a: 1, b: 1 });
+  });
+
+  it("gives the client to an entry point another depends on, not to that one", async () => {
+    const compilation = await build(
+      create({
+        entry: { a: "./a.js", b: { import: "./b.js", dependOn: "a" } },
+      }),
+    );
+
+    // `b` runs in the runtime `a` holds, and with it `a`'s client.
+    expect(compilation.errors).toStrictEqual([]);
+    expect(clients(compilation)).toStrictEqual({ a: 1, b: 0 });
   });
 
   it("adds it only to the entry points 'hot.entries' lists", async () => {
