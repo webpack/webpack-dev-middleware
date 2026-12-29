@@ -44,6 +44,7 @@ export type HMRPayload = {
   percent?: number;
   message?: string;
   modules?: string[];
+  changedFiles?: string[];
 };
 export type LogLevel = import("./utils/log.js").LogLevel;
 /**
@@ -160,4 +161,8 @@ export type ClientOptions = {
    * show which modules a build compiles because the page started using them, under lazy compilation
    */
   lazyCompilation: boolean;
+  /**
+   * load the page again when a file copied to the output is new or its source changed
+   */
+  copied: boolean;
 };

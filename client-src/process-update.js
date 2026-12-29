@@ -63,6 +63,26 @@ function upToDate(hash) {
 }
 
 /**
+ * Whether a payload is this page's bundle's rather than a sibling's, for a
+ * multi-compiler whose client was given no `name`: learned from the first
+ * payload whose hash is the page's own (the `sync` sent on connect).
+ * @param {string=} name compilation name the payload belongs to
+ * @param {string=} hash its hash
+ * @returns {boolean | undefined} whether it is, or undefined when not yet known
+ */
+export function isOwnBundle(name, hash) {
+  if (!name) {
+    return true;
+  }
+
+  if (ownName === undefined && hash === __webpack_hash__) {
+    ownName = name;
+  }
+
+  return ownName === undefined ? undefined : name === ownName;
+}
+
+/**
  * @param {string} hash latest hash from the SSE payload
  * @param {{ reload?: boolean, runtimeLeftOut?: boolean }} options client options
  * @param {string=} name compilation name the payload belongs to
@@ -70,14 +90,8 @@ function upToDate(hash) {
 export default function applyUpdate(hash, options, name) {
   // MultiCompiler: a sibling bundle's hash would poison `lastHash` and end
   // in "Cannot find update" plus a spurious full reload.
-  if (name) {
-    if (ownName === undefined && hash === __webpack_hash__) {
-      ownName = name;
-    }
-
-    if (ownName !== undefined && name !== ownName) {
-      return;
-    }
+  if (isOwnBundle(name, hash) === false) {
+    return;
   }
 
   const hot = getHot();

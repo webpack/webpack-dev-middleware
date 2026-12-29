@@ -103,6 +103,10 @@
           "description": "Show which modules a build compiles because the page started using them, under lazy compilation. Defaults to `true`.",
           "type": "boolean"
         },
+        "copied": {
+          "description": "Load the page again when a file copied to the output as it is (`output.copy`, copy-webpack-plugin, any asset marked `copied`) is new or its source changed. Defaults to `true`.",
+          "type": "boolean"
+        },
         "apply": {
           "description": "What a build does to the page: `hmr` applies the update and reloads if it cannot be applied, `hmr-only` applies it and stops with a message if it cannot, `reload` loads the page again on a build that changed something, and `nothing` leaves the page alone until you reload it.",
           "enum": ["hmr", "hmr-only", "reload", "nothing"]
