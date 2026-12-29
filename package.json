@@ -1,6 +1,6 @@
 {
   "name": "webpack-dev-middleware",
-  "version": "8.9.1",
+  "version": "8.10.0",
   "description": "A development middleware for webpack",
   "keywords": [
     "webpack",

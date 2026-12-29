@@ -1,5 +1,21 @@
 # Changelog
 
+## 8.10.0
+
+### Minor Changes
+
+- Reload the page when a file copied to the output as it is (webpack's `output.copy`, copy-webpack-plugin, or any asset marked `copied`) is new, or the file it is copied from changed. No module update carries such a change and the hash can stay as it was, so the page was left as it was. (by [@alexander-akait](https://github.com/alexander-akait) in [#2544](https://github.com/webpack/webpack-dev-middleware/pull/2544))
+
+### Patch Changes
+
+- Answer the requests waiting on a build that fails outright (an error passed to the watch callback rather than one in the stats, such as `Conflict: Multiple chunks emit assets to the same filename`) instead of leaving them, and `waitUntilValid` callbacks, waiting forever. They are passed on, since there is nothing to serve, and the next build starts the wait again. (by [@alexander-akait](https://github.com/alexander-akait) in [#2559](https://github.com/webpack/webpack-dev-middleware/pull/2559))
+
+- Give the hot client to the scripts an HTML entry point loads rather than to the page itself, also when `hot.entries` names the page. With `output.html`, the client added to the page made it emit a script under the name its own script already had, and the first build never finished. (by [@alexander-akait](https://github.com/alexander-akait) in [#2557](https://github.com/webpack/webpack-dev-middleware/pull/2557))
+
+- Place the hot client through webpack's `RuntimeEntryPlugin` where webpack has it, which also gives a page with no script of its own a script running the client. (by [@alexander-akait](https://github.com/alexander-akait) in [#2563](https://github.com/webpack/webpack-dev-middleware/pull/2563))
+
+- Leave the hot client out of entry points that build no JavaScript, such as a stylesheet or an asset, so no script nobody loads is emitted for them. (by [@alexander-akait](https://github.com/alexander-akait) in [#2560](https://github.com/webpack/webpack-dev-middleware/pull/2560))
+
 ## 8.9.1
 
 ### Patch Changes
