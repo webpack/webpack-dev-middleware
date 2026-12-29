@@ -17,7 +17,7 @@ exports[`logging plugin should logging in multi-compiler and respect the "stats"
 asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -36,8 +36,8 @@ WARNING in Warning
 warning (webpack x.x.x) compiled with 1 warning in x ms
 
 success:
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -53,7 +53,7 @@ exports[`logging plugin should logging in multi-compiler and respect the "stats"
 "asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -70,8 +70,8 @@ WARNING in Warning
 
 webpack x.x.x compiled with 1 warning in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -87,7 +87,7 @@ exports[`logging plugin should logging in multi-compiler and respect the "stats"
 "asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -104,8 +104,8 @@ WARNING in Warning
 
 webpack x.x.x compiled with 1 warning in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
 `;
 
@@ -116,8 +116,8 @@ exports[`logging plugin should logging in multi-compiler and respect the "stats"
 ./bar.js x bytes [built] [code generated]
 webpack x.x.x compiled successfully in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -133,7 +133,7 @@ exports[`logging plugin should logging in multi-compiler and respect the "stats"
 "asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -150,8 +150,8 @@ WARNING in Warning
 
 webpack x.x.x compiled with 1 warning in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -284,8 +284,8 @@ LOG from xxx"
 exports[`logging plugin should logging on successfully build in multi-compiler mode: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on successfully build in multi-compiler mode: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -442,8 +442,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -460,8 +460,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -478,8 +478,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -496,8 +496,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -514,8 +514,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -532,8 +532,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -550,7 +550,7 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging plugin should logging on unsuccessful build in multi-compiler: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on unsuccessful build in multi-compiler: stdout 1`] = `
-"ERROR in ./broken.js 1:3
+"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -560,7 +560,7 @@ You may need an appropriate loader to handle this file type, currently no loader
 
 webpack compiled with 1 error
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -574,7 +574,7 @@ webpack compiled with 1 error"
 exports[`logging plugin should logging on unsuccessful build: stderr 1`] = `""`;
 
 exports[`logging plugin should logging on unsuccessful build: stdout 1`] = `
-"ERROR in ./broken.js 1:3
+"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -614,7 +614,7 @@ exports[`logging standalone should logging in multi-compiler and respect the "st
 asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -633,8 +633,8 @@ WARNING in Warning
 warning (webpack x.x.x) compiled with 1 warning in x ms
 
 success:
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -650,7 +650,7 @@ exports[`logging standalone should logging in multi-compiler and respect the "st
 "asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -667,8 +667,8 @@ WARNING in Warning
 
 webpack x.x.x compiled with 1 warning in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -684,7 +684,7 @@ exports[`logging standalone should logging in multi-compiler and respect the "st
 "asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -701,8 +701,8 @@ WARNING in Warning
 
 webpack x.x.x compiled with 1 warning in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
 `;
 
@@ -713,8 +713,8 @@ exports[`logging standalone should logging in multi-compiler and respect the "st
 ./bar.js x bytes [built] [code generated]
 webpack x.x.x compiled successfully in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -730,7 +730,7 @@ exports[`logging standalone should logging in multi-compiler and respect the "st
 "asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -747,8 +747,8 @@ WARNING in Warning
 
 webpack x.x.x compiled with 1 warning in x ms
 
-asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -881,8 +881,8 @@ LOG from xxx"
 exports[`logging standalone should logging on successfully build in multi-compiler mode: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on successfully build in multi-compiler mode: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -1027,8 +1027,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 
 asset bundle.js x KiB [emitted] (name: main)"
@@ -1037,8 +1037,8 @@ asset bundle.js x KiB [emitted] (name: main)"
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 
 asset bundle.js x KiB [emitted] (name: main)"
@@ -1051,8 +1051,8 @@ exports[`logging standalone should logging on successfully multi-compiler build 
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -1069,8 +1069,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
 cacheable modules x bytes
@@ -1087,8 +1087,8 @@ webpack x.x.x compiled successfully in x ms"
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
-asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 
 asset bundle.js x KiB [emitted] (name: main)"
@@ -1097,7 +1097,7 @@ asset bundle.js x KiB [emitted] (name: main)"
 exports[`logging standalone should logging on unsuccessful build in multi-compiler: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on unsuccessful build in multi-compiler: stdout 1`] = `
-"ERROR in ./broken.js 1:3
+"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -1107,7 +1107,7 @@ You may need an appropriate loader to handle this file type, currently no loader
 
 webpack compiled with 1 error
 
-ERROR in ./broken.js 1:3
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -1121,7 +1121,7 @@ webpack compiled with 1 error"
 exports[`logging standalone should logging on unsuccessful build: stderr 1`] = `""`;
 
 exports[`logging standalone should logging on unsuccessful build: stdout 1`] = `
-"ERROR in ./broken.js 1:3
+"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
