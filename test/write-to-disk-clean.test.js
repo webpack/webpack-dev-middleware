@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import CopyPlugin from "copy-webpack-plugin";
+import express from "express";
 import { Volume, createFsFromVolume } from "memfs";
 import request from "supertest";
 import webpack from "webpack";
@@ -1318,4 +1319,69 @@ describe("output.clean with writeToDisk", () => {
       });
     });
   }
+
+  // A file named by its content is never written twice by webpack, so a copy an
+  // earlier session left on disk must not pass for one in memory.
+  describe.each([
+    ["standalone", false],
+    ["plugin", true],
+  ])("files left on disk under the same name (%s)", (_, isPlugin) => {
+    /**
+     * Build once to disk, then again with the given options, and request the bundle.
+     * @param {import("webpack").Configuration["output"]} output output options
+     * @param {(targetPath: string) => boolean} writeToDisk what the second session writes
+     * @returns {Promise<{ status: number, before: string[], after: string[] }>} the response's status and `dist` before and after
+     */
+    async function buildTwice(output, writeToDisk) {
+      const first = start(createCompiler(output), { writeToDisk: true }, false);
+      await built(first.instance);
+      await first.close();
+
+      const before = listDist();
+      const bundle = before.find((file) => file.startsWith("main."));
+      const second = start(createCompiler(output), { writeToDisk }, isPlugin);
+
+      try {
+        await built(second.instance);
+
+        const app = express();
+        app.use(second.instance);
+        const { status } = await request(app).get(`/${bundle}`);
+
+        return { status, before, after: listDist() };
+      } finally {
+        await second.close();
+      }
+    }
+
+    it("serves one writeToDisk leaves out, and keeps the copy", async () => {
+      const { status, before, after } = await buildTwice({}, () => false);
+
+      expect(status).toBe(200);
+      expect(after).toEqual(before);
+    });
+
+    it("serves one writeToDisk takes", async () => {
+      const { status, before, after } = await buildTwice({}, () => true);
+
+      expect(status).toBe(200);
+      expect(after).toEqual(before);
+    });
+
+    it("serves one with a query in its name", async () => {
+      const { status } = await buildTwice(
+        { filename: "main.[contenthash].js?v=1" },
+        () => false,
+      );
+
+      expect(status).toBe(200);
+    });
+
+    it("serves one writeToDisk leaves out, and cleans the copy with output.clean", async () => {
+      const { status, after } = await buildTwice({ clean: true }, () => false);
+
+      expect(status).toBe(200);
+      expect(after).toEqual([]);
+    });
+  });
 });

@@ -653,6 +653,37 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
     });
 
   /**
+   * Whether a compiler's current build emits a file. A copy an earlier session
+   * left on disk must not pass for one webpack wrote: it would skip the write,
+   * and the file would be missing from the served file system.
+   * @param {string} targetPath absolute path of a file
+   * @returns {boolean} true when it is one of the build's assets
+   */
+  const isEmitted = (targetPath) =>
+    compilers.some((compiler) => {
+      const compilation = compilations.get(compiler);
+
+      if (!compilation) {
+        return false;
+      }
+
+      const file = path
+        .relative(
+          compilation.getPath(compilation.outputOptions.path || ""),
+          targetPath,
+        )
+        .replaceAll("\\", "/");
+
+      return (
+        Object.hasOwn(compilation.assets, file) ||
+        // webpack writes an asset without the query and fragment in its name.
+        Object.keys(compilation.assets).some(
+          (name) => name.split(/[?#]/, 1)[0] === file,
+        )
+      );
+    });
+
+  /**
    * A write on the served file system, repeated on disk for the paths
    * `writeToDisk` takes once it succeeded there.
    * @param {"writeFile" | "symlink" | "chmod" | "utimes"} name the method
@@ -758,7 +789,7 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
           /** @type {NodeJS.ErrnoException | null} */ err,
           /** @type {EXPECTED_ANY} */ stats,
         ) =>
-          err && err.code === "ENOENT"
+          err && err.code === "ENOENT" && !isEmitted(targetPath)
             ? fs.lstat(targetPath, callback)
             : callback(err, stats),
       ),
