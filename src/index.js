@@ -759,7 +759,16 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
           /** @type {EXPECTED_ANY} */ stats,
         ) =>
           err && err.code === "ENOENT"
-            ? fs.lstat(targetPath, callback)
+            ? fs.lstat(targetPath, (diskError, diskStats) => {
+                // Only on disk: `output.clean` needs to see it, but webpack must
+                // not take it for a file it wrote and leave it out of the served
+                // file system.
+                if (diskStats) {
+                  diskStats.isFile = () => false;
+                }
+
+                callback(diskError, diskStats);
+              })
             : callback(err, stats),
       ),
     readdir: (
