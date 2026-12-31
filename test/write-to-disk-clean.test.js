@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import CopyPlugin from "copy-webpack-plugin";
+import express from "express";
 import { Volume, createFsFromVolume } from "memfs";
 import request from "supertest";
 import webpack from "webpack";
@@ -1281,6 +1282,77 @@ describe("output.clean with writeToDisk", () => {
             await close();
           }
         });
+
+        // webpack does not write a file named by its content hash twice, so the
+        // copy on disk must not pass for one in the served file system.
+        it.each([
+          [
+            "`writeToDisk` leaves out",
+            {},
+            () => ({ writeToDisk: () => false }),
+            true,
+          ],
+          [
+            "`writeToDisk` takes",
+            {},
+            () => ({ writeToDisk: () => true }),
+            true,
+          ],
+          [
+            "`writeToDisk` leaves out and `output.clean` removes",
+            { clean: true },
+            () => ({ writeToDisk: () => false }),
+            false,
+          ],
+          [
+            "`writeToDisk` true writes besides a file system of your own",
+            {},
+            () => ({
+              writeToDisk: true,
+              outputFileSystem: createMemoryFileSystem(),
+            }),
+            true,
+          ],
+        ])(
+          "serves a file an earlier build left on disk, which %s",
+          async (_, output, getOptions, isOnDisk) => {
+            const earlier = createCompiler({});
+
+            await new Promise((resolve, reject) => {
+              earlier.run((err) => {
+                earlier.close((closeErr) => {
+                  if (err || closeErr) {
+                    reject(err || closeErr);
+                  } else {
+                    resolve();
+                  }
+                });
+              });
+            });
+
+            const bundle = listDist().find((file) => file.startsWith("main."));
+            const content = readDist(bundle);
+            const { instance, close } = start(
+              createCompiler(output),
+              getOptions(),
+              isPlugin,
+            );
+
+            try {
+              await built(instance);
+
+              const response = await request(express().use(instance)).get(
+                `/${bundle}`,
+              );
+
+              expect(response.status).toBe(200);
+              expect(response.text).toBe(content);
+              expect(listDist().includes(bundle)).toBe(isOnDisk);
+            } finally {
+              await close();
+            }
+          },
+        );
 
         it("cleans the disk of each compiler of a multi-compiler", async () => {
           const memory = createMemoryFileSystem();
