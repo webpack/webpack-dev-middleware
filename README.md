@@ -6,6 +6,7 @@
 
 [![npm][npm]][npm-url]
 [![node][node]][node-url]
+[![Socket Badge][socket-badge]][socket-badge-url]
 [![tests][tests]][tests-url]
 [![coverage][cover]][cover-url]
 [![discussion][discussion]][discussion-url]
@@ -2165,6 +2166,8 @@ Please take a moment to read our contributing guidelines if you haven't yet done
 [npm-url]: https://npmjs.com/package/webpack-dev-middleware
 [node]: https://img.shields.io/node/v/webpack-dev-middleware.svg
 [node-url]: https://nodejs.org
+[socket-badge]: https://badge.socket.dev/npm/package/webpack-dev-middleware
+[socket-badge-url]: https://socket.dev/npm/package/webpack-dev-middleware
 [tests]: https://github.com/webpack/webpack-dev-middleware/workflows/webpack-dev-middleware/badge.svg
 [tests-url]: https://github.com/webpack/webpack-dev-middleware/actions
 [cover]: https://codecov.io/gh/webpack/webpack-dev-middleware/branch/main/graph/badge.svg
