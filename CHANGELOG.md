@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.10.1
+
+### Patch Changes
+
+- Serve a file named by its content hash when an earlier build left a copy of it in `output.path` and `writeToDisk` is a function. It was answered with `404`. (by [@alexander-akait](https://github.com/alexander-akait) in [#2570](https://github.com/webpack/webpack-dev-middleware/pull/2570))
+
 ## 8.10.0
 
 ### Minor Changes
