@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import CopyPlugin from "copy-webpack-plugin";
 import express from "express";
@@ -12,7 +12,8 @@ import webpack from "webpack";
 
 import middleware from "../src";
 
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 // The bundle in the listings below, which replace its content hash
 const bundle = "main.[contenthash].js";

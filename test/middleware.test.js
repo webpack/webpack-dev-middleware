@@ -48,7 +48,8 @@ import getCompilerHooks from "./helpers/getCompilerHooks";
 import { readSseEvents, readSseHandshake, waitUntilValid } from "./helpers/sse";
 
 // Suppress unnecessary stats output
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 async function startServer(name, app) {
   return new Promise((resolve, reject) => {

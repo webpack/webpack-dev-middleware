@@ -8,7 +8,8 @@ import webpackConfig from "./fixtures/webpack.config";
 import getCompiler from "./helpers/getCompiler";
 
 // Suppress unnecessary stats output
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 // `validation-options.test.js` drives the option corpus through `middleware()`,
 // which catches a validator that wrongly *accepts* invalid options. It cannot

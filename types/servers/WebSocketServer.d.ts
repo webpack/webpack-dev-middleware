@@ -2,11 +2,16 @@
 /** @import { Duplex } from "node:stream" */
 /** @import { WebSocket } from "ws" */
 /** @typedef {typeof import("ws").WebSocketServer} WsServerConstructor */
-/** @import { Logger, ClientStream, CorsOption } from "../hot.js" */
+/** @import { Logger, ClientStream, CorsOption, PassedOptions } from "../hot.js" */
 export { WS_DEFAULT_HEARTBEAT };
 export { createWebSocketStream };
 export type WsServerConstructor = typeof import("ws").WebSocketServer;
-import type { Logger, ClientStream, CorsOption } from "../hot.js";
+import type {
+  Logger,
+  ClientStream,
+  CorsOption,
+  PassedOptions,
+} from "../hot.js";
 declare const WS_DEFAULT_HEARTBEAT: number;
 /**
  * A client stream carried over WebSocket rather than Server-Sent Events. It
@@ -17,7 +22,7 @@ declare const WS_DEFAULT_HEARTBEAT: number;
  * @param {number} options.heartbeat heartbeat interval in milliseconds
  * @param {CorsOption=} options.cors which origins may connect, the local ones by default
  * @param {(string | false)=} options.token the token the endpoint requires, or false for none
- * @param {Record<string, unknown>=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
+ * @param {PassedOptions=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
  * @param {Logger} logger logger
  * @returns {ClientStream} client stream
  */
@@ -27,13 +32,13 @@ declare function createWebSocketStream(
     heartbeat,
     cors,
     token,
-    ws,
+    ws: wsOptions,
   }: {
     path: string;
     heartbeat: number;
     cors?: CorsOption | undefined;
     token?: (string | false) | undefined;
-    ws?: Record<string, unknown> | undefined;
+    ws?: PassedOptions | undefined;
   },
   logger: Logger,
 ): ClientStream;

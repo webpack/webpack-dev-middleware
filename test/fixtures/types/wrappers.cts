@@ -37,3 +37,18 @@ for (const wrapper of [customKoa, customHono]) {
   // @ts-expect-error Custom request properties remain typed.
   wrapper.devMiddleware.context.options.headers = (req) => ({ "X-Invalid": req.missingProperty });
 }
+
+// Options and payloads typed by an interface, which has no index signature
+interface Passed {
+  maxPayload: number;
+}
+interface CustomEvent {
+  action: string;
+  detail: number;
+}
+declare const passed: Passed;
+declare const customEvent: CustomEvent;
+middleware(compiler, { hot: { ws: passed, client: { overlay: passed } } });
+middleware(compiler, {
+  hot: { ws: { port: 1 }, client: { overlay: { errors: true } } },
+}).publish(customEvent);

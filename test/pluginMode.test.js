@@ -7,7 +7,8 @@ import webpackArrayConfig from "./fixtures/webpack.array.config";
 import webpackConfig from "./fixtures/webpack.config";
 import getCompiler from "./helpers/getCompiler";
 
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 // When used as a plugin (`isPlugin = true`) the host (webpack-cli,
 // webpack-dev-server, etc.) owns `compiler.watch()`, so the middleware has no

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import express from "express";
 import request from "supertest";
@@ -9,7 +9,8 @@ import middleware from "../src";
 import webpackConfig from "./fixtures/webpack.config";
 import getCompiler from "./helpers/getCompiler";
 
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 // `cache` and `mime` replaced six flat options. Both spellings work until the
 // next major, so what matters is that one shape reaches the middleware however

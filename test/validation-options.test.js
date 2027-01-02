@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import { describe, it, mock } from "node:test";
+import { describe, it } from "node:test";
 
 import { Volume, createFsFromVolume } from "memfs";
 
@@ -9,7 +9,8 @@ import middleware from "../src";
 import getCompiler from "./helpers/getCompiler";
 
 // Suppress unnecessary stats output
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 const configuredFs = createFsFromVolume(new Volume());
 

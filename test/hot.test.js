@@ -14,7 +14,8 @@ import {
 // to is still what these cases are about, so they stay here.
 import { CORS_LOCAL_ORIGINS, pathMatch } from "../src/utils";
 
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 /** @type {Record<string, unknown>} */
 const noopLogger = { log() {}, warn() {} };

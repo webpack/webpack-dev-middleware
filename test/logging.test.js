@@ -70,9 +70,10 @@ const runner = path.resolve(__dirname, "./helpers/runner.js");
  * Runs `runner`.
  * @param {string[]} args arguments
  * @param {Record<string, string | boolean>} env environment variables
+ * @param {{ canFail?: boolean }=} options `canFail` accepts an unsuccessful exit
  * @returns {{ proc: import("node:child_process").ChildProcess, result: Promise<{ stdout: string, stderr: string }> }} process, and what it printed once it exits
  */
-function run(args, env) {
+function run(args, env, { canFail = false } = {}) {
   const proc = spawn(process.execPath, [runner, ...args], {
     env: { ...process.env, ...env },
   });
@@ -89,7 +90,17 @@ function run(args, env) {
     proc,
     result: new Promise((resolve, reject) => {
       proc.on("error", reject);
-      proc.on("close", () => resolve(output));
+      proc.on("close", (code, signal) => {
+        if (code === 0 || canFail) {
+          resolve(output);
+        } else {
+          reject(
+            new Error(
+              `Exited with code ${code}, signal ${signal}\n${output.stderr}`,
+            ),
+          );
+        }
+      });
     }),
   };
 }
@@ -645,9 +656,11 @@ for (const { name, args } of scenarios) {
     });
 
     it('should logging an error in "watch" method', async (t) => {
-      const { proc, result } = run(args, {
-        WEBPACK_BREAK_WATCH: true,
-      });
+      const { proc, result } = run(
+        args,
+        { WEBPACK_BREAK_WATCH: true },
+        { canFail: true },
+      );
 
       proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
@@ -668,13 +681,17 @@ for (const { name, args } of scenarios) {
         fs.mkdirSync(outputDir, { recursive: true });
         fs.chmodSync(outputDir, 0o400);
 
-        const { proc, result } = run(args, {
-          WEBPACK_CONFIG: "webpack.simple.config",
-          WCF_output_filename: "bundle.js",
-          WCF_output_path: outputDir,
-          WCF_infrastructureLogging_level: "log",
-          WMC_writeToDisk: true,
-        });
+        const { proc, result } = run(
+          args,
+          {
+            WEBPACK_CONFIG: "webpack.simple.config",
+            WCF_output_filename: "bundle.js",
+            WCF_output_path: outputDir,
+            WCF_infrastructureLogging_level: "log",
+            WMC_writeToDisk: true,
+          },
+          { canFail: true },
+        );
 
         proc.stderr.on("data", () => {
           proc.stdin.write("|exit|");

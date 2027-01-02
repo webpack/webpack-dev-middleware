@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import createSocket from "../client-src/clients/createSocket";
 import * as socketModule from "../client-src/socket";
 
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 /**
  * A transport that is driven from the test rather than from a network. Every

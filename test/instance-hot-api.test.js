@@ -6,7 +6,8 @@ import middleware from "../src";
 import webpackConfig from "./fixtures/webpack.config";
 import getCompiler from "./helpers/getCompiler";
 
-mock.method(globalThis.console, "log", () => {});
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 // The middleware hands `onConnect` and `handleUpgrade` through to the hot
 // instance, and answers for itself when there is none — a server calling

@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 
 describe("wrapper types", () => {
   it("exposes each wrapper's middleware API and preserves request/response types", () => {
-    const { stdout } = spawnSync(
+    const { error, status, stderr, stdout } = spawnSync(
       process.execPath,
       [
         path.resolve(__dirname, "../node_modules/typescript/bin/tsc"),
@@ -22,6 +22,8 @@ describe("wrapper types", () => {
       { encoding: "utf8" },
     );
 
+    assert.ifError(error);
     assert.strictEqual(stdout, "");
+    assert.strictEqual(status, 0, stderr);
   });
 });

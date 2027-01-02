@@ -35,6 +35,12 @@
  */
 
 /**
+ * Options handed on as they are. Not a `Record<string, …>`, which takes no value
+ * typed by an interface, such as the `ServerOptions` of `ws`.
+ * @typedef {Record<never, unknown>} PassedOptions
+ */
+
+/**
  * Everything the browser runtime reads, as it is set in node. One for one with
  * what the entry query carries, so every option has both spellings: set it
  * here and the injected entry carries it, or write it on the query of a client
@@ -48,7 +54,7 @@
  * @property {("sse" | "ws" | string)=} transport which transport the runtime speaks, `hot.transport` by default; any other string is a module exporting a client class of your own, used in place of the built-in one
  * @property {(string | PathSpec)=} url where the runtime connects, `hot.path` by default: a path, an absolute url for an endpoint on another origin, or the parts that differ with the rest resolved in the page
  * @property {string=} name limit the runtime to one compilation's builds, the compilation's own name by default
- * @property {(boolean | Record<string, unknown>)=} overlay show build problems and uncaught runtime errors in an overlay
+ * @property {(boolean | PassedOptions)=} overlay show build problems and uncaught runtime errors in an overlay
  * @property {(boolean | "circular" | "linear")=} progress show an indicator while a rebuild is in progress
  * @property {boolean=} lazyCompilation show which modules a build compiles because the page started using them, under lazy compilation
  * @property {boolean=} copied load the page again when a file copied to the output is new or its source changed
@@ -70,7 +76,7 @@
  * @property {("sse" | "ws" | ClientStreamFactory<unknown>)=} transport how events reach the clients, Server-Sent Events by default
  * @property {string=} path the path the endpoint is served at
  * @property {number=} heartbeat heartbeat interval in milliseconds
- * @property {Record<string, unknown>=} ws options for the `ws` server behind the `"ws"` transport — compression, payload limits, `verifyClient`, or a `port` or a `server` of its own to listen on; `path`, `noServer` and `clientTracking` are the middleware's
+ * @property {PassedOptions=} ws options for the `ws` server behind the `"ws"` transport — compression, payload limits, `verifyClient`, or a `port` or a `server` of its own to listen on; `path`, `noServer` and `clientTracking` are the middleware's
  * @property {StatsOptions=} statsOptions deprecated, removed in the next major release — webpack stats options used when serializing compilation results
  * @property {boolean=} progress publish compilation progress events to the clients
  * @property {CorsOption=} cors which origins may reach the endpoint from a page on another one; the local ones by default
@@ -123,7 +129,7 @@
  * `message`, and a `subscribe` handler of theirs is what reads it. Typing it
  * shut would make the published-payload shape this middleware's to approve,
  * which is the opposite of what this is for.
- * @typedef {{ action: string } & Record<string, unknown>} CustomPayload
+ * @typedef {{ action: string } | ({ action: string } & Record<string, unknown>)} CustomPayload
  */
 
 /**

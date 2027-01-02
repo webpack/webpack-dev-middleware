@@ -60,6 +60,7 @@ export type PathSpec = {
    */
   password?: string | undefined;
 };
+export type PassedOptions = Record<never, unknown>;
 export type HotClientOptions = {
   /**
    * which transport the runtime speaks, `hot.transport` by default; any other string is a module exporting a client class of your own, used in place of the built-in one
@@ -76,7 +77,7 @@ export type HotClientOptions = {
   /**
    * show build problems and uncaught runtime errors in an overlay
    */
-  overlay?: (boolean | Record<string, unknown>) | undefined;
+  overlay?: (boolean | PassedOptions) | undefined;
   /**
    * show an indicator while a rebuild is in progress
    */
@@ -152,7 +153,7 @@ export type HotOptions = {
   /**
    * options for the `ws` server behind the `"ws"` transport — compression, payload limits, `verifyClient`, or a `port` or a `server` of its own to listen on; `path`, `noServer` and `clientTracking` are the middleware's
    */
-  ws?: Record<string, unknown> | undefined;
+  ws?: PassedOptions | undefined;
   /**
    * deprecated, removed in the next major release — webpack stats options used when serializing compilation results
    */
@@ -236,9 +237,13 @@ export type Payload = {
    */
   errors?: string[] | undefined;
 };
-export type CustomPayload = {
-  action: string;
-} & Record<string, unknown>;
+export type CustomPayload =
+  | {
+      action: string;
+    }
+  | ({
+      action: string;
+    } & Record<string, unknown>);
 export type WebSocketLikeClient = {
   /**
    * the socket's current state
