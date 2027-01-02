@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { afterEach, describe, it } from "node:test";
 
 import express from "express";
 import webpack from "webpack";
@@ -8,17 +10,10 @@ import webpack from "webpack";
 import middleware from "../../src";
 import runBrowser from "../helpers/run-browser";
 
-jest.setTimeout(400000);
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 // The hook a worker's client is injected through. Releases before it have no
 // way to reach a worker from the page's configuration, so there is nothing to
 // test against them.
-const hasWorkerHook = Boolean(
-  /** @type {EXPECTED_ANY} */ (webpack.dependencies).WorkerAndWorkletPlugin,
-);
+const hasWorkerHook = Boolean(webpack.dependencies.WorkerAndWorkletPlugin);
 
 /**
  * @param {string} text what this version of the module exports
@@ -32,7 +27,7 @@ function message(text) {
  * Build a page that starts a worker with `new Worker(new URL(...))`, and serve
  * it with nothing in the configuration but the middleware.
  * @param {{ accept?: boolean }=} options whether the worker accepts updates
- * @returns {Promise<EXPECTED_ANY>} the running app
+ * @returns {Promise<Record<string, unknown>>} the running app
  */
 async function createApp({ accept = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wdm-worker-page-"));
@@ -74,7 +69,7 @@ async function createApp({ accept = true } = {}) {
 
   const instance = middleware(compiler, { hot: true });
 
-  /** @type {((stats: EXPECTED_ANY) => void)[]} */
+  /** @type {((stats: import("webpack").Stats) => void)[]} */
   const buildWaiters = [];
 
   compiler.hooks.done.tap("wdm-e2e-worker-from-page", (stats) => {
@@ -93,7 +88,7 @@ async function createApp({ accept = true } = {}) {
   });
   app.use(instance);
 
-  const server = /** @type {EXPECTED_ANY} */ (app.listen(0));
+  const server = app.listen(0);
 
   await new Promise((resolve) => {
     server.on("listening", resolve);
@@ -113,7 +108,7 @@ async function createApp({ accept = true } = {}) {
     },
 
     /**
-     * @returns {Promise<EXPECTED_ANY>} the stats of the next build to finish
+     * @returns {Promise<import("webpack").Stats>} the stats of the next build to finish
      */
     nextBuild() {
       return new Promise((resolve) => {
@@ -213,7 +208,7 @@ describe("a worker the page starts", () => {
 
       // Only the worker imports the module, so only a client inside the
       // worker can apply the update; the page's own has nothing to accept.
-      expect(await waitForMessages(page, 2)).toStrictEqual(["v1", "v2"]);
+      assert.deepStrictEqual(await waitForMessages(page, 2), ["v1", "v2"]);
     });
 
     it("asks the page to reload when it cannot apply an update", async () => {
@@ -242,7 +237,7 @@ describe("a worker the page starts", () => {
       );
 
       // A fresh page with a fresh worker, which starts on the new code.
-      expect(await waitForMessages(page, 1)).toStrictEqual(["v2"]);
+      assert.deepStrictEqual(await waitForMessages(page, 1), ["v2"]);
     });
   });
 });

@@ -181,7 +181,7 @@ function decodeOverlayOptions(overlayOptions) {
       if (typeof value === "string") {
         const filterFunctionString = decodeURIComponent(value);
 
-        /** @type {EXPECTED_ANY} */ (overlayOptions)[property] =
+        /** @type {Record<string, unknown>} */ (overlayOptions)[property] =
           // eslint-disable-next-line no-new-func
           new Function(
             "message",
@@ -588,6 +588,8 @@ function setOverrides(overrides) {
   setLogLevel(options.logging);
 }
 
+/** @import { CommunicationClientConstructor } from "./clients/createSocket.js" */
+
 /**
  * @typedef {(event: { data: string }) => void} MessageListener
  */
@@ -596,13 +598,14 @@ function setOverrides(overrides) {
  * The transport the page speaks. A custom one injected by webpack-dev-server
  * wins over both built-ins, which is what `client.webSocketTransport` has
  * always done; a module exporting it as `default` is unwrapped.
- * @returns {import("./clients/createSocket.js").CommunicationClientConstructor} client constructor
+ * @returns {CommunicationClientConstructor} client constructor
  */
 function getClient() {
   if (typeof __webpack_dev_server_client__ !== "undefined") {
-    const injected = /** @type {EXPECTED_ANY} */ (
-      __webpack_dev_server_client__
-    );
+    const injected =
+      /** @type {CommunicationClientConstructor & { default?: CommunicationClientConstructor }} */ (
+        __webpack_dev_server_client__
+      );
 
     return typeof injected.default === "undefined"
       ? injected
@@ -663,8 +666,11 @@ function getEventSourceWrapper() {
   return self[WRAPPER_KEY][path];
 }
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
+/**
+ * @typedef {object} CustomOverlay
+ * @property {(type: "errors" | "warnings", lines: string[]) => void} showProblems show the problems of a build
+ * @property {(source?: string) => void} clear hide the ones of a source, those of a build for an empty one
+ */
 
 /** @typedef {{ name?: string, errors: string[], warnings: string[], hash: string, time?: number, action?: string, file?: string, percent?: number, message?: string, modules?: string[], changedFiles?: string[] }} HMRPayload */
 
@@ -675,11 +681,11 @@ function getEventSourceWrapper() {
  * clearRuntimeProblems: () => void,
  * problems: (type: "errors" | "warnings", obj: HMRPayload) => boolean,
  * success: (obj?: HMRPayload) => void,
- * useCustomOverlay: (customOverlay: EXPECTED_ANY) => void,
+ * useCustomOverlay: (customOverlay: CustomOverlay) => void,
  * }} reporter
  */
 function createReporter() {
-  /** @type {EXPECTED_ANY} */
+  /** @type {CustomOverlay | undefined} */
   let overlay;
   if (typeof document !== "undefined" && options.overlay) {
     // Same mapping as webpack-dev-server's createOverlay call, extended with
@@ -1322,7 +1328,7 @@ export function subscribeAll(handler) {
 }
 
 /**
- * @param {EXPECTED_ANY} customOverlay replacement for the default error overlay
+ * @param {CustomOverlay} customOverlay replacement for the default error overlay
  */
 export function useCustomOverlay(customOverlay) {
   if (reporter) reporter.useCustomOverlay(customOverlay);

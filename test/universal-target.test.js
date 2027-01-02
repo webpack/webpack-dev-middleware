@@ -1,15 +1,14 @@
+import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { describe, it } from "node:test";
 import { promisify } from "node:util";
 
 import webpack from "webpack";
 
 import middleware from "../src";
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 const run = promisify(execFile);
 
@@ -37,8 +36,8 @@ module.exports = require(${JSON.stringify(CLIENT)});
 /**
  * Build the app the way the middleware serves it, and write it out.
  * @param {string | string[]} target webpack target
- * @param {(dir: string) => EXPECTED_ANY} hot the `hot` option, given the app's directory
- * @param {(dir: string) => EXPECTED_ANY=} entry the entry, given the app's directory
+ * @param {(dir: string) => Record<string, unknown>} hot the `hot` option, given the app's directory
+ * @param {(dir: string) => Record<string, unknown>=} entry the entry, given the app's directory
  * @returns {Promise<{ errors: string[], bundle: string, close: () => void }>} what was built, and where
  */
 async function build(target, hot, entry) {
@@ -47,7 +46,7 @@ async function build(target, hot, entry) {
   );
 
   const remove = () => fs.rmSync(dir, { recursive: true, force: true });
-  /** @type {EXPECTED_ANY} */
+  /** @type {Record<string, unknown>} */
   let instance;
   // The watcher, closed before the directory it watches can be removed.
   const closeWatcher = () =>
@@ -78,9 +77,11 @@ async function build(target, hot, entry) {
       instance.waitUntilValid(resolve);
     });
 
-    const errors = /** @type {EXPECTED_ANY} */ (instance.context.stats)
+    const errors = instance.context.stats
       .toJson({ all: false, errors: true })
-      .errors.map((/** @type {EXPECTED_ANY} */ item) => item.message);
+      .errors.map(
+        (/** @type {Record<string, unknown>} */ item) => item.message,
+      );
 
     await closeWatcher();
 
@@ -98,7 +99,7 @@ async function build(target, hot, entry) {
   }
 }
 
-/** @type {[string, (dir: string) => EXPECTED_ANY, ((dir: string) => EXPECTED_ANY) | undefined, RegExp][]} */
+/** @type {[string, (dir: string) => Record<string, unknown>, ((dir: string) => Record<string, unknown>) | undefined, RegExp][]} */
 const CLIENTS = [
   [
     "the client over Server-Sent Events",
@@ -182,20 +183,18 @@ const RUNTIMES = [
 // A universal build is one bundle for a browser and for a server. The client is
 // in it for the browser — see `e2e/universal-target.test.js` — and on a server
 // it has to stay out of the way: no error, nothing said, nothing left running.
-describe.each(RUNTIMES)(
-  "a universal build, run in %s",
-  (_name, binary, args) => {
-    it.each(CASES)(
-      "runs %s quietly, built for %j",
-      async (_title, target, hot, entry, client) => {
+for (const [name, binary, args] of RUNTIMES) {
+  describe(`a universal build, run in ${name}`, () => {
+    for (const [title, target, hot, entry, client] of CASES) {
+      it(`runs ${title} quietly, built for ${JSON.stringify(target)}`, async () => {
         const { errors, bundle, close } = await build(target, hot, entry);
 
         try {
           // Installed for every platform CI runs on, so a missing one fails.
-          expect(binary).toBeDefined();
-          expect(errors).toEqual([]);
+          assert.notStrictEqual(binary, undefined);
+          assert.deepStrictEqual(errors, []);
           // Not vacuous: the client is in what runs.
-          expect(fs.readFileSync(bundle, "utf8")).toMatch(client);
+          assert.match(fs.readFileSync(bundle, "utf8"), client);
 
           // Rejects on an exit code other than 0, and on a process still
           // running — a connection, a timer — after the timeout.
@@ -205,12 +204,12 @@ describe.each(RUNTIMES)(
             { timeout: 20000, env: { ...process.env, NO_COLOR: "1" } },
           );
 
-          expect(stderr).toBe("");
-          expect(stdout).toBe("Hey.\n");
+          assert.strictEqual(stderr, "");
+          assert.strictEqual(stdout, "Hey.\n");
         } finally {
           close();
         }
-      },
-    );
-  },
-);
+      });
+    }
+  });
+}

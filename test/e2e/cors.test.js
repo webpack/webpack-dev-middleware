@@ -1,9 +1,10 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import { CORS_LOCAL_ORIGINS } from "../../src/utils";
 import { closeE2e } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 // Whether a page on another origin can read the event stream is the browser's
 // decision, made from the grant the endpoint sends — so it is the browser that
@@ -53,7 +54,7 @@ describe("reading the event stream from another origin (browser)", () => {
 
   /**
    * Serve the app, then open its page on `host` and the stream on `127.0.0.1`.
-   * @param {EXPECTED_ANY} hot the middleware's `hot` option
+   * @param {import("../../src/hot").HotOptions} hot the middleware's `hot` option
    * @param {string} host the host to load the page from
    * @returns {Promise<"open" | "error">} what the browser made of the stream
    */
@@ -74,29 +75,33 @@ describe("reading the event stream from another origin (browser)", () => {
   // TODO in the next major release this becomes the local origins, and this
   // test becomes the `cors: CORS_LOCAL_ORIGINS` one below.
   it("allows any origin by default, as it did before the option", async () => {
-    await expect(readAcrossOrigins(true, "127.0.0.2")).resolves.toBe("open");
+    assert.strictEqual(await readAcrossOrigins(true, "127.0.0.2"), "open");
   });
 
   it("refuses an origin the local ones do not cover", async () => {
-    await expect(
-      readAcrossOrigins({ cors: CORS_LOCAL_ORIGINS }, "127.0.0.2"),
-    ).resolves.toBe("error");
+    assert.strictEqual(
+      await readAcrossOrigins({ cors: CORS_LOCAL_ORIGINS }, "127.0.0.2"),
+      "error",
+    );
   });
 
   it("allows another origin on the same machine when narrowed to them", async () => {
-    await expect(
-      readAcrossOrigins({ cors: CORS_LOCAL_ORIGINS }, "localhost"),
-    ).resolves.toBe("open");
+    assert.strictEqual(
+      await readAcrossOrigins({ cors: CORS_LOCAL_ORIGINS }, "localhost"),
+      "open",
+    );
   });
 
   it("refuses even a local origin once cors is off", async () => {
-    await expect(readAcrossOrigins({ cors: false }, "localhost")).resolves.toBe(
+    assert.strictEqual(
+      await readAcrossOrigins({ cors: false }, "localhost"),
       "error",
     );
   });
 
   it("allows any origin once every one of them is granted", async () => {
-    await expect(readAcrossOrigins({ cors: true }, "127.0.0.2")).resolves.toBe(
+    assert.strictEqual(
+      await readAcrossOrigins({ cors: true }, "127.0.0.2"),
       "open",
     );
   });
@@ -131,7 +136,7 @@ describe("reading the event stream from another origin (browser)", () => {
     /**
      * Serve the app over the `ws` transport, then open its page on `host` and
      * a socket on `127.0.0.1`.
-     * @param {EXPECTED_ANY} hot the middleware's `hot` option
+     * @param {import("../../src/hot").HotOptions} hot the middleware's `hot` option
      * @param {string} host the host to load the page from
      * @returns {Promise<"open" | "error">} what the browser made of the socket
      */
@@ -159,27 +164,28 @@ describe("reading the event stream from another origin (browser)", () => {
     };
 
     it("refuses an origin the default does not allow", async () => {
-      await expect(connectAcrossOrigins(true, "127.0.0.2")).resolves.toBe(
+      assert.strictEqual(
+        await connectAcrossOrigins(true, "127.0.0.2"),
         "error",
       );
     });
 
     it("allows another origin on the same machine by default", async () => {
-      await expect(connectAcrossOrigins(true, "localhost")).resolves.toBe(
-        "open",
-      );
+      assert.strictEqual(await connectAcrossOrigins(true, "localhost"), "open");
     });
 
     it("refuses even a local origin once cors is off", async () => {
-      await expect(
-        connectAcrossOrigins({ cors: false }, "localhost"),
-      ).resolves.toBe("error");
+      assert.strictEqual(
+        await connectAcrossOrigins({ cors: false }, "localhost"),
+        "error",
+      );
     });
 
     it("allows any origin once every one of them is granted", async () => {
-      await expect(
-        connectAcrossOrigins({ cors: true }, "127.0.0.2"),
-      ).resolves.toBe("open");
+      assert.strictEqual(
+        await connectAcrossOrigins({ cors: true }, "127.0.0.2"),
+        "open",
+      );
     });
   });
 
@@ -192,7 +198,8 @@ describe("reading the event stream from another origin (browser)", () => {
 
     await page.goto(hotApp.url);
 
-    await expect(readFromPage(`${hotApp.url}__webpack_hmr`)).resolves.toBe(
+    assert.strictEqual(
+      await readFromPage(`${hotApp.url}__webpack_hmr`),
       "open",
     );
   });

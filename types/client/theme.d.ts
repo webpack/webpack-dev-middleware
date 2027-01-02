@@ -1,9 +1,9 @@
-declare namespace _default {
-  let panel: string;
-  let panelTranslucent: string;
-  let backdrop: string;
-  let text: string;
-  let muted: string;
-  let accent: string;
-}
+declare const _default: {
+  panel: string;
+  panelTranslucent: string;
+  backdrop: string;
+  text: string;
+  muted: string;
+  accent: string;
+};
 export default _default;

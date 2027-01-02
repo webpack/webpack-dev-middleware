@@ -22,7 +22,7 @@ const COLLECT_COVERAGE = Boolean(process.env.E2E_COVERAGE);
  * Instrument the hot client as webpack bundles it, so the browser reports
  * what these tests actually exercised. Only the client: the fixture apps are
  * throwaway code.
- * @returns {EXPECTED_ANY} a webpack module rule
+ * @returns {Record<string, unknown>} a webpack module rule
  */
 function clientCoverageRule() {
   return {
@@ -71,7 +71,7 @@ function pageHtml(scripts) {
  * @param {boolean=} hmrPlugin include HotModuleReplacementPlugin
  * @param {boolean=} bare omit the client entry and the plugin, leaving both to the middleware
  * @param {string=} token the token a hand-wired client entry has to carry, "" when the middleware injects one
- * @returns {EXPECTED_ANY} webpack configuration
+ * @returns {import("webpack").Configuration} webpack configuration
  */
 function makeConfig(
   name,
@@ -136,8 +136,8 @@ function makeConfig(
  * upgrade.
  * Pass `copy` (single-compiler mode) to have webpack's `output.copy` copy
  * fixture files to the output as they are.
- * @param {{ query?: string, code?: string, files?: Record<string, string>, copy?: EXPECTED_ANY, apps?: { name: string, code: string }[], hot?: EXPECTED_ANY, stats?: EXPECTED_ANY, pageHeaders?: Record<string, string>, publicPath?: string, setup?: (server: EXPECTED_ANY) => void, hmrPlugin?: boolean, bare?: boolean, transport?: ("sse" | "ws") }} options options
- * @returns {Promise<EXPECTED_ANY>} handles for the running app
+ * @param {{ query?: string, code?: string, files?: Record<string, string>, copy?: Record<string, unknown>, apps?: { name: string, code: string }[], hot?: Record<string, unknown>, stats?: Record<string, unknown>, pageHeaders?: Record<string, string>, publicPath?: string, setup?: (server: Record<string, unknown>) => void, hmrPlugin?: boolean, bare?: boolean, transport?: ("sse" | "ws") }} options options
+ * @returns {Promise<Record<string, unknown>>} handles for the running app
  */
 async function createHotApp({
   query = "",
@@ -158,9 +158,9 @@ async function createHotApp({
     path.join(fs.realpathSync.native(os.tmpdir()), "wdm-e2e-"),
   );
 
-  /** @type {EXPECTED_ANY} */
+  /** @type {Record<string, unknown>} */
   let instance;
-  /** @type {EXPECTED_ANY} */
+  /** @type {Record<string, unknown>} */
   let server;
 
   const removeDir = () => {
@@ -174,7 +174,7 @@ async function createHotApp({
 
     /** @type {Record<string, string>} entry file per app name */
     const entryFiles = {};
-    /** @type {EXPECTED_ANY} */
+    /** @type {Record<string, unknown>} */
     let config;
     /** @type {string[]} */
     let scripts;
@@ -229,7 +229,7 @@ async function createHotApp({
 
     const compiler = webpack(config);
 
-    /** @type {((stats: EXPECTED_ANY) => void)[]} */
+    /** @type {((stats: import("webpack").Stats) => void)[]} */
     const buildWaiters = [];
 
     compiler.hooks.done.tap("wdm-e2e", (stats) => {
@@ -279,7 +279,7 @@ async function createHotApp({
     /**
      * @param {number} port port to bind (0 for ephemeral)
      * @param {number} attempts retries left for EADDRINUSE races
-     * @returns {Promise<EXPECTED_ANY>} listening server
+     * @returns {Promise<Record<string, unknown>>} listening server
      */
     const listen = (port, attempts = 10) =>
       new Promise((resolve, reject) => {
@@ -296,7 +296,7 @@ async function createHotApp({
         });
       });
 
-    /** @type {EXPECTED_ANY[]} */
+    /** @type {Record<string, unknown>[]} */
     let upgradedSockets = [];
 
     /**
@@ -304,7 +304,7 @@ async function createHotApp({
      * middleware never sees — so it only works once the server is handed over.
      * Every server this app listens on needs that again, the replacement one a
      * restart brings up included.
-     * @param {EXPECTED_ANY} httpServer the server now serving this app
+     * @param {import("node:http").Server} httpServer the server now serving this app
      */
     const attachTransport = (httpServer) => {
       if (transport !== "ws") {
@@ -316,9 +316,12 @@ async function createHotApp({
       // so `closeAllConnections()` does not reach it and a shutdown would
       // wait on a connected client forever. Tracked here to be severed by
       // hand, which is also what a client sees when a server really dies.
-      httpServer.on("upgrade", (/** @type {EXPECTED_ANY} */ _req, socket) => {
-        upgradedSockets.push(socket);
-      });
+      httpServer.on(
+        "upgrade",
+        (/** @type {Record<string, unknown>} */ _req, socket) => {
+          upgradedSockets.push(socket);
+        },
+      );
     };
 
     /** Sever every upgraded connection this app is holding open. */
@@ -369,7 +372,7 @@ async function createHotApp({
       },
 
       /**
-       * @returns {Promise<EXPECTED_ANY>} resolves with the stats of the next completed build
+       * @returns {Promise<import("webpack").Stats>} resolves with the stats of the next completed build
        */
       nextBuild() {
         return new Promise((resolve) => {
@@ -461,8 +464,5 @@ async function createHotApp({
     throw error;
   }
 }
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 module.exports = createHotApp;

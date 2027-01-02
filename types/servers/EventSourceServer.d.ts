@@ -1,4 +1,8 @@
-export = createEventStream;
+/** @import { IncomingMessage } from "node:http" */
+/** @import { ServerResponse } from "../middleware.js" */
+/** @import { Logger, EventStream, StreamClient, CorsOption } from "../hot.js" */
+export { createEventStream };
+import type { Logger, EventStream, CorsOption } from "../hot.js";
 /**
  * @param {number} heartbeat heartbeat interval in milliseconds
  * @param {Logger} logger logger
@@ -12,9 +16,3 @@ declare function createEventStream(
   cors?: CorsOption | undefined,
   token?: (string | false) | undefined,
 ): EventStream;
-declare namespace createEventStream {
-  export { createEventStream };
-}
-import type { Logger } from "../hot.js";
-import type { CorsOption } from "../hot.js";
-import type { EventStream } from "../hot.js";

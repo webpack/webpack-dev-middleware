@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import CopyPlugin from "copy-webpack-plugin";
 import express from "express";
@@ -10,7 +12,10 @@ import webpack from "webpack";
 
 import middleware from "../src";
 
-jest.spyOn(globalThis.console, "log").mockImplementation();
+mock.method(globalThis.console, "log", () => {});
+
+// The bundle in the listings below, which replace its content hash
+const bundle = "main.[contenthash].js";
 
 // Links and permissions need privileges or mean nothing on Windows.
 const describeWithLinksAndPermissions =
@@ -65,11 +70,20 @@ describe("output.clean with writeToDisk", () => {
   function listDist() {
     // Paths as strings rather than `Dirent`s: `Dirent#parentPath` is newer
     // than the oldest Node.js this package supports.
-    return fs
-      .readdirSync(dist, { recursive: true, encoding: "utf8" })
-      .filter((file) => fs.statSync(path.join(dist, file)).isFile())
-      .map((file) => file.replaceAll("\\", "/"))
-      .toSorted();
+    return [
+      ...fs
+        .readdirSync(dist, { recursive: true, encoding: "utf8" })
+        .filter((file) => fs.statSync(path.join(dist, file)).isFile())
+        .map((file) => file.replaceAll("\\", "/")),
+    ].toSorted();
+  }
+
+  /**
+   * @param {string[]} files listed files
+   * @returns {string[]} the files, with the content hash of the bundle replaced
+   */
+  function hideHashes(files) {
+    return files.map((file) => file.replace(/\bmain\.[0-9a-f]+\.js$/, bundle));
   }
 
   /**
@@ -237,18 +251,14 @@ describe("output.clean with writeToDisk", () => {
 
           const first = listDist();
 
-          expect(first).toEqual([
-            expect.stringMatching(/^main\.[0-9a-f]+\.js$/),
-          ]);
+          assert.deepStrictEqual(hideHashes(first), [bundle]);
 
           await rebuild(compiler);
 
           const second = listDist();
 
-          expect(second).toEqual([
-            expect.stringMatching(/^main\.[0-9a-f]+\.js$/),
-          ]);
-          expect(second[0]).not.toBe(first[0]);
+          assert.deepStrictEqual(hideHashes(second), [bundle]);
+          assert.notStrictEqual(second[0], first[0]);
         } finally {
           await close();
         }
@@ -269,16 +279,16 @@ describe("output.clean with writeToDisk", () => {
 
             const first = listDist();
 
-            expect(first).toHaveLength(1);
-            expect(first[0]).toMatch(/^main\.[0-9a-f]+\.js$/);
+            assert.strictEqual(first.length, 1);
+            assert.match(first[0], /^main\.[0-9a-f]+\.js$/);
 
             await rebuild(compiler);
 
             const second = listDist();
 
-            expect(second).toHaveLength(1);
-            expect(second[0]).toMatch(/^main\.[0-9a-f]+\.js$/);
-            expect(second[0]).not.toBe(first[0]);
+            assert.strictEqual(second.length, 1);
+            assert.match(second[0], /^main\.[0-9a-f]+\.js$/);
+            assert.notStrictEqual(second[0], first[0]);
           } finally {
             await close();
           }
@@ -299,9 +309,7 @@ describe("output.clean with writeToDisk", () => {
             await built(instance);
 
             // Before, nothing reached the disk at all: only the stale files.
-            expect(listDist()).toEqual([
-              expect.stringMatching(/^main\.[0-9a-f]+\.js$/),
-            ]);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
           } finally {
             await close();
           }
@@ -318,8 +326,8 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual([
-              expect.stringMatching(/^main\.[0-9a-f]+\.js$/),
+            assert.deepStrictEqual(hideHashes(listDist()), [
+              bundle,
               "nested/stale.css",
             ]);
           } finally {
@@ -338,8 +346,8 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual([
-              expect.stringMatching(/^main\.[0-9a-f]+\.js$/),
+            assert.deepStrictEqual(hideHashes(listDist()), [
+              bundle,
               "nested/stale.css",
               "stale.js",
             ]);
@@ -361,7 +369,7 @@ describe("output.clean with writeToDisk", () => {
             await rebuild(compiler);
 
             // Both builds' bundles, and the earlier session's files.
-            expect(listDist()).toHaveLength(4);
+            assert.strictEqual(listDist().length, 4);
           } finally {
             await close();
           }
@@ -389,10 +397,7 @@ describe("output.clean with writeToDisk", () => {
 
             // Cleaning it once it is gone is up to webpack's `output.clean`,
             // which has to match such a name to its file.
-            expect(listDist()).toEqual([
-              "lazy.js",
-              expect.stringMatching(/^main\.[0-9a-f]+\.js$/),
-            ]);
+            assert.deepStrictEqual(hideHashes(listDist()), ["lazy.js", bundle]);
           } finally {
             await close();
           }
@@ -410,13 +415,12 @@ describe("output.clean with writeToDisk", () => {
                   { writeToDisk },
                   isPlugin,
                 );
-                const bundle = expect.stringMatching(/^main\.[0-9a-f]+\.js$/);
 
                 try {
                   await built(instance);
 
                   // The copied files beside the bundle, the stale ones gone.
-                  expect(listDist()).toEqual([
+                  assert.deepStrictEqual(hideHashes(listDist()), [
                     "images/logo.svg",
                     bundle,
                     "robots.txt",
@@ -427,26 +431,29 @@ describe("output.clean with writeToDisk", () => {
 
                   await rebuild(compiler);
 
-                  expect(listDist()).toEqual([
+                  assert.deepStrictEqual(hideHashes(listDist()), [
                     "images/logo.svg",
                     bundle,
                     "robots.txt",
                   ]);
-                  expect(listDist()[1]).not.toBe(firstBundle);
+                  assert.notStrictEqual(listDist()[1], firstBundle);
 
                   // A changed file is copied again.
                   await rebuild(compiler, () =>
                     changePublic("robots.txt", "v2"),
                   );
 
-                  expect(readDist("robots.txt")).toBe("v2");
+                  assert.strictEqual(readDist("robots.txt"), "v2");
 
                   // One no longer copied is cleaned.
                   await rebuild(compiler, () =>
                     changePublic("images/logo.svg"),
                   );
 
-                  expect(listDist()).toEqual([bundle, "robots.txt"]);
+                  assert.deepStrictEqual(hideHashes(listDist()), [
+                    bundle,
+                    "robots.txt",
+                  ]);
                 } finally {
                   await close();
                 }
@@ -469,14 +476,13 @@ describe("output.clean with writeToDisk", () => {
 
                 // Served from memory, never written, and the stale files cleaned, the
                 // earlier copy of one the function skips too.
-                expect(listDist()).toEqual([
-                  expect.stringMatching(/^main\.[0-9a-f]+\.js$/),
-                ]);
-                expect(
+                assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+                assert.strictEqual(
                   instance.context.outputFileSystem
                     .readFileSync(inDist("robots.txt"))
                     .toString(),
-                ).toBe("v1");
+                  "v1",
+                );
               } finally {
                 await close();
               }
@@ -512,11 +518,16 @@ describe("output.clean with writeToDisk", () => {
               try {
                 await built(instance);
 
-                expect(fs.lstatSync(inDist("link.txt")).isSymbolicLink()).toBe(
+                assert.strictEqual(
+                  fs.lstatSync(inDist("link.txt")).isSymbolicLink(),
                   true,
                 );
-                expect(fs.readlinkSync(inDist("link.txt"))).toBe("robots.txt");
-                expect(fs.statSync(inDist("robots.txt")).mode & 0o777).toBe(
+                assert.strictEqual(
+                  fs.readlinkSync(inDist("link.txt")),
+                  "robots.txt",
+                );
+                assert.strictEqual(
+                  fs.statSync(inDist("robots.txt")).mode & 0o777,
                   0o755,
                 );
               } finally {
@@ -578,7 +589,7 @@ describe("output.clean with writeToDisk", () => {
    * @returns {import("../src").OutputFileSystem} the file system
    */
   function withMethods(memory, names) {
-    /** @type {Record<string, EXPECTED_ANY>} */
+    /** @type {Record<string, unknown>} */
     const fileSystem = { join: path.join, dirname: path.dirname };
 
     for (const name of names) {
@@ -610,8 +621,6 @@ describe("output.clean with writeToDisk", () => {
       compiler.hooks.failed.tap("test", resolve);
     });
   }
-
-  const bundle = expect.stringMatching(/^main\.[0-9a-f]+\.js$/);
 
   /**
    * @param {string[]} names the names of the compilers, each writing to its own directory in `dist`
@@ -664,17 +673,17 @@ describe("output.clean with writeToDisk", () => {
             await built(instance);
 
             // Served from it, and the disk written too: before, nothing was.
-            expect(instance.context.outputFileSystem).toBe(memory);
-            expect(listDist()).toEqual([bundle]);
-            expect(listMemory(memory)).toEqual(listDist());
+            assert.strictEqual(instance.context.outputFileSystem, memory);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+            assert.deepStrictEqual(listMemory(memory), listDist());
 
             const [first] = listDist();
 
             await rebuild(compiler);
 
-            expect(listDist()).toEqual([bundle]);
-            expect(listDist()[0]).not.toBe(first);
-            expect(listMemory(memory)).toEqual(listDist());
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+            assert.notStrictEqual(listDist()[0], first);
+            assert.deepStrictEqual(listMemory(memory), listDist());
           } finally {
             await close();
           }
@@ -699,9 +708,12 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listMemory(memory)).toEqual([bundle, "only/in-memory.js"]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [
+              bundle,
+              "only/in-memory.js",
+            ]);
             // Kept where it was, not copied to disk; what was on disk is cleaned.
-            expect(listDist()).toEqual([bundle]);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
           } finally {
             await close();
           }
@@ -721,15 +733,15 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(compiler.outputFileSystem).toBe(fs);
-            expect(listDist()).toEqual([bundle]);
+            assert.strictEqual(compiler.outputFileSystem, fs);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
 
             const [first] = listDist();
 
             await rebuild(compiler);
 
-            expect(listDist()).toEqual([bundle]);
-            expect(listDist()[0]).not.toBe(first);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+            assert.notStrictEqual(listDist()[0], first);
           } finally {
             await close();
           }
@@ -747,9 +759,12 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(compiler.outputFileSystem).toBe(outputFileSystem);
-            expect(instance.context.outputFileSystem).toBe(outputFileSystem);
-            expect(listDist()).toEqual([bundle]);
+            assert.strictEqual(compiler.outputFileSystem, outputFileSystem);
+            assert.strictEqual(
+              instance.context.outputFileSystem,
+              outputFileSystem,
+            );
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
           } finally {
             await close();
           }
@@ -770,22 +785,23 @@ describe("output.clean with writeToDisk", () => {
             try {
               await built(instance);
 
-              expect(instance.context.outputFileSystem).toBe(memory);
-              expect(listDist()).toEqual([bundle]);
-              expect(listMemory(memory)).toEqual([bundle]);
+              assert.strictEqual(instance.context.outputFileSystem, memory);
+              assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+              assert.deepStrictEqual(hideHashes(listMemory(memory)), [bundle]);
 
               const [first] = listDist();
 
               // What is on disk is what is served.
-              expect(readDist(first)).toBe(
+              assert.strictEqual(
+                readDist(first),
                 memory.readFileSync(inDist(first), "utf8"),
               );
 
               await rebuild(compiler);
 
-              expect(listDist()).toEqual([bundle]);
-              expect(listDist()[0]).not.toBe(first);
-              expect(listMemory(memory)).toEqual(listDist());
+              assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+              assert.notStrictEqual(listDist()[0], first);
+              assert.deepStrictEqual(listMemory(memory), listDist());
             } finally {
               await close();
             }
@@ -808,11 +824,11 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listMemory(memory)).toEqual([bundle]);
-            expect(listDist()).toEqual([bundle]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [bundle]);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
             // The directories emptied are removed too.
-            expect(fs.existsSync(inDist("nested"))).toBe(false);
-            expect(memory.existsSync(inDist("old"))).toBe(false);
+            assert.strictEqual(fs.existsSync(inDist("nested")), false);
+            assert.strictEqual(memory.existsSync(inDist("old")), false);
           } finally {
             await close();
           }
@@ -838,8 +854,11 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual([bundle, "robots.txt"]);
-            expect(listMemory(memory)).toEqual([
+            assert.deepStrictEqual(hideHashes(listDist()), [
+              bundle,
+              "robots.txt",
+            ]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [
               "images/logo.svg",
               bundle,
               "robots.txt",
@@ -847,16 +866,23 @@ describe("output.clean with writeToDisk", () => {
 
             const response = await requestTo(instance).get("/images/logo.svg");
 
-            expect(response.statusCode).toBe(200);
-            expect(response.body.toString()).toBe("<svg/>");
+            assert.strictEqual(response.statusCode, 200);
+            assert.strictEqual(response.body.toString(), "<svg/>");
 
             await rebuild(compiler, () => changePublic("images/logo.svg"));
 
-            expect(listMemory(memory)).toEqual([bundle, "robots.txt"]);
-            expect(listDist()).toEqual([bundle, "robots.txt"]);
-            expect(
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [
+              bundle,
+              "robots.txt",
+            ]);
+            assert.deepStrictEqual(hideHashes(listDist()), [
+              bundle,
+              "robots.txt",
+            ]);
+            assert.strictEqual(
               (await requestTo(instance).get("/images/logo.svg")).statusCode,
-            ).toBe(404);
+              404,
+            );
           } finally {
             await close();
           }
@@ -879,8 +905,14 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual([bundle, "nested/stale.css"]);
-            expect(listMemory(memory)).toEqual(["kept.css", bundle]);
+            assert.deepStrictEqual(hideHashes(listDist()), [
+              bundle,
+              "nested/stale.css",
+            ]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [
+              "kept.css",
+              bundle,
+            ]);
           } finally {
             await close();
           }
@@ -902,12 +934,15 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual([
+            assert.deepStrictEqual(hideHashes(listDist()), [
               bundle,
               "nested/stale.css",
               "stale.js",
             ]);
-            expect(listMemory(memory)).toEqual([bundle, "stale-in-memory.js"]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [
+              bundle,
+              "stale-in-memory.js",
+            ]);
           } finally {
             await close();
           }
@@ -929,9 +964,9 @@ describe("output.clean with writeToDisk", () => {
             const [file] = listDist();
             const response = await requestTo(instance).get(`/${file}`);
 
-            expect(response.statusCode).toBe(200);
-            expect(response.text).toContain("console.log(2)");
-            expect(readDist(file)).toBe(response.text);
+            assert.strictEqual(response.statusCode, 200);
+            assert.ok(response.text.includes("console.log(2)"));
+            assert.strictEqual(readDist(file), response.text);
           } finally {
             await close();
           }
@@ -957,15 +992,15 @@ describe("output.clean with writeToDisk", () => {
               await built(instance);
 
               // Given as it is, so nothing is written or removed twice.
-              expect(compiler.outputFileSystem).toBe(outputFileSystem);
-              expect(listDist()).toEqual([bundle]);
+              assert.strictEqual(compiler.outputFileSystem, outputFileSystem);
+              assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
 
               const [first] = listDist();
 
               await rebuild(compiler);
 
-              expect(listDist()).toEqual([bundle]);
-              expect(listDist()[0]).not.toBe(first);
+              assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+              assert.notStrictEqual(listDist()[0], first);
             } finally {
               await close();
             }
@@ -997,16 +1032,16 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual([bundle]);
-            expect(listMemory(memory)).toEqual([bundle]);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [bundle]);
 
             const [first] = listDist();
 
             await rebuild(compiler);
 
-            expect(listDist()).toEqual([bundle]);
-            expect(listDist()[0]).not.toBe(first);
-            expect(listMemory(memory)).toEqual(listDist());
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+            assert.notStrictEqual(listDist()[0], first);
+            assert.deepStrictEqual(listMemory(memory), listDist());
           } finally {
             await close();
           }
@@ -1030,14 +1065,14 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual([bundle]);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
 
             const [first] = listDist();
 
             await rebuild(compiler);
 
-            expect(listDist()).toEqual([bundle]);
-            expect(listDist()[0]).not.toBe(first);
+            assert.deepStrictEqual(hideHashes(listDist()), [bundle]);
+            assert.notStrictEqual(listDist()[0], first);
           } finally {
             await close();
           }
@@ -1074,8 +1109,9 @@ describe("output.clean with writeToDisk", () => {
             try {
               await built(instance);
 
-              expect(readDist("robots.txt")).toBe("old");
-              expect(memory.readFileSync(inDist("robots.txt"), "utf8")).toBe(
+              assert.strictEqual(readDist("robots.txt"), "old");
+              assert.strictEqual(
+                memory.readFileSync(inDist("robots.txt"), "utf8"),
                 "v1",
               );
             } finally {
@@ -1115,8 +1151,9 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(readDist("robots.txt")).toBe("old");
-            expect(memory.readFileSync(inDist("robots.txt"), "utf8")).toBe(
+            assert.strictEqual(readDist("robots.txt"), "old");
+            assert.strictEqual(
+              memory.readFileSync(inDist("robots.txt"), "utf8"),
               "v1",
             );
           } finally {
@@ -1151,8 +1188,8 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(readDist("robots.txt")).toBe("old");
-            expect(fs.existsSync(inDist("humans.txt"))).toBe(false);
+            assert.strictEqual(readDist("robots.txt"), "old");
+            assert.strictEqual(fs.existsSync(inDist("humans.txt")), false);
           } finally {
             await close();
           }
@@ -1177,8 +1214,14 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(listDist()).toEqual(["nested/stale.css", "stale.js"]);
-            expect(listMemory(memory)).toEqual(["a/main.js", "b/main.js"]);
+            assert.deepStrictEqual(hideHashes(listDist()), [
+              "nested/stale.css",
+              "stale.js",
+            ]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [
+              "a/main.js",
+              "b/main.js",
+            ]);
           } finally {
             await close();
           }
@@ -1205,8 +1248,14 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            expect(fs.statSync(inDist("robots.txt")).mtime).toEqual(time);
-            expect(memory.statSync(inDist("robots.txt")).mtime).toEqual(time);
+            assert.strictEqual(
+              fs.statSync(inDist("robots.txt")).mtimeMs,
+              time.getTime(),
+            );
+            assert.strictEqual(
+              memory.statSync(inDist("robots.txt")).mtimeMs,
+              time.getTime(),
+            );
           } finally {
             await close();
           }
@@ -1229,8 +1278,8 @@ describe("output.clean with writeToDisk", () => {
           );
 
           try {
-            expect((await failed).message).toMatch(/Unable to write ".+main\./);
-            expect(listDist()).toEqual([]);
+            assert.match((await failed).message, /Unable to write ".+main\./);
+            assert.deepStrictEqual(hideHashes(listDist()), []);
           } finally {
             await close();
           }
@@ -1252,8 +1301,8 @@ describe("output.clean with writeToDisk", () => {
           );
 
           try {
-            expect((await failed).code).toMatch(/^E/);
-            expect(readDist("blocked")).toBe("a file");
+            assert.match((await failed).code, /^E/);
+            assert.strictEqual(readDist("blocked"), "a file");
           } finally {
             await close();
           }
@@ -1276,8 +1325,11 @@ describe("output.clean with writeToDisk", () => {
           );
 
           try {
-            expect((await failed).code).toMatch(/^E/);
-            expect(fs.statSync(inDist("main.js")).isDirectory()).toBe(true);
+            assert.match((await failed).code, /^E/);
+            assert.strictEqual(
+              fs.statSync(inDist("main.js")).isDirectory(),
+              true,
+            );
           } finally {
             await close();
           }
@@ -1285,7 +1337,7 @@ describe("output.clean with writeToDisk", () => {
 
         // webpack does not write a file named by its content hash twice, so the
         // copy on disk must not pass for one in the served file system.
-        it.each([
+        for (const [_, output, getOptions, isOnDisk] of [
           [
             "`writeToDisk` leaves out",
             {},
@@ -1313,9 +1365,8 @@ describe("output.clean with writeToDisk", () => {
             }),
             true,
           ],
-        ])(
-          "serves a file an earlier build left on disk, which %s",
-          async (_, output, getOptions, isOnDisk) => {
+        ]) {
+          it(`serves a file an earlier build left on disk, which ${_}`, async () => {
             const earlier = createCompiler({});
 
             await new Promise((resolve, reject) => {
@@ -1345,14 +1396,14 @@ describe("output.clean with writeToDisk", () => {
                 `/${bundle}`,
               );
 
-              expect(response.status).toBe(200);
-              expect(response.text).toBe(content);
-              expect(listDist().includes(bundle)).toBe(isOnDisk);
+              assert.strictEqual(response.status, 200);
+              assert.strictEqual(response.text, content);
+              assert.strictEqual(listDist().includes(bundle), isOnDisk);
             } finally {
               await close();
             }
-          },
-        );
+          });
+        }
 
         it("cleans the disk of each compiler of a multi-compiler", async () => {
           const memory = createMemoryFileSystem();
@@ -1372,17 +1423,17 @@ describe("output.clean with writeToDisk", () => {
           try {
             await built(instance);
 
-            const inA = expect.stringMatching(/^a\/main\.[0-9a-f]+\.js$/);
-            const inB = expect.stringMatching(/^b\/main\.[0-9a-f]+\.js$/);
+            const inA = `a/${bundle}`;
+            const inB = `b/${bundle}`;
 
             // The earlier session's files in `dist` itself are no compiler's.
-            expect(listDist()).toEqual([
+            assert.deepStrictEqual(hideHashes(listDist()), [
               inA,
               inB,
               "nested/stale.css",
               "stale.js",
             ]);
-            expect(listMemory(memory)).toEqual([inA, inB]);
+            assert.deepStrictEqual(hideHashes(listMemory(memory)), [inA, inB]);
           } finally {
             await close();
           }

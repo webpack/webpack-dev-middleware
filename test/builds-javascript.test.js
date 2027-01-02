@@ -1,16 +1,19 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
 import { buildsJavaScript } from "../src/utils";
 
 /**
- * @param {Record<string, EXPECTED_ANY>} methods what the module answers
- * @returns {EXPECTED_ANY} a module
+ * @param {Record<string, unknown>} methods what the module answers
+ * @returns {Record<string, unknown>} a module
  */
 function moduleWith(methods) {
   return { type: "asset/resource", ...methods };
 }
 
 /**
- * @param {EXPECTED_ANY[]} origins modules importing it
- * @returns {EXPECTED_ANY} a module graph
+ * @param {Record<string, unknown>[]} origins modules importing it
+ * @returns {Record<string, unknown>} a module graph
  */
 function graphOf(origins = []) {
   return {
@@ -23,7 +26,7 @@ const NO_SCRIPT = new Set(["asset", "asset-url"]);
 const SCRIPT = new Set(["javascript"]);
 
 /**
- * @returns {EXPECTED_ANY} a script module
+ * @returns {Record<string, unknown>} a script module
  */
 function scriptImporter() {
   return { type: "javascript/auto", getSourceTypes: () => SCRIPT };
@@ -32,7 +35,7 @@ function scriptImporter() {
 describe("buildsJavaScript", () => {
   // Rspack's modules have no source types to read.
   it("counts a module without source types as a script", () => {
-    expect(buildsJavaScript({}, graphOf())).toBe(true);
+    assert.strictEqual(buildsJavaScript({}, graphOf()), true);
   });
 
   it("reads fresh source types first", () => {
@@ -41,7 +44,7 @@ describe("buildsJavaScript", () => {
       getReferencedSourceTypes: () => NO_SCRIPT,
     });
 
-    expect(buildsJavaScript(module, graphOf())).toBe(false);
+    assert.strictEqual(buildsJavaScript(module, graphOf()), false);
   });
 
   // Webpack 5.108 and later: fresh types are left out when the module's
@@ -53,7 +56,10 @@ describe("buildsJavaScript", () => {
       getReferencedSourceTypes: () => undefined,
     });
 
-    expect(buildsJavaScript(module, graphOf([scriptImporter()]))).toBe(false);
+    assert.strictEqual(
+      buildsJavaScript(module, graphOf([scriptImporter()])),
+      false,
+    );
   });
 
   it("counts a shared module's own type as a script", () => {
@@ -61,14 +67,17 @@ describe("buildsJavaScript", () => {
       getSourceTypes: () => new Set(["consume-shared"]),
     });
 
-    expect(buildsJavaScript(module, graphOf())).toBe(true);
+    assert.strictEqual(buildsJavaScript(module, graphOf()), true);
   });
 
   // Before webpack 5.108 a rebuild can keep stale types.
   it("counts a module a script imports as a script", () => {
     const module = moduleWith({ getSourceTypes: () => NO_SCRIPT });
 
-    expect(buildsJavaScript(module, graphOf([scriptImporter()]))).toBe(true);
+    assert.strictEqual(
+      buildsJavaScript(module, graphOf([scriptImporter()])),
+      true,
+    );
   });
 
   it("does not count a module only stylesheets or entries import", () => {
@@ -78,6 +87,9 @@ describe("buildsJavaScript", () => {
       getSourceTypes: () => new Set(["css", "javascript"]),
     };
 
-    expect(buildsJavaScript(module, graphOf([null, stylesheet]))).toBe(false);
+    assert.strictEqual(
+      buildsJavaScript(module, graphOf([null, stylesheet])),
+      false,
+    );
   });
 });

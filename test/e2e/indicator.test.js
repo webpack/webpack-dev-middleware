@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole from "../helpers/console-collector";
 import {
   INDICATOR_ID,
@@ -7,8 +10,6 @@ import {
 } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 const INDICATOR_ENTRY = require.resolve("../../client-src/indicator.js");
 const INDICATOR_STATE_KEY = "__webpack_dev_middleware_hot_indicator_state__";
@@ -65,7 +66,7 @@ describe("building indicator (browser)", () => {
     hotApp.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await page.evaluate(() => globalThis.__badgeSeen)).toBe(true);
+    assert.strictEqual(await page.evaluate(() => globalThis.__badgeSeen), true);
     // The build finished, so the badge must be gone again.
     await page.waitForFunction(
       (id) => document.getElementById(id) === null,
@@ -90,7 +91,10 @@ describe("building indicator (browser)", () => {
 
     const texts = await page.evaluate(() => globalThis.__badgeTexts);
 
-    expect(texts.some((text) => text.includes("%"))).toBe(true);
+    assert.strictEqual(
+      texts.some((text) => text.includes("%")),
+      true,
+    );
   });
 
   it("goes away when every compilation of a multi-compiler build finishes", async () => {
@@ -114,7 +118,7 @@ describe("building indicator (browser)", () => {
     await waitForAppText(page, "a2");
     hotApp.edit("b", acceptedApp("b2"));
 
-    expect(await page.evaluate(() => globalThis.__badgeSeen)).toBe(true);
+    assert.strictEqual(await page.evaluate(() => globalThis.__badgeSeen), true);
 
     await page.waitForFunction(
       (id) => document.getElementById(id) === null,
@@ -137,7 +141,10 @@ describe("building indicator (browser)", () => {
     hotApp.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await page.evaluate(() => globalThis.__badgeSeen)).toBe(false);
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__badgeSeen),
+      false,
+    );
   });
 
   it("renders a bar across the top for progress=linear", async () => {
@@ -185,22 +192,23 @@ describe("building indicator (browser)", () => {
 
     const shapes = await page.evaluate(() => globalThis.__shapes);
 
-    expect(shapes.length).toBeGreaterThan(0);
+    assert.ok(shapes.length > 0);
     // Pinned to the top edge and spanning the viewport, rather than the
     // badge's bottom-right corner.
-    expect(shapes[0].top).toBe("0px");
-    expect(shapes[0].width).toBe("100%");
-    expect(shapes[0].right).toBe("");
+    assert.strictEqual(shapes[0].top, "0px");
+    assert.strictEqual(shapes[0].width, "100%");
+    assert.strictEqual(shapes[0].right, "");
     // A percentage arrives with the progress payloads, so the filled part is
     // measured rather than sweeping.
-    expect(
+    assert.strictEqual(
       shapes.some(
         (shape) =>
           shape.childWidth &&
           shape.childWidth !== "40%" &&
           shape.childWidth.endsWith("%"),
       ),
-    ).toBe(true);
+      true,
+    );
   });
 
   it("does not sweep the bar when motion is declined", async () => {
@@ -246,11 +254,17 @@ describe("building indicator (browser)", () => {
 
     const samples = await page.evaluate(() => globalThis.__animated);
 
-    expect(samples.length).toBeGreaterThan(0);
+    assert.ok(samples.length > 0);
     // Nothing moving, and the bar says a build is running by being full
     // instead of by sweeping.
-    expect(samples.every((sample) => sample.running === 0)).toBe(true);
-    expect(samples.some((sample) => sample.width === "100%")).toBe(true);
+    assert.strictEqual(
+      samples.every((sample) => sample.running === 0),
+      true,
+    );
+    assert.strictEqual(
+      samples.some((sample) => sample.width === "100%"),
+      true,
+    );
   });
 });
 
@@ -300,14 +314,14 @@ describe("indicator shared state across bundled copies (browser)", () => {
       globalThis.indicatorB.show("Rebuilding…", undefined, "b");
     });
 
-    expect(await present()).toBe(true);
+    assert.strictEqual(await present(), true);
 
     // `b` finishes; `a` is still going, so the badge stays.
     await page.evaluate(() => {
       globalThis.indicatorB.hide("b");
     });
 
-    expect(await present()).toBe(true);
+    assert.strictEqual(await present(), true);
 
     // `a`'s progress arrives. It says nothing about who it belongs to.
     await page.evaluate(() => {
@@ -319,7 +333,7 @@ describe("indicator shared state across bundled copies (browser)", () => {
       globalThis.indicatorA.hide("a");
     });
 
-    expect(await present()).toBe(false);
+    assert.strictEqual(await present(), false);
   });
 
   it("reports nothing when no build is running", async () => {
@@ -332,12 +346,13 @@ describe("indicator shared state across bundled copies (browser)", () => {
 
     // A payload with no build behind it has nothing to report about, and
     // putting a badge up for it would leave one nothing takes down.
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => Boolean(document.getElementById(id)),
         INDICATOR_ID,
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("stops a sweep when motion is declined mid-build, and recovers", async () => {
@@ -361,7 +376,7 @@ describe("indicator shared state across bundled copies (browser)", () => {
       globalThis.indicatorA.show();
     });
 
-    expect(await bar()).toEqual({ width: "40%", running: 1 });
+    assert.deepStrictEqual(await bar(), { width: "40%", running: 1 });
 
     // Declined while it is moving.
     await page.emulateMediaFeatures([
@@ -378,13 +393,13 @@ describe("indicator shared state across bundled copies (browser)", () => {
     // A sweep cancelled where it happened to be would sit at 40% looking like
     // progress that stalled, and the stale animation reference would make
     // every later call a no-op.
-    expect(await bar()).toEqual({ width: "100%", running: 0 });
+    assert.deepStrictEqual(await bar(), { width: "100%", running: 0 });
 
     await page.evaluate(() => {
       globalThis.indicatorA.show();
     });
 
-    expect(await bar()).toEqual({ width: "100%", running: 0 });
+    assert.deepStrictEqual(await bar(), { width: "100%", running: 0 });
   });
 
   it("does not pile up preference listeners across builds", async () => {
@@ -444,8 +459,8 @@ describe("indicator shared state across bundled copies (browser)", () => {
 
     // Three builds registered on three query objects; none may still be
     // holding a listener afterwards.
-    expect(left.queries).toBeGreaterThan(0);
-    expect(left.worst).toBe(0);
+    assert.ok(left.queries > 0);
+    assert.strictEqual(left.worst, 0);
   });
 
   it("drives a single badge from a second bundled copy", async () => {
@@ -465,15 +480,16 @@ describe("indicator shared state across bundled copies (browser)", () => {
     }, INDICATOR_ID);
 
     // One badge, adopted (not stacked) by the second copy, showing its text.
-    expect(state.count).toBe(1);
-    expect(state.text).toContain("42%");
+    assert.strictEqual(state.count, 1);
+    assert.ok(state.text.includes("42%"));
 
     // The state is shared, so the first copy's hide() removes the badge the
     // second copy updated.
     await page.evaluate(() => globalThis.indicatorA.hide());
-    expect(
+    assert.strictEqual(
       await page.evaluate((id) => document.getElementById(id), INDICATOR_ID),
-    ).toBeNull();
+      null,
+    );
   });
 
   it("keeps the badge while another copy's source is still building", async () => {
@@ -485,20 +501,22 @@ describe("indicator shared state across bundled copies (browser)", () => {
       globalThis.indicatorB.show("Rebuilding b…", undefined, "b");
       globalThis.indicatorB.hide("b");
     });
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id) !== null,
         INDICATOR_ID,
       ),
-    ).toBe(true);
+      true,
+    );
 
     await page.evaluate(() => globalThis.indicatorA.hide("a"));
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id) !== null,
         INDICATOR_ID,
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("ignores hiding an unknown source and still removes unconditionally", async () => {
@@ -509,21 +527,23 @@ describe("indicator shared state across bundled copies (browser)", () => {
       globalThis.indicatorA.show("Rebuilding…", undefined, "a");
       globalThis.indicatorA.hide("unknown");
     });
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id) !== null,
         INDICATOR_ID,
       ),
-    ).toBe(true);
+      true,
+    );
 
     // Without a source the badge is removed even with builds pending.
     await page.evaluate(() => globalThis.indicatorA.hide());
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id) !== null,
         INDICATOR_ID,
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("fills state fields missing from an older copy's shape", async () => {
@@ -540,7 +560,7 @@ describe("indicator shared state across bundled copies (browser)", () => {
       return document.querySelectorAll(`#${id}`).length;
     }, INDICATOR_ID);
 
-    expect(count).toBe(1);
+    assert.strictEqual(count, 1);
   });
 });
 
@@ -598,8 +618,10 @@ describe("lazy compilation in the building indicator (browser)", () => {
       INDICATOR_ID,
     );
 
-    expect(await badgeText(page)).toContain(
-      "Compiling ./src/a.js, ./src/b.js and 2 more…",
+    assert.ok(
+      (await badgeText(page)).includes(
+        "Compiling ./src/a.js, ./src/b.js and 2 more…",
+      ),
     );
     await console_.waitFor("compiling ./src/a.js, ./src/b.js");
 
@@ -646,7 +668,9 @@ describe("lazy compilation in the building indicator (browser)", () => {
       INDICATOR_ID,
     );
 
-    expect(await badgeText(page)).toContain("Compiling ./src/settings.js… 42%");
+    assert.ok(
+      (await badgeText(page)).includes("Compiling ./src/settings.js… 42%"),
+    );
   });
 
   it("keeps each compilation's modules until that compilation finishes", async () => {
@@ -704,7 +728,7 @@ describe("lazy compilation in the building indicator (browser)", () => {
     hotApp.instance.publish(built("a"));
     await waitForBadge(null);
 
-    expect(await badgeText(page)).toBeNull();
+    assert.strictEqual(await badgeText(page), null);
   });
 
   it("keeps the modules on the badge when another compilation starts", async () => {
@@ -737,7 +761,7 @@ describe("lazy compilation in the building indicator (browser)", () => {
     // Something the page handles after `building`, so that it has been drawn.
     await console_.waitFor("bundle 'b' rebuilding");
 
-    expect(await badgeText(page)).toContain("Compiling ./src/a.js…");
+    assert.ok((await badgeText(page)).includes("Compiling ./src/a.js…"));
   });
 
   it("drops the modules when their compilation finishes while another builds", async () => {
@@ -778,7 +802,7 @@ describe("lazy compilation in the building indicator (browser)", () => {
       INDICATOR_ID,
     );
 
-    expect(await badgeText(page)).not.toContain("./src/a.js");
+    assert.ok(!(await badgeText(page)).includes("./src/a.js"));
   });
 
   it("names the modules of a compilation called __proto__", async () => {
@@ -805,7 +829,7 @@ describe("lazy compilation in the building indicator (browser)", () => {
       INDICATOR_ID,
     );
 
-    expect(await badgeText(page)).toContain("Compiling ./src/a.js…");
+    assert.ok((await badgeText(page)).includes("Compiling ./src/a.js…"));
 
     hotApp.instance.publish({
       action: "built",
@@ -821,7 +845,7 @@ describe("lazy compilation in the building indicator (browser)", () => {
       INDICATOR_ID,
     );
 
-    expect(await badgeText(page)).toBeNull();
+    assert.strictEqual(await badgeText(page), null);
   });
 
   it("shows nothing for it when the client's lazyCompilation is false", async () => {
@@ -843,6 +867,6 @@ describe("lazy compilation in the building indicator (browser)", () => {
     // Logged still: the console is the developer's to filter.
     await console_.waitFor("compiling ./src/settings.js");
 
-    expect(await badgeText(page)).toBeNull();
+    assert.strictEqual(await badgeText(page), null);
   });
 });

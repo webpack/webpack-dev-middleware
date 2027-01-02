@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { describe, it, mock } from "node:test";
+
 import middleware from "../src";
 import validateOptions from "../src/options.check";
 
@@ -5,7 +8,7 @@ import webpackConfig from "./fixtures/webpack.config";
 import getCompiler from "./helpers/getCompiler";
 
 // Suppress unnecessary stats output
-jest.spyOn(globalThis.console, "log").mockImplementation();
+mock.method(globalThis.console, "log", () => {});
 
 // `validation-options.test.js` drives the option corpus through `middleware()`,
 // which catches a validator that wrongly *accepts* invalid options. It cannot
@@ -37,7 +40,7 @@ describe("precompiled options validator", () => {
 
   for (const [name, options] of valid) {
     it(`should accept ${name} without falling back`, () => {
-      expect(validateOptions(options)).toBe(true);
+      assert.strictEqual(validateOptions(options), true);
     });
   }
 
@@ -52,7 +55,7 @@ describe("precompiled options validator", () => {
 
   for (const [name, options] of invalid) {
     it(`should reject ${name}`, () => {
-      expect(validateOptions(options)).toBe(false);
+      assert.strictEqual(validateOptions(options), false);
     });
   }
 });
@@ -70,13 +73,13 @@ describe("validation without the validate hook", () => {
     return compiler;
   };
 
-  it("should accept valid options", (done) => {
+  it("should accept valid options", (t, done) => {
     const compiler = withoutValidateHook(getCompiler(webpackConfig));
-    const validateSpy = jest.spyOn(compiler, "validate");
+    const validateSpy = mock.method(compiler, "validate");
     const instance = middleware(compiler, {});
 
     // The fallback validated these, not the compiler.
-    expect(validateSpy).not.toHaveBeenCalled();
+    assert.strictEqual(validateSpy.mock.callCount(), 0);
 
     instance.waitUntilValid(() => {
       instance.close(done);
@@ -86,14 +89,15 @@ describe("validation without the validate hook", () => {
   it("should reject invalid options", () => {
     const compiler = withoutValidateHook(getCompiler(webpackConfig));
 
-    expect(() => middleware(compiler, { unknownOption: true })).toThrow(
+    assert.throws(
+      () => middleware(compiler, { unknownOption: true }),
       /Dev Middleware/,
     );
   });
 
   // rspack's `compiler.hooks` is a Proxy that throws on reading any hook it
   // doesn't implement, `validate` included, rather than returning undefined.
-  it("should not read a missing validate hook", (done) => {
+  it("should not read a missing validate hook", (t, done) => {
     const compiler = getCompiler(webpackConfig);
     const supportedHooks = { ...compiler.hooks };
 
@@ -111,10 +115,10 @@ describe("validation without the validate hook", () => {
 
     Object.defineProperty(compiler, "hooks", { value: hooks });
 
-    const validateSpy = jest.spyOn(compiler, "validate");
+    const validateSpy = mock.method(compiler, "validate");
     const instance = middleware(compiler, {});
 
-    expect(validateSpy).not.toHaveBeenCalled();
+    assert.strictEqual(validateSpy.mock.callCount(), 0);
 
     instance.waitUntilValid(() => {
       instance.close(done);

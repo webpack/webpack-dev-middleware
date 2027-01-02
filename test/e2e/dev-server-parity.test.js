@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole from "../helpers/console-collector";
 import {
   INDICATOR_ID,
@@ -13,8 +16,6 @@ import {
 } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 // What webpack-dev-server's own client did, which a page running this one in
 // its place still expects: that server ships this runtime now, so each of
@@ -42,7 +43,7 @@ describe("what webpack-dev-server's client did (browser)", () => {
     hotApp.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(console_.messages.join("\n")).not.toContain("Invalid HMR message");
+    assert.ok(!console_.messages.join("\n").includes("Invalid HMR message"));
   });
 
   it("reloads a live-reload page that reconnects to a newer build", async () => {
@@ -71,9 +72,10 @@ describe("what webpack-dev-server's client did (browser)", () => {
 
     await waitForAppText(page, "v2");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
+      "v2",
+    );
   });
 
   it("does not reload a live-reload page that reconnects to the build it runs", async () => {
@@ -104,7 +106,7 @@ describe("what webpack-dev-server's client did (browser)", () => {
     // Connected again, and caught up on a build the page already has.
     await console_.waitForCount("] connected", before + 1);
 
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+    assert.strictEqual(await page.evaluate(() => globalThis.notReloaded), true);
   });
 
   it("reports a build's warnings as well as its errors", async () => {
@@ -133,11 +135,11 @@ describe("what webpack-dev-server's client did (browser)", () => {
     const posted = await page.evaluate(() => globalThis.posted);
 
     // In the order webpack-dev-server's client posted them.
-    expect(posted.indexOf("webpackWarnings")).toBeGreaterThan(-1);
-    expect(posted.indexOf("webpackWarnings")).toBeLessThan(
-      posted.indexOf("webpackErrors"),
+    assert.ok(posted.includes("webpackWarnings"));
+    assert.ok(
+      posted.indexOf("webpackWarnings") < posted.indexOf("webpackErrors"),
     );
-    expect(console_.messages.join("\n")).toContain("Critical dependency");
+    assert.ok(console_.messages.join("\n").includes("Critical dependency"));
   });
 
   it("connects where webpack-dev-server's query spelling says", async () => {
@@ -167,7 +169,7 @@ describe("what webpack-dev-server's client did (browser)", () => {
     hotApp.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(console_.messages.join("\n")).not.toContain("Invalid HMR message");
+    assert.ok(!console_.messages.join("\n").includes("Invalid HMR message"));
   });
 
   it("reads webpack-dev-server's live-reload alone as live reload", async () => {
@@ -190,7 +192,10 @@ describe("what webpack-dev-server's client did (browser)", () => {
     await waitForAppText(page, "v2");
 
     // Loaded again rather than updated in place, though the module accepts.
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBeUndefined();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.notReloaded),
+      undefined,
+    );
   });
 
   it("dismisses the overlay with Escape as an older browser names it", async () => {
@@ -208,14 +213,14 @@ describe("what webpack-dev-server's client did (browser)", () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     });
 
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
 
     await page.evaluate(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Esc" }));
     });
     await waitForNoOverlay(page);
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("puts the overlay above everything a page can stack", async () => {
@@ -228,12 +233,13 @@ describe("what webpack-dev-server's client did (browser)", () => {
     hotApp.edit("broken {{{");
     await waitForOverlay(page);
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => getComputedStyle(document.getElementById(id)).zIndex,
         OVERLAY_ID,
       ),
-    ).toBe("2147483647");
+      "2147483647",
+    );
   });
 
   it("shows a thrown value that is not an Error, and a rejection with a string", async () => {
@@ -256,9 +262,11 @@ describe("what webpack-dev-server's client did (browser)", () => {
       globalThis.rejectWith("a string, not an Error");
     });
 
-    expect(
-      await waitForOverlayText(page, { includes: ["a string, not an Error"] }),
-    ).toContain("a string, not an Error");
+    assert.ok(
+      (
+        await waitForOverlayText(page, { includes: ["a string, not an Error"] })
+      ).includes("a string, not an Error"),
+    );
   });
 
   it("reloads when the server asks without naming a file", async () => {
@@ -278,8 +286,8 @@ describe("what webpack-dev-server's client did (browser)", () => {
     await page.waitForFunction(() => globalThis.notReloaded === undefined, {
       timeout: 30000,
     });
-    expect(console_.messages.join("\n")).toContain(
-      "Reloading, as the server asked",
+    assert.ok(
+      console_.messages.join("\n").includes("Reloading, as the server asked"),
     );
   });
 
@@ -302,12 +310,13 @@ describe("what webpack-dev-server's client did (browser)", () => {
       INDICATOR_ID,
     );
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id).getAttribute("role"),
         INDICATOR_ID,
       ),
-    ).toBe("progressbar");
+      "progressbar",
+    );
   });
 
   it("shows the building indicator in a browser without Shadow DOM", async () => {
@@ -325,6 +334,6 @@ describe("what webpack-dev-server's client did (browser)", () => {
     hotApp.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(console_.messages.join("\n")).not.toContain("Invalid HMR message");
+    assert.ok(!console_.messages.join("\n").includes("Invalid HMR message"));
   });
 });

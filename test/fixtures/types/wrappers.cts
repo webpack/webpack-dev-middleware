@@ -1,6 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import webpack = require("webpack");
 import middleware = require("../../..");
+import { API } from "../../../types/middleware";
 
 const compiler = webpack({ mode: "development" });
 const koa = middleware.koaWrapper(compiler);
@@ -28,7 +29,7 @@ interface CustomResponse extends ServerResponse {
 const customKoa = middleware.koaWrapper<CustomRequest, CustomResponse>(compiler);
 const customHono = middleware.honoWrapper<CustomRequest, CustomResponse>(compiler);
 for (const wrapper of [customKoa, customHono]) {
-  const api: middleware.API<CustomRequest, CustomResponse> = wrapper.devMiddleware;
+  const api: API<CustomRequest, CustomResponse> = wrapper.devMiddleware;
   wrapper.devMiddleware.context.options.headers = (req, res) => ({
     "X-Request": req.customRequest,
     "X-Response": res.customResponse,

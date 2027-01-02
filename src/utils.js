@@ -12,7 +12,7 @@
 const crypto = require("node:crypto");
 const path = require("node:path");
 
-/** @import { IncomingMessage, ServerResponse, OutputFileSystem, EXPECTED_ANY, Logger } from "./index.js" */
+/** @import { IncomingMessage, ServerResponse, OutputFileSystem, Logger } from "./middleware.js" */
 
 const matchHtmlRegExp = /["'&<>]/;
 
@@ -274,11 +274,6 @@ async function etag(entity) {
 
 const cacheStore = new WeakMap();
 
-/**
- * @template T
- * @typedef {(...args: EXPECTED_ANY) => T} FunctionReturning
- */
-
 // These caches are keyed by request data — a url, or a `Range` header — so
 // the key space is only as bounded as what clients send. Without a limit a
 // long-running server keeps every key it has ever seen, so the cache is an
@@ -286,11 +281,12 @@ const cacheStore = new WeakMap();
 const DEFAULT_MAX_CACHE_SIZE = 1000;
 
 /**
+ * @template {[string, ...unknown[]]} Args
  * @template T
- * @param {FunctionReturning<T>} fn memorized function
+ * @param {(...args: Args) => T} fn memorized function
  * @param {({ cache?: Map<string, { data: T }>, maxSize?: number } | undefined)=} cache cache
  * @param {((value: T) => T)=} callback callback
- * @returns {FunctionReturning<T>} new function
+ * @returns {(...args: Args) => T} new function
  * @throws {TypeError} when `maxSize` is not a positive integer
  */
 function memorize(
@@ -304,8 +300,8 @@ function memorize(
   }
 
   /**
-   * @param {EXPECTED_ANY[]} arguments_ args
-   * @returns {EXPECTED_ANY} result
+   * @param {Args} arguments_ args
+   * @returns {T} result
    */
   const memoized = (...arguments_) => {
     const [key] = arguments_;
@@ -405,9 +401,9 @@ function parseTokenList(str) {
  * @property {((data?: string | Buffer) => void)=} finish finish
  * @property {(() => string[])=} getResponseHeaders get response header
  * @property {(() => boolean)=} getHeadersSent get headers sent
- * @property {((data: EXPECTED_ANY) => void)=} stream stream
- * @property {(() => EXPECTED_ANY)=} getOutgoing get outgoing
- * @property {((name: string, value: EXPECTED_ANY) => void)=} setState set state
+ * @property {((data: ReadStream) => void)=} stream stream
+ * @property {(() => ServerResponse | undefined)=} getOutgoing get outgoing
+ * @property {((name: string, value: unknown) => void)=} setState set state
  */
 
 /**
@@ -634,7 +630,7 @@ function createReadStreamOrReadFile(
   if (isFsSupportsStream) {
     return {
       bufferOrStream:
-        /** @type {import("fs").createReadStream} */
+        /** @type {typeof import("fs").createReadStream} */
         (outputFileSystem.createReadStream)(filename, { start, end }),
       byteLength: length,
     };
@@ -710,7 +706,7 @@ function createMultipartByteranges(
       yield heads[index];
 
       // Opened as it is reached, so only one is open at a time.
-      yield* /** @type {import("fs").createReadStream} */ (
+      yield* /** @type {typeof import("fs").createReadStream} */ (
         outputFileSystem.createReadStream
       )(filename, { start: range.start, end: range.end });
     }
@@ -767,7 +763,7 @@ function isConnectionClosed(message) {
 function getOutgoing(res) {
   // Pseudo API and Express API and Koa API
   if (typeof res.getOutgoing === "function") {
-    return res.getOutgoing();
+    return /** @type {Response} */ (res.getOutgoing());
   }
 
   return res;
@@ -790,7 +786,7 @@ function initState(res) {
  * @template {ServerResponse & ExpectedServerResponse} Response
  * @param {Response} res res
  * @param {string} name name
- * @param {EXPECTED_ANY} value state
+ * @param {unknown} value state
  * @returns {void}
  */
 function setState(res, name, value) {
@@ -800,7 +796,7 @@ function setState(res, name, value) {
     return;
   }
 
-  /** @type {Record<string, EXPECTED_ANY>} */
+  /** @type {Record<string, unknown>} */
   (res.locals)[name] = value;
 }
 
@@ -1499,7 +1495,9 @@ function createMimeTypes(extra) {
 // compilation, so `hot` is the whole of what a configuration needs.
 // --------------------------------------------------------------------------
 
-/** @import { Compiler } from "webpack" */
+/** @import { Compiler, Dependency, Module, ModuleGraph, NormalModule } from "webpack" */
+/** @typedef {NonNullable<ReturnType<import("webpack").Compilation["entries"]["get"]>>} EntryData */
+/** @typedef {Parameters<import("webpack").Compilation["dependencyFactories"]["get"]>[0]} DependencyConstructor */
 
 /**
  * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from
@@ -1532,7 +1530,7 @@ function clientEntry() {
  * @returns {boolean} true when the client belongs in this compilation
  */
 function isWebTarget(compiler) {
-  const { platform } = /** @type {EXPECTED_ANY} */ (compiler);
+  const { platform } = compiler;
 
   // Deno and Bun run no page, so a build for one of them alone gets no client;
   // Bun reports `web: false` already. A universal target that also runs in
@@ -1601,26 +1599,28 @@ function isClientRequest(request, context) {
 function entriesWithoutClient(compilation) {
   const { context } = compilation.compiler;
   /**
-   * @param {EXPECTED_ANY} dependency an entry dependency
+   * @param {Dependency} dependency an entry dependency
    * @returns {boolean} true when it is the client
    */
   const isClient = (dependency) => {
-    const module = /** @type {EXPECTED_ANY} */ (
+    const module = /** @type {NormalModule | null} */ (
       compilation.moduleGraph.getModule(dependency)
+    );
+    const { request } = /** @type {Dependency & { request?: string }} */ (
+      dependency
     );
 
     // What it resolved to, which sees through an alias or a loader, and what
     // was asked for, which is all a lazily compiled entry has to go on.
-    return (
+    return Boolean(
       (module &&
         typeof module.resource === "string" &&
         CLIENT_FILES.includes(module.resource.split("?", 1)[0])) ||
-      (typeof dependency.request === "string" &&
-        isClientRequest(dependency.request, context))
+      (typeof request === "string" && isClientRequest(request, context)),
     );
   };
   // Rspack keeps no entry every entry point gets.
-  const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+  const { globalEntry } = compilation;
 
   if (globalEntry && globalEntry.dependencies.some(isClient)) {
     return null;
@@ -1646,7 +1646,7 @@ const NON_SCRIPT_SOURCE_TYPES = new Set([
 ]);
 
 /**
- * @param {Set<string>} types a module's source types
+ * @param {ReadonlySet<string>} types a module's source types
  * @returns {boolean} true unless every one is known to emit no script
  */
 function hasScriptSourceType(types) {
@@ -1657,8 +1657,8 @@ function hasScriptSourceType(types) {
  * Whether a module builds JavaScript. A shared or remote module names its own
  * source types, yet builds JavaScript; one whose types follow the modules that
  * import it, as a stylesheet's do, may hold stale ones when a rebuild keeps it.
- * @param {EXPECTED_ANY} module module
- * @param {EXPECTED_ANY} moduleGraph the compilation's module graph
+ * @param {Module} module module
+ * @param {ModuleGraph} moduleGraph the compilation's module graph
  * @returns {boolean} true unless it surely builds none
  */
 function buildsJavaScript(module, moduleGraph) {
@@ -1717,9 +1717,7 @@ function pageScriptEntries(compilation, wanted) {
 
   for (const [name, { dependencies }] of compilation.entries) {
     for (const dependency of dependencies) {
-      const module = /** @type {EXPECTED_ANY} */ (
-        compilation.moduleGraph.getModule(dependency)
-      );
+      const module = compilation.moduleGraph.getModule(dependency);
       const htmlEntries = module?.buildInfo?.htmlEntries;
 
       if (!htmlEntries || !wanted(name)) {
@@ -1755,7 +1753,7 @@ function runtimeEntries(compilation, wanted) {
   const queue = [];
 
   // What every entry point gets, as a global entry's scripts, runs in each.
-  const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+  const { globalEntry } = compilation;
   const shared = globalEntry
     ? [...globalEntry.dependencies, ...globalEntry.includeDependencies]
     : [];
@@ -1771,13 +1769,11 @@ function runtimeEntries(compilation, wanted) {
       ...entry.includeDependencies,
       ...shared,
     ].some((dependency) => {
-      const module = /** @type {EXPECTED_ANY} */ (
-        compilation.moduleGraph.getModule(dependency)
-      );
+      const module = compilation.moduleGraph.getModule(dependency);
 
       return (
-        Boolean(module) &&
-        (Boolean(module.buildInfo?.htmlEntries) ||
+        module &&
+        (module.buildInfo?.htmlEntries ||
           buildsJavaScript(module, compilation.moduleGraph))
       );
     });
@@ -1865,7 +1861,7 @@ function addClientWithRuntimeEntryPlugin(
 
     return decision;
   };
-  const { RuntimeEntryPlugin } = /** @type {EXPECTED_ANY} */ (compiler.webpack);
+  const { RuntimeEntryPlugin } = compiler.webpack;
 
   new RuntimeEntryPlugin(compiler.context, entry, {
     filter: (
@@ -1899,7 +1895,7 @@ function addClientWithRuntimeEntryPlugin(
 
       // A stylesheet or an asset is left without on purpose. An entry every
       // entry point gets, as a client added by hand, gives each one a script.
-      const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+      const { globalEntry } = compilation;
       const runsScript = [
         ...compilation.entries.values(),
         ...(globalEntry ? [globalEntry] : []),
@@ -1907,9 +1903,7 @@ function addClientWithRuntimeEntryPlugin(
         [...dependencies, ...includeDependencies].some((dependency) => {
           const module = compilation.moduleGraph.getModule(dependency);
 
-          return (
-            Boolean(module) && buildsJavaScript(module, compilation.moduleGraph)
-          );
+          return module && buildsJavaScript(module, compilation.moduleGraph);
         }),
       );
 
@@ -1946,17 +1940,15 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     // What `EntryPlugin` registers for each compilation, which a configuration
     // with no entry, as `entry: {}`, applies none of: without it the client's
     // entry has no factory to be built with. Rspack keeps no such map.
-    const EntryDependency = compiler.webpack.EntryPlugin.createDependency(
-      entry,
-      { name: undefined },
-    ).constructor;
+    const EntryDependency = /** @type {DependencyConstructor} */ (
+      compiler.webpack.EntryPlugin.createDependency(entry, { name: undefined })
+        .constructor
+    );
 
     compiler.hooks.compilation.tap(
       HOT_PLUGIN_NAME,
       (compilation, { normalModuleFactory }) => {
-        const { dependencyFactories } = /** @type {EXPECTED_ANY} */ (
-          compilation
-        );
+        const { dependencyFactories } = compilation;
 
         if (dependencyFactories && !dependencyFactories.has(EntryDependency)) {
           dependencyFactories.set(EntryDependency, normalModuleFactory);
@@ -1981,19 +1973,17 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     // page would emit a script under the name its own script already has.
     const pages = new Set(
       names.filter((name) => {
-        const { dependencies } = /** @type {EXPECTED_ANY} */ (
+        const { dependencies } = /** @type {EntryData} */ (
           compilation.entries.get(name)
         );
 
         return (
           dependencies.length > 0 &&
-          dependencies.every((/** @type {EXPECTED_ANY} */ dependency) => {
-            const module = /** @type {EXPECTED_ANY} */ (
-              compilation.moduleGraph.getModule(dependency)
-            );
+          dependencies.every((dependency) => {
+            const module = compilation.moduleGraph.getModule(dependency);
 
             return (
-              Boolean(module) &&
+              module &&
               typeof module.type === "string" &&
               module.type.startsWith("html")
             );
@@ -2006,7 +1996,7 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     const dependedOn = new Set();
 
     for (const name of names) {
-      const { dependOn } = /** @type {EXPECTED_ANY} */ (
+      const { dependOn } = /** @type {EntryData} */ (
         compilation.entries.get(name)
       ).options;
 
@@ -2020,20 +2010,18 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     // and given the client it would emit one nobody loads. One that others
     // depend on still gets it: their runtime is in its script.
     /**
-     * @param {EXPECTED_ANY[]} dependencies an entry's dependencies
+     * @param {Dependency[]} dependencies an entry's dependencies
      * @returns {boolean} true when each resolved to a module building no script
      */
     const allBuildNoScript = (dependencies) =>
       dependencies.every((dependency) => {
         const module = compilation.moduleGraph.getModule(dependency);
 
-        return (
-          Boolean(module) && !buildsJavaScript(module, compilation.moduleGraph)
-        );
+        return module && !buildsJavaScript(module, compilation.moduleGraph);
       });
     // What every entry point holds besides its own, as `EntryPlugin` with no
     // name adds: a script there gives each one a script.
-    const { globalEntry } = /** @type {EXPECTED_ANY} */ (compilation);
+    const { globalEntry } = compilation;
     const globalBuildsNoScript =
       !globalEntry ||
       allBuildNoScript([
@@ -2042,8 +2030,9 @@ function addClientPerCompilation(compiler, entry, report, entries) {
       ]);
     const withoutScript = new Set(
       names.filter((name) => {
-        const { dependencies, includeDependencies } =
-          /** @type {EXPECTED_ANY} */ (compilation.entries.get(name));
+        const { dependencies, includeDependencies } = /** @type {EntryData} */ (
+          compilation.entries.get(name)
+        );
 
         return (
           globalBuildsNoScript &&
@@ -2063,12 +2052,12 @@ function addClientPerCompilation(compiler, entry, report, entries) {
           continue;
         }
 
-        for (const dependency of /** @type {EXPECTED_ANY} */ (
+        const { dependencies } = /** @type {EntryData} */ (
           compilation.entries.get(page)
-        ).dependencies) {
-          const module = /** @type {EXPECTED_ANY} */ (
-            compilation.moduleGraph.getModule(dependency)
-          );
+        );
+
+        for (const dependency of dependencies) {
+          const module = compilation.moduleGraph.getModule(dependency);
           const htmlEntries =
             module && module.buildInfo && module.buildInfo.htmlEntries;
 
@@ -2100,10 +2089,7 @@ function addClientPerCompilation(compiler, entry, report, entries) {
     const needsClient =
       missing !== null &&
       (missing.length > 0 ||
-        (names.length === 0 &&
-          Boolean(
-            /** @type {EXPECTED_ANY} */ (compilation).dependencyFactories,
-          )));
+        (names.length === 0 && Boolean(compilation.dependencyFactories)));
 
     if (entry === undefined || !needsClient) {
       if (entry === undefined && needsClient) {
@@ -2206,7 +2192,7 @@ function isExpression(source) {
  * and would have gone over as `errors(message) {}` for the client to choke on.
  * Making it a function expression is the whole of the difference.
  * @param {string} option which filter it is, for the error
- * @param {EXPECTED_ANY} filter the function given
+ * @param {{ toString: () => string }} filter the function given
  * @returns {string} source the client can assign
  */
 function filterSource(option, filter) {
@@ -2229,7 +2215,7 @@ function filterSource(option, filter) {
 
 /**
  * The browser options, as the client reads them from its resource query.
- * @param {EXPECTED_ANY} client the `hot.client` option
+ * @param {HotClientOptions | undefined} client the `hot.client` option
  * @param {string=} resolvedPath the path the endpoint is served at
  * @returns {Record<string, string>} query parameters
  */
@@ -2254,7 +2240,9 @@ function clientQuery(client, resolvedPath) {
       // Empty counts as not said: the client resolves it from its own default
       // rather than from this server's path, which is the same silent
       // mismatch an absent one would cause.
-      (value.pathname === undefined || value.pathname === "")
+      (!("pathname" in value) ||
+        value.pathname === undefined ||
+        value.pathname === "")
     ) {
       value = { ...value, pathname: resolvedPath };
     }
@@ -2265,8 +2253,8 @@ function clientQuery(client, resolvedPath) {
 
     const isObject = typeof value === "object" && value !== null;
 
-    if (key === "overlay" && isObject) {
-      /** @type {Record<string, EXPECTED_ANY>} */
+    if (key === "overlay" && typeof value === "object" && value !== null) {
+      /** @type {Record<string, unknown>} */
       const overlay = {};
 
       for (const [option, setting] of Object.entries(value)) {
@@ -2295,8 +2283,14 @@ function clientQuery(client, resolvedPath) {
     // infinite one is left to become `null`, and dropped, rather than turned
     // into a delay that reconnects in a loop.
     query[key] =
-      isObject && key === "connect" && value.retries === Infinity
-        ? JSON.stringify({ ...value, retries: Number.MAX_SAFE_INTEGER })
+      typeof value === "object" &&
+      key === "connect" &&
+      "retries" in value &&
+      value.retries === Infinity
+        ? JSON.stringify({
+            ...value,
+            retries: Number.MAX_SAFE_INTEGER,
+          })
         : isObject
           ? JSON.stringify(value)
           : String(value);
@@ -2516,10 +2510,7 @@ function injectHotClient(compilers, options, logger) {
 
       // webpack places the client itself since it has `RuntimeEntryPlugin`.
       // TODO(next major): require that webpack and drop `addClientPerCompilation`.
-      if (
-        entry !== undefined &&
-        /** @type {EXPECTED_ANY} */ (compiler.webpack).RuntimeEntryPlugin
-      ) {
+      if (entry !== undefined && compiler.webpack.RuntimeEntryPlugin) {
         addClientWithRuntimeEntryPlugin(
           compiler,
           entry,
@@ -2579,50 +2570,48 @@ function injectHotClient(compilers, options, logger) {
   }
 }
 
-module.exports = {
-  CORS_LOCAL_ORIGINS,
-  HOT_DEFAULT_TOKEN,
-  applyCors,
-  buildsJavaScript,
-  clientQuery,
-  createMimeTypes,
-  createMultipartByteranges,
-  createReadStreamOrReadFile,
-  destroyStream,
-  escapeHtml,
-  etag,
-  filterSource,
-  finish,
-  getHeadersSent,
-  getOutgoing,
-  getRequestHeader,
-  getRequestMethod,
-  getRequestURL,
-  getResponseHeader,
-  getResponseHeaders,
-  getStatusCode,
-  getValueContentRangeHeader,
-  initState,
-  injectHotClient,
-  isConnectionClosed,
-  isSameOrigin,
-  isTokenValid,
-  isUpgradeAllowed,
-  isWebTarget,
-  matchOrigin,
-  memorize,
-  mimeScore,
-  nodeReadableToWebStream,
-  parseHttpDate,
-  parseRange,
-  parseTokenList,
-  pathMatch,
-  pipe,
-  removeResponseHeader,
-  resolveCors,
-  resolveToken,
-  send,
-  setResponseHeader,
-  setState,
-  setStatusCode,
-};
+module.exports.CORS_LOCAL_ORIGINS = CORS_LOCAL_ORIGINS;
+module.exports.HOT_DEFAULT_TOKEN = HOT_DEFAULT_TOKEN;
+module.exports.applyCors = applyCors;
+module.exports.buildsJavaScript = buildsJavaScript;
+module.exports.clientQuery = clientQuery;
+module.exports.createMimeTypes = createMimeTypes;
+module.exports.createMultipartByteranges = createMultipartByteranges;
+module.exports.createReadStreamOrReadFile = createReadStreamOrReadFile;
+module.exports.destroyStream = destroyStream;
+module.exports.escapeHtml = escapeHtml;
+module.exports.etag = etag;
+module.exports.filterSource = filterSource;
+module.exports.finish = finish;
+module.exports.getHeadersSent = getHeadersSent;
+module.exports.getOutgoing = getOutgoing;
+module.exports.getRequestHeader = getRequestHeader;
+module.exports.getRequestMethod = getRequestMethod;
+module.exports.getRequestURL = getRequestURL;
+module.exports.getResponseHeader = getResponseHeader;
+module.exports.getResponseHeaders = getResponseHeaders;
+module.exports.getStatusCode = getStatusCode;
+module.exports.getValueContentRangeHeader = getValueContentRangeHeader;
+module.exports.initState = initState;
+module.exports.injectHotClient = injectHotClient;
+module.exports.isConnectionClosed = isConnectionClosed;
+module.exports.isSameOrigin = isSameOrigin;
+module.exports.isTokenValid = isTokenValid;
+module.exports.isUpgradeAllowed = isUpgradeAllowed;
+module.exports.isWebTarget = isWebTarget;
+module.exports.matchOrigin = matchOrigin;
+module.exports.memorize = memorize;
+module.exports.mimeScore = mimeScore;
+module.exports.nodeReadableToWebStream = nodeReadableToWebStream;
+module.exports.parseHttpDate = parseHttpDate;
+module.exports.parseRange = parseRange;
+module.exports.parseTokenList = parseTokenList;
+module.exports.pathMatch = pathMatch;
+module.exports.pipe = pipe;
+module.exports.removeResponseHeader = removeResponseHeader;
+module.exports.resolveCors = resolveCors;
+module.exports.resolveToken = resolveToken;
+module.exports.send = send;
+module.exports.setResponseHeader = setResponseHeader;
+module.exports.setState = setState;
+module.exports.setStatusCode = setStatusCode;

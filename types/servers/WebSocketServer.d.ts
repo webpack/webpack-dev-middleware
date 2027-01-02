@@ -1,4 +1,13 @@
-export = createWebSocketStream;
+/** @import { Server as HttpServer, IncomingMessage } from "node:http" */
+/** @import { Duplex } from "node:stream" */
+/** @import { WebSocket } from "ws" */
+/** @typedef {typeof import("ws").WebSocketServer} WsServerConstructor */
+/** @import { Logger, ClientStream, CorsOption } from "../hot.js" */
+export { WS_DEFAULT_HEARTBEAT };
+export { createWebSocketStream };
+export type WsServerConstructor = typeof import("ws").WebSocketServer;
+import type { Logger, ClientStream, CorsOption } from "../hot.js";
+declare const WS_DEFAULT_HEARTBEAT: number;
 /**
  * A client stream carried over WebSocket rather than Server-Sent Events. It
  * answers the same calls as `createEventStream`, so `createHot` does not know
@@ -8,7 +17,7 @@ export = createWebSocketStream;
  * @param {number} options.heartbeat heartbeat interval in milliseconds
  * @param {CorsOption=} options.cors which origins may connect, the local ones by default
  * @param {(string | false)=} options.token the token the endpoint requires, or false for none
- * @param {Record<string, EXPECTED_ANY>=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
+ * @param {Record<string, unknown>=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
  * @param {Logger} logger logger
  * @returns {ClientStream} client stream
  */
@@ -24,21 +33,7 @@ declare function createWebSocketStream(
     heartbeat: number;
     cors?: CorsOption | undefined;
     token?: (string | false) | undefined;
-    ws?: Record<string, EXPECTED_ANY> | undefined;
+    ws?: Record<string, unknown> | undefined;
   },
   logger: Logger,
 ): ClientStream;
-declare namespace createWebSocketStream {
-  export {
-    WS_DEFAULT_HEARTBEAT,
-    createWebSocketStream,
-    WsServerConstructor,
-    EXPECTED_ANY,
-  };
-}
-import type { CorsOption } from "../hot.js";
-import type { Logger } from "../hot.js";
-import type { ClientStream } from "../hot.js";
-declare const WS_DEFAULT_HEARTBEAT: number;
-type WsServerConstructor = typeof import("ws").WebSocketServer;
-type EXPECTED_ANY = any;

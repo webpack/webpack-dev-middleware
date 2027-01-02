@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import path from "node:path";
+import { afterEach, describe, it } from "node:test";
 
 import collectConsole from "../helpers/console-collector";
 import {
@@ -12,8 +14,6 @@ import {
 } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 // Everything below is the same story over each transport. The client and the
 // server agree on which one through matching options, and nothing above them
@@ -47,7 +47,10 @@ for (const transport of ["sse", "ws"]) {
       hotApp.edit(acceptedApp("v2"));
       await waitForAppText(page, "v2");
 
-      expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+      assert.strictEqual(
+        await page.evaluate(() => globalThis.notReloaded),
+        true,
+      );
     });
 
     it("falls back to a reload when the update cannot be applied", async () => {
@@ -65,7 +68,10 @@ for (const transport of ["sse", "ws"]) {
       await waitForAppText(page, "v2");
 
       // Nothing accepted the update, so the page went round again.
-      expect(await page.evaluate(() => globalThis.notReloaded)).toBeUndefined();
+      assert.strictEqual(
+        await page.evaluate(() => globalThis.notReloaded),
+        undefined,
+      );
     });
 
     it("shows a build error in the overlay and clears it on recovery", async () => {
@@ -78,8 +84,10 @@ for (const transport of ["sse", "ws"]) {
       hotApp.edit("this is not valid javascript {{{");
       const frame = await waitForOverlay(page);
 
-      expect(await frame.evaluate(() => document.body.textContent)).toContain(
-        "Module parse failed",
+      assert.ok(
+        (await frame.evaluate(() => document.body.textContent)).includes(
+          "Module parse failed",
+        ),
       );
 
       // Recovering from a broken build cannot be applied hot, so the page
@@ -89,7 +97,7 @@ for (const transport of ["sse", "ws"]) {
       await waitForAppText(page, "v2");
       await waitForNoOverlay(page);
 
-      expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+      assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
     });
 
     it("reconnects after the server restarts", async () => {
@@ -122,9 +130,11 @@ for (const transport of ["sse", "ws"]) {
 
       await waitForAppText(page, "v2");
 
-      expect(
-        await page.evaluate(() => document.getElementById("app").textContent),
-      ).toContain("v2");
+      assert.ok(
+        (
+          await page.evaluate(() => document.getElementById("app").textContent)
+        ).includes("v2"),
+      );
     });
 
     // `path` as parts rather than a finished url: the page resolves what it
@@ -163,9 +173,10 @@ for (const transport of ["sse", "ws"]) {
       hotApp.edit(acceptedApp("v2"));
       await waitForAppText(page, "v2");
 
-      expect(
+      assert.strictEqual(
         await page.evaluate(() => document.getElementById("app").textContent),
-      ).toBe("v2");
+        "v2",
+      );
     });
 
     it("catches a client up on what it missed while it was away", async () => {
@@ -182,8 +193,10 @@ for (const transport of ["sse", "ws"]) {
 
       const frame = await waitForOverlay(page);
 
-      expect(await frame.evaluate(() => document.body.textContent)).toContain(
-        "Module parse failed",
+      assert.ok(
+        (await frame.evaluate(() => document.body.textContent)).includes(
+          "Module parse failed",
+        ),
       );
     });
   });
@@ -221,9 +234,11 @@ describe("a client transport of someone else's (browser)", () => {
     await waitForAppText(page, "v1");
     await console_.waitFor("connected");
 
-    expect(
-      await page.evaluate(() => globalThis.__customClientTransportUrl__),
-    ).toContain("/__webpack_hmr");
+    assert.ok(
+      (
+        await page.evaluate(() => globalThis.__customClientTransportUrl__)
+      ).includes("/__webpack_hmr"),
+    );
 
     await page.evaluate(() => {
       globalThis.notReloaded = true;
@@ -232,7 +247,7 @@ describe("a client transport of someone else's (browser)", () => {
     hotApp.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+    assert.strictEqual(await page.evaluate(() => globalThis.notReloaded), true);
   });
 });
 
@@ -295,8 +310,10 @@ for (const transport of ["sse", "ws"]) {
         globalThis.__rawMessages.includes("built"),
       );
 
-      expect(await page.evaluate(() => globalThis.__rawMessages)).toContain(
-        "building",
+      assert.ok(
+        (await page.evaluate(() => globalThis.__rawMessages)).includes(
+          "building",
+        ),
       );
     });
   });

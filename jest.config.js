@@ -1,29 +1,15 @@
-// The browser e2e suites run serially through `npm run test:e2e` — excluded
-// here so the regular run stays parallel. The ignore lifts itself when a
-// test/e2e path is requested explicitly (a CLI flag would swallow positional
-// file arguments, --testPathIgnorePatterns being variadic).
-const runningE2E = process.argv.some((arg) => arg.includes("test/e2e"));
-// The benchmark check loads the machine for a while, so it runs in a CI job of
-// its own, through `npm run test:benchmark`, and not in every test job.
-const runningBenchmark = process.argv.some((arg) =>
-  arg.includes("test/benchmark"),
-);
-
+// Only for Node.js 20, the other versions run the same tests with `node:test`.
 module.exports = {
   testEnvironment: "node",
-  collectCoverage: false,
-  // The hot client is shipped code too, so a gap in `client-src` has to show
-  // up on the report the same way a gap in `src` does.
+  testMatch: ["<rootDir>/test/*.test.js", "<rootDir>/test/utils/*.test.js"],
+  // The benchmark check has a CI job of its own, `npm run test:benchmark`
+  testPathIgnorePatterns: ["/node_modules/", "/test/benchmark"],
+  // The first webpack build in a child process can be slow on a loaded machine
+  testTimeout: 60000,
+  moduleNameMapper: {
+    "^node:test$": "<rootDir>/test/helpers/jest-node-test.js",
+  },
+  // `hono` is ESM only, which Jest cannot `require()`
+  transformIgnorePatterns: ["/node_modules/(?!hono/)"],
   collectCoverageFrom: ["src/**/*.js", "client-src/**/*.js"],
-  coveragePathIgnorePatterns: ["test", "<rootDir>/node_modules"],
-  moduleFileExtensions: ["js", "json"],
-  testMatch: ["**/test/**/*.test.js"],
-  testPathIgnorePatterns: [
-    "/node_modules/",
-    ...(runningE2E ? [] : ["/test/e2e/"]),
-    ...(runningBenchmark ? [] : ["/test/benchmark"]),
-  ],
-  setupFilesAfterEnv: ["<rootDir>/setupTest.js"],
-  globalSetup: "./test/helpers/globalSetup.js",
-  snapshotResolver: "./test/helpers/snapshotResolver.js",
 };

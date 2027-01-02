@@ -1,5 +1,5 @@
 /** @import { IncomingMessage } from "node:http" */
-/** @import { ServerResponse } from "../index.js" */
+/** @import { ServerResponse } from "../middleware.js" */
 /** @import { Logger, EventStream, StreamClient, CorsOption } from "../hot.js" */
 
 const {
@@ -236,5 +236,4 @@ function createEventStream(heartbeat, logger, cors, token = false) {
   };
 }
 
-module.exports = createEventStream;
 module.exports.createEventStream = createEventStream;

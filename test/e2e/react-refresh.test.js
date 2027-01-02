@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import ReactRefreshPlugin from "@pmmmwh/react-refresh-webpack-plugin";
 import express from "express";
@@ -10,11 +12,6 @@ import middleware from "../../src";
 import collectConsole from "../helpers/console-collector";
 import { closeE2e } from "../helpers/e2e";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 const OVERLAY_ID = "webpack-dev-middleware-hot-overlay";
 const NODE_MODULES = path.resolve(__dirname, "../../node_modules");
@@ -89,8 +86,8 @@ createRoot(container).render(createElement(App));
  * A React app with Fast Refresh, served by the middleware with its own client.
  * The plugin's overlay reads webpack-dev-server's or webpack-hot-middleware's
  * messages, not this one's, so the middleware's overlay is the one shown.
- * @param {EXPECTED_ANY} hot the `hot` option
- * @returns {Promise<EXPECTED_ANY>} the running app
+ * @param {import("../../src/hot").HotOptions} hot the `hot` option
+ * @returns {Promise<Record<string, unknown>>} the running app
  */
 async function serve(hot) {
   const dir = fs.mkdtempSync(
@@ -195,130 +192,136 @@ function waitForText(page, selector, text) {
 // `@pmmmwh/react-refresh-webpack-plugin` with the middleware's own client:
 // Fast Refresh is applied by this client, so each hot scenario a React project
 // relies on is checked here, where a change to the client would break it.
-describe.each([
+for (const [title, hot] of [
   ["Server-Sent Events", {}],
   ["a WebSocket", { transport: "ws" }],
-])("React Refresh over %s (browser)", (_title, hot) => {
-  let served;
-  let browser;
-  let page;
-  let console_;
-  /** @type {string[]} */
-  let pageErrors;
+]) {
+  describe(`React Refresh over ${title} (browser)`, () => {
+    let served;
+    let browser;
+    let page;
+    let console_;
+    /** @type {string[]} */
+    let pageErrors;
 
-  /**
-   * @returns {Promise<boolean>} whether the page is still the one first loaded
-   */
-  function notReloaded() {
-    return page.evaluate(() => globalThis.notReloaded === true);
-  }
-
-  beforeEach(async () => {
-    served = await serve(hot);
-    ({ page, browser } = await runBrowser());
-    console_ = collectConsole(page);
-    pageErrors = [];
-    page.on("pageerror", (error) => {
-      pageErrors.push(String(error));
-    });
-
-    await page.goto(served.url);
-    await waitForText(page, "#counter", "Clicked 0");
-    await console_.waitFor("connected");
-    await page.click("#counter");
-    await page.click("#counter");
-    await waitForText(page, "#counter", "Clicked 2");
-    await page.evaluate(() => {
-      globalThis.notReloaded = true;
-    });
-  });
-
-  afterEach(async () => {
-    ({ browser, app: served } = await closeE2e(browser, served));
-  });
-
-  it("keeps a component's state across an edit", async () => {
-    served.edit("app", component("Pressed"));
-
-    await waitForText(page, "#counter", "Pressed 2");
-
-    expect(await notReloaded()).toBe(true);
-    expect(pageErrors).toEqual([]);
-  });
-
-  it("keeps it across several edits in a row", async () => {
-    for (const text of ["One", "Two", "Three"]) {
-      served.edit("app", component(text));
-      await waitForText(page, "#counter", `${text} 2`);
+    /**
+     * @returns {Promise<boolean>} whether the page is still the one first loaded
+     */
+    function notReloaded() {
+      return page.evaluate(() => globalThis.notReloaded === true);
     }
 
-    await page.click("#counter");
-    await waitForText(page, "#counter", "Three 3");
+    beforeEach(async () => {
+      served = await serve(hot);
+      ({ page, browser } = await runBrowser());
+      console_ = collectConsole(page);
+      pageErrors = [];
+      page.on("pageerror", (error) => {
+        pageErrors.push(String(error));
+      });
 
-    expect(await notReloaded()).toBe(true);
-    expect(pageErrors).toEqual([]);
+      await page.goto(served.url);
+      await waitForText(page, "#counter", "Clicked 0");
+      await console_.waitFor("connected");
+      await page.click("#counter");
+      await page.click("#counter");
+      await waitForText(page, "#counter", "Clicked 2");
+      await page.evaluate(() => {
+        globalThis.notReloaded = true;
+      });
+    });
+
+    afterEach(async () => {
+      ({ browser, app: served } = await closeE2e(browser, served));
+    });
+
+    it("keeps a component's state across an edit", async () => {
+      served.edit("app", component("Pressed"));
+
+      await waitForText(page, "#counter", "Pressed 2");
+
+      assert.strictEqual(await notReloaded(), true);
+      assert.deepStrictEqual(pageErrors, []);
+    });
+
+    it("keeps it across several edits in a row", async () => {
+      for (const text of ["One", "Two", "Three"]) {
+        served.edit("app", component(text));
+        await waitForText(page, "#counter", `${text} 2`);
+      }
+
+      await page.click("#counter");
+      await waitForText(page, "#counter", "Three 3");
+
+      assert.strictEqual(await notReloaded(), true);
+      assert.deepStrictEqual(pageErrors, []);
+    });
+
+    it("updates a component in another module, and keeps its parent's state", async () => {
+      served.edit("child", child("child v2"));
+
+      await waitForText(page, "#child", "child v2");
+
+      assert.strictEqual(
+        await page.$eval("#counter", (node) => node.textContent),
+        "Clicked 2",
+      );
+      assert.strictEqual(await notReloaded(), true);
+    });
+
+    it("remounts a component whose hooks changed, without reloading the page", async () => {
+      // Fast Refresh cannot carry state across a different set of hooks, so it
+      // starts the component over — in place.
+      served.edit("app", component("Hooked", { hooks: true }));
+
+      await waitForText(page, "#counter", "Hooked 0");
+
+      assert.strictEqual(await notReloaded(), true);
+    });
+
+    it("shows a build error, and applies the fix in place", async () => {
+      served.edit("app", `${component("Pressed")}\nexport const broken = ;\n`);
+
+      await page.waitForSelector(`#${OVERLAY_ID}`, { timeout: 60000 });
+
+      served.edit("app", component("Fixed"));
+
+      await waitForText(page, "#counter", "Fixed 2");
+      await page.waitForFunction(
+        (id) => !document.getElementById(id),
+        { timeout: 60000 },
+        OVERLAY_ID,
+      );
+
+      assert.strictEqual(await notReloaded(), true);
+    });
+
+    it("shows an error thrown while rendering, and renders again once fixed", async () => {
+      served.edit("app", component("Pressed", { crash: true }));
+
+      await page.waitForSelector(`#${OVERLAY_ID}`, { timeout: 60000 });
+
+      served.edit("app", component("Fixed"));
+
+      // The failed root is rendered again by Fast Refresh, not by a reload.
+      await waitForText(page, "#counter", /^Fixed \d+$/);
+
+      assert.strictEqual(await notReloaded(), true);
+    });
+
+    it("reloads the page for an edit no component accepts", async () => {
+      served.edit("label", 'export const label = "second";\n');
+
+      await page.waitForFunction(
+        () => document.querySelector("#root")?.dataset.label === "second",
+        { timeout: 60000, polling: 100 },
+      );
+      await waitForText(page, "#counter", "Clicked 0");
+
+      assert.strictEqual(
+        await page.evaluate(() => globalThis.notReloaded),
+        undefined,
+      );
+    });
   });
-
-  it("updates a component in another module, and keeps its parent's state", async () => {
-    served.edit("child", child("child v2"));
-
-    await waitForText(page, "#child", "child v2");
-
-    expect(await page.$eval("#counter", (node) => node.textContent)).toBe(
-      "Clicked 2",
-    );
-    expect(await notReloaded()).toBe(true);
-  });
-
-  it("remounts a component whose hooks changed, without reloading the page", async () => {
-    // Fast Refresh cannot carry state across a different set of hooks, so it
-    // starts the component over — in place.
-    served.edit("app", component("Hooked", { hooks: true }));
-
-    await waitForText(page, "#counter", "Hooked 0");
-
-    expect(await notReloaded()).toBe(true);
-  });
-
-  it("shows a build error, and applies the fix in place", async () => {
-    served.edit("app", `${component("Pressed")}\nexport const broken = ;\n`);
-
-    await page.waitForSelector(`#${OVERLAY_ID}`, { timeout: 60000 });
-
-    served.edit("app", component("Fixed"));
-
-    await waitForText(page, "#counter", "Fixed 2");
-    await page.waitForFunction(
-      (id) => !document.getElementById(id),
-      { timeout: 60000 },
-      OVERLAY_ID,
-    );
-
-    expect(await notReloaded()).toBe(true);
-  });
-
-  it("shows an error thrown while rendering, and renders again once fixed", async () => {
-    served.edit("app", component("Pressed", { crash: true }));
-
-    await page.waitForSelector(`#${OVERLAY_ID}`, { timeout: 60000 });
-
-    served.edit("app", component("Fixed"));
-
-    // The failed root is rendered again by Fast Refresh, not by a reload.
-    await waitForText(page, "#counter", /^Fixed \d+$/);
-
-    expect(await notReloaded()).toBe(true);
-  });
-
-  it("reloads the page for an edit no component accepts", async () => {
-    served.edit("label", 'export const label = "second";\n');
-
-    await page.waitForFunction(
-      () => document.querySelector("#root")?.dataset.label === "second",
-      { timeout: 60000, polling: 100 },
-    );
-    await waitForText(page, "#counter", "Clicked 0");
-
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBeUndefined();
-  });
-});
+}

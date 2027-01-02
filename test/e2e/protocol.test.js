@@ -1,13 +1,13 @@
+import assert from "node:assert/strict";
 import http from "node:http";
+import { afterEach, describe, it } from "node:test";
 
 import createHotApp from "../helpers/hot-app";
-
-jest.setTimeout(400000);
 
 /**
  * Open a raw SSE connection and collect frames as they arrive.
  * @param {string} url SSE endpoint url
- * @returns {Promise<{ headers: EXPECTED_ANY, frames: string[], close: () => void }>} reader
+ * @returns {Promise<{ headers: Record<string, unknown>, frames: string[], close: () => void }>} reader
  */
 function openSseReader(url) {
   return new Promise((resolve, reject) => {
@@ -65,9 +65,6 @@ async function waitForFrame(frames, predicate, timeout = 30000) {
   throw new Error(`No frame matched.\nSeen:\n${frames.join("\n")}`);
 }
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 describe("SSE protocol (raw)", () => {
   let app;
   /** @type {{ close: () => void }[]} */
@@ -94,8 +91,9 @@ describe("SSE protocol (raw)", () => {
     const reader = await openSseReader(`${app.url}__webpack_hmr`);
     readers.push(reader);
 
-    expect(reader.headers.connection).toBe("keep-alive");
-    expect(reader.headers["content-type"]).toBe(
+    assert.strictEqual(reader.headers.connection, "keep-alive");
+    assert.strictEqual(
+      reader.headers["content-type"],
       "text/event-stream;charset=utf-8",
     );
 
@@ -119,6 +117,9 @@ describe("SSE protocol (raw)", () => {
     readers.push(late);
     await waitForFrame(late.frames, (frame) => frame.includes('"sync"'));
 
-    expect(early.frames.some((frame) => frame.includes('"sync"'))).toBe(false);
+    assert.strictEqual(
+      early.frames.some((frame) => frame.includes('"sync"')),
+      false,
+    );
   });
 });

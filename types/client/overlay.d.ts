@@ -1,42 +1,4 @@
-/**
- * Remove one source's problems, or the whole overlay.
- * @param {string=} source when given, only that source's problems are
- * dropped and the overlay re-renders the remaining union; without it the
- * overlay is dismissed entirely (Escape, backdrop, close button)
- */
-export function clear(source?: string | undefined): void;
-/**
- * @param {"errors" | "warnings"} type problem type
- * @param {(string | import("./problem.js").Problem)[]} problems what to
- * render: a message, or one of webpack's errors or warnings as
- * `stats.toJson()` reports it — a server that sends those to the browser
- * rather than formatting them itself has nothing to convert
- * @param {string=} source who reports them — each source (e.g. this client,
- * the webpack-dev-server client, the runtime error capture) keeps its own
- * slot and the overlay renders the union of every slot
- */
-export function showProblems(
-  type: "errors" | "warnings",
-  problems: (string | import("./problem.js").Problem)[],
-  source?: string | undefined,
-): void;
-/**
- * @param {{ ansiColors?: Record<string, string | string[]>, overlayStyles?: Record<string, string | number>, trustedTypesPolicyName?: string, catchRuntimeError?: boolean | ((error: Error) => boolean), openEditorEndpoint?: string, openEditorToken?: string, paginate?: boolean, id?: string }} options options
- * @returns {{ showProblems: typeof showProblems, clear: typeof clear }} overlay api
- */
-export default function configureOverlay(options: {
-  ansiColors?: Record<string, string | string[]>;
-  overlayStyles?: Record<string, string | number>;
-  trustedTypesPolicyName?: string;
-  catchRuntimeError?: boolean | ((error: Error) => boolean);
-  openEditorEndpoint?: string;
-  openEditorToken?: string;
-  paginate?: boolean;
-  id?: string;
-}): {
-  showProblems: typeof showProblems;
-  clear: typeof clear;
-};
+export { formatProblem, problemLine } from "./problem.js";
 export type OverlayState = {
   /**
    * overlay iframe
@@ -88,7 +50,7 @@ export type OverlayState = {
    */
   trustedTypesPolicy:
     | {
-        createHTML: (value: string) => EXPECTED_ANY;
+        createHTML: (value: string) => string;
       }
     | undefined;
   /**
@@ -96,5 +58,42 @@ export type OverlayState = {
    */
   catchRuntimeError: boolean | ((error: Error) => boolean);
 };
-export type EXPECTED_ANY = any;
-export { formatProblem, problemLine } from "./problem.js";
+/**
+ * Remove one source's problems, or the whole overlay.
+ * @param {string=} source when given, only that source's problems are
+ * dropped and the overlay re-renders the remaining union; without it the
+ * overlay is dismissed entirely (Escape, backdrop, close button)
+ */
+export declare function clear(source?: string | undefined): void;
+/**
+ * @param {"errors" | "warnings"} type problem type
+ * @param {(string | import("./problem.js").Problem)[]} problems what to
+ * render: a message, or one of webpack's errors or warnings as
+ * `stats.toJson()` reports it — a server that sends those to the browser
+ * rather than formatting them itself has nothing to convert
+ * @param {string=} source who reports them — each source (e.g. this client,
+ * the webpack-dev-server client, the runtime error capture) keeps its own
+ * slot and the overlay renders the union of every slot
+ */
+export declare function showProblems(
+  type: "errors" | "warnings",
+  problems: (string | import("./problem.js").Problem)[],
+  source?: string | undefined,
+): void;
+/**
+ * @param {{ ansiColors?: Record<string, string | string[]>, overlayStyles?: Record<string, string | number>, trustedTypesPolicyName?: string, catchRuntimeError?: boolean | ((error: Error) => boolean), openEditorEndpoint?: string, openEditorToken?: string, paginate?: boolean, id?: string }} options options
+ * @returns {{ showProblems: typeof showProblems, clear: typeof clear }} overlay api
+ */
+export default function configureOverlay(options: {
+  ansiColors?: Record<string, string | string[]>;
+  overlayStyles?: Record<string, string | number>;
+  trustedTypesPolicyName?: string;
+  catchRuntimeError?: boolean | ((error: Error) => boolean);
+  openEditorEndpoint?: string;
+  openEditorToken?: string;
+  paginate?: boolean;
+  id?: string;
+}): {
+  showProblems: typeof showProblems;
+  clear: typeof clear;
+};

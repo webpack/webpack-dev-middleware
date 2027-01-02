@@ -1,7 +1,7 @@
-import WebSocketClient from "../client-src/clients/WebSocketClient";
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_OBJECT */
+import WebSocketClient from "../client-src/clients/WebSocketClient";
 
 describe("WebSocketClient", () => {
   /** @type {string[]} */
@@ -11,7 +11,7 @@ describe("WebSocketClient", () => {
     urls = [];
 
     // The page this runtime would be running in.
-    globalThis.document = /** @type {EXPECTED_OBJECT} */ ({
+    globalThis.document = {
       createElement: () => {
         const anchor = { href: "" };
 
@@ -27,13 +27,11 @@ describe("WebSocketClient", () => {
 
         return anchor;
       },
-    });
+    };
 
-    globalThis.WebSocket = /** @type {EXPECTED_OBJECT} */ (
-      function WebSocket(url) {
-        urls.push(url);
-      }
-    );
+    globalThis.WebSocket = function WebSocket(url) {
+      urls.push(url);
+    };
   });
 
   afterEach(() => {
@@ -46,21 +44,21 @@ describe("WebSocketClient", () => {
     // endpoint is a path — so on any older browser this would throw outright.
     const client = new WebSocketClient("/__webpack_hmr");
 
-    expect(urls).toEqual(["wss://example.test/__webpack_hmr"]);
-    expect(client).toBeDefined();
+    assert.deepStrictEqual(urls, ["wss://example.test/__webpack_hmr"]);
+    assert.notStrictEqual(client, undefined);
   });
 
   it("maps an http: endpoint onto ws:", () => {
     const client = new WebSocketClient("http://localhost:8080/__webpack_hmr");
 
-    expect(urls).toEqual(["ws://localhost:8080/__webpack_hmr"]);
-    expect(client).toBeDefined();
+    assert.deepStrictEqual(urls, ["ws://localhost:8080/__webpack_hmr"]);
+    assert.notStrictEqual(client, undefined);
   });
 
   it("leaves an endpoint which is already a WebSocket url alone", () => {
     const client = new WebSocketClient("wss://other.test/hmr");
 
-    expect(urls).toEqual(["wss://other.test/hmr"]);
-    expect(client).toBeDefined();
+    assert.deepStrictEqual(urls, ["wss://other.test/hmr"]);
+    assert.notStrictEqual(client, undefined);
   });
 });

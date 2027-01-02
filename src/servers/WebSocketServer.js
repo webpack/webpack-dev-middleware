@@ -45,7 +45,7 @@ function requireWsServer() {
  * @param {number} options.heartbeat heartbeat interval in milliseconds
  * @param {CorsOption=} options.cors which origins may connect, the local ones by default
  * @param {(string | false)=} options.token the token the endpoint requires, or false for none
- * @param {Record<string, EXPECTED_ANY>=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
+ * @param {Record<string, unknown>=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
  * @param {Logger} logger logger
  * @returns {ClientStream} client stream
  */
@@ -347,9 +347,5 @@ function createWebSocketStream(
   };
 }
 
-module.exports = createWebSocketStream;
 module.exports.WS_DEFAULT_HEARTBEAT = WS_DEFAULT_HEARTBEAT;
 module.exports.createWebSocketStream = createWebSocketStream;
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */

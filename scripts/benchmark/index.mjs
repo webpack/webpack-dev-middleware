@@ -23,9 +23,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 // The bundle, named with its content hash: the one file `cache.immutable`
 // applies to.
 const IMMUTABLE = "<immutable>";
@@ -44,7 +41,7 @@ const CONCURRENCY = 16;
  * @property {number=} status the status every response must have
  * @property {("if-none-match" | "if-modified-since")=} conditional the header to send back the validator of a first response in: its `ETag`, or its `Last-Modified`
  * @property {Record<string, string | true>=} expectHeaders headers every `200` must have, with this value or any: an option that is not applied fails rather than measures nothing
- * @property {Record<string, EXPECTED_ANY>=} options middleware options
+ * @property {Record<string, unknown>=} options middleware options
  */
 
 /** @type {Scenario[]} */
@@ -267,7 +264,7 @@ async function load(port, agent, scenario, headers, count) {
 /**
  * @param {import("node:child_process").ChildProcess} child child
  * @param {unknown} message message
- * @returns {Promise<EXPECTED_ANY>} its answer
+ * @returns {Promise<Record<string, unknown>>} its answer
  */
 function ask(child, message) {
   return new Promise((resolve, reject) => {
@@ -303,7 +300,7 @@ function ask(child, message) {
     child.on("exit", onGone);
     child.on("disconnect", onGone);
     child.on("error", onGone);
-    child.send(/** @type {EXPECTED_ANY} */ (message));
+    child.send(message);
   });
 }
 
@@ -317,7 +314,7 @@ function ask(child, message) {
 /**
  * Run scenarios that share middleware options against one checkout.
  * @param {string} root checkout
- * @param {Record<string, EXPECTED_ANY>} options middleware options
+ * @param {Record<string, unknown>} options middleware options
  * @param {Scenario[]} scenarios scenarios
  * @param {number} scale share of each scenario's requests to send
  * @returns {Promise<Measure[]>} one measure per scenario

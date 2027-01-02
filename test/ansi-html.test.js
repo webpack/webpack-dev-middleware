@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, it } from "node:test";
+
 import ansiHTML, { setColors } from "../client-src/utils/ansi-html";
 
 const E = "\u001B";
@@ -50,59 +53,69 @@ describe("ansi colours as html", () => {
   });
 
   it("leaves text with no escapes exactly as it is", () => {
-    expect(ansiHTML("nothing to colour here")).toBe("nothing to colour here");
+    assert.strictEqual(
+      ansiHTML("nothing to colour here"),
+      "nothing to colour here",
+    );
   });
 
   it("colours a foreground sequence", () => {
-    expect(ansiHTML(`a ${RED}red${NO_COLOR} b`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`a ${RED}red${NO_COLOR} b`),
       'a <span style="color:#ff3348;">red</span> b',
     );
   });
 
   it("nests a weight inside a colour", () => {
     // What babel-loader actually emits: bold, then red, then each closed.
-    expect(ansiHTML(`${BOLD}${RED}boom${NO_COLOR}${NO_BOLD} tail`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${BOLD}${RED}boom${NO_COLOR}${NO_BOLD} tail`),
       '<span style="font-weight:bold;">' +
         '<span style="color:#ff3348;">boom</span></span> tail',
     );
   });
 
   it("colours a background", () => {
-    expect(ansiHTML(`${RED_BG}bg${NO_BG}`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${RED_BG}bg${NO_BG}`),
       '<span style="background:#ff3348;">bg</span>',
     );
   });
 
   it("uses the palette's own grey for the dim colour", () => {
-    expect(ansiHTML(`${GREY}dim${NO_COLOR}`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${GREY}dim${NO_COLOR}`),
       '<span style="color:#6d7891;">dim</span>',
     );
   });
 
   it("opens the tags that are tags rather than styles", () => {
-    expect(
+    assert.strictEqual(
       ansiHTML(
         `${ITALIC}i${NO_ITALIC} ${UNDER}u${NO_UNDER} ${STRIKE}d${NO_STRIKE}`,
       ),
-    ).toBe("<i>i</i> <u>u</u> <del>d</del>");
+      "<i>i</i> <u>u</u> <del>d</del>",
+    );
   });
 
   it("closes what a sequence left open", () => {
     // Otherwise the span leaks into the rest of the card.
-    expect(ansiHTML(`${RED}unclosed`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${RED}unclosed`),
       '<span style="color:#ff3348;">unclosed</span>',
     );
   });
 
   it("drops a parameter it has nothing for", () => {
-    expect(ansiHTML(`${UNKNOWN}unknown${NO_COLOR}`)).toBe("unknown");
+    assert.strictEqual(ansiHTML(`${UNKNOWN}unknown${NO_COLOR}`), "unknown");
   });
 
   it("closes nothing when a sequence repeats itself", () => {
     // The second `31` closes the span the first opened, so the `39` that
     // follows has nothing left to close. The package emitted its `</span>`
     // regardless, leaving an unmatched tag in the middle of the message.
-    expect(ansiHTML(`${RED}a${RED}b${NO_COLOR}c`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${RED}a${RED}b${NO_COLOR}c`),
       '<span style="color:#ff3348;">a</span>bc',
     );
   });
@@ -114,30 +127,33 @@ describe("ansi colours as html", () => {
   describe("closes what is actually open", () => {
     it("closes an unclosed tag with its own tag", () => {
       // Was `<i>x</span>`.
-      expect(ansiHTML(`${ITALIC}x`)).toBe("<i>x</i>");
+      assert.strictEqual(ansiHTML(`${ITALIC}x`), "<i>x</i>");
     });
 
     it("does not close a tag with a span's closer", () => {
       // Was `<i>x</span>`, leaving the `<i>` open for the rest of the card.
-      expect(ansiHTML(`${ITALIC}x${NO_COLOR}`)).toBe("<i>x</i>");
+      assert.strictEqual(ansiHTML(`${ITALIC}x${NO_COLOR}`), "<i>x</i>");
     });
 
     it("keeps a colour inside a tag nested", () => {
       // Was `<i><span style="…">x</i></span>` — crossed.
-      expect(ansiHTML(`${ITALIC}${RED}x${NO_ITALIC}`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${ITALIC}${RED}x${NO_ITALIC}`),
         '<i><span style="color:#ff3348;">x</span></i>',
       );
     });
 
     it("keeps a tag inside a colour nested", () => {
       // Was `<span style="…"><i>x</span></span>`.
-      expect(ansiHTML(`${RED}${ITALIC}x${NO_COLOR}`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${RED}${ITALIC}x${NO_COLOR}`),
         '<span style="color:#ff3348;"><i>x</i></span>',
       );
     });
 
     it("closes back through everything a repeat opened inside itself", () => {
-      expect(ansiHTML(`${RED}a${ITALIC}b${RED}c`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${RED}a${ITALIC}b${RED}c`),
         '<span style="color:#ff3348;">a<i>b</i></span>c',
       );
     });
@@ -191,10 +207,13 @@ describe("ansi colours as html", () => {
           for (const third of sequences) {
             const input = `${first}a${second}b${third}c`;
 
-            expect({ input, unclosed: unclosed(ansiHTML(input)) }).toEqual({
-              input,
-              unclosed: [],
-            });
+            assert.deepStrictEqual(
+              { input, unclosed: unclosed(ansiHTML(input)) },
+              {
+                input,
+                unclosed: [],
+              },
+            );
           }
         }
       }
@@ -204,14 +223,18 @@ describe("ansi colours as html", () => {
   it("leaves an escape that is not a colour alone", () => {
     // A screen clear is not this function's business, and mangling it would
     // put an escape in front of the reader.
-    expect(ansiHTML(`before ${E}[2J after`)).toBe(`before ${E}[2J after`);
+    assert.strictEqual(
+      ansiHTML(`before ${E}[2J after`),
+      `before ${E}[2J after`,
+    );
   });
 
   // The palette says `"transparent"`, which is not a colour. Written into a
   // hex slot it produced `color:#transparent`, and the overlay's reset worked
   // only because a browser drops an invalid declaration.
   it("leaves out a declaration the palette has no colour for", () => {
-    expect(ansiHTML(`${YELLOW}warn${RESET} after`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${YELLOW}warn${RESET} after`),
       '<span style="color:#ffd30e;">warn' +
         '<span style="font-weight:normal;opacity:1;"> after</span></span>',
     );
@@ -219,7 +242,8 @@ describe("ansi colours as html", () => {
 
   it("opens a span with no style at all rather than an empty one", () => {
     // Inverse swaps the reset pair, and this palette has no colour in it.
-    expect(ansiHTML(`${INVERSE}inverse${NO_INVERSE}`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${INVERSE}inverse${NO_INVERSE}`),
       "<span>inverse</span>",
     );
   });
@@ -227,7 +251,8 @@ describe("ansi colours as html", () => {
   // One sequence can carry several parameters. It used to match nothing, so
   // the escape stayed in the output for the reader to see.
   it("applies every parameter of one sequence", () => {
-    expect(ansiHTML(`${BOLD_RED}both${RESET}`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${BOLD_RED}both${RESET}`),
       '<span style="font-weight:bold;"><span style="color:#ff3348;">both' +
         '<span style="font-weight:normal;opacity:1;"></span></span></span>',
     );
@@ -235,7 +260,8 @@ describe("ansi colours as html", () => {
 
   it("reads an empty parameter as a reset", () => {
     // `\u001b[m` is how `\u001b[0m` is written short.
-    expect(ansiHTML(`${RESET_SHORT}reset`)).toBe(
+    assert.strictEqual(
+      ansiHTML(`${RESET_SHORT}reset`),
       '<span style="font-weight:normal;opacity:1;">reset</span>',
     );
   });
@@ -244,7 +270,8 @@ describe("ansi colours as html", () => {
     it("takes a hex colour without its hash", () => {
       setColors({ ...PALETTE, red: "00ff00" });
 
-      expect(ansiHTML(`${RED}green now${NO_COLOR}`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${RED}green now${NO_COLOR}`),
         '<span style="color:#00ff00;">green now</span>',
       );
     });
@@ -254,7 +281,8 @@ describe("ansi colours as html", () => {
       // carries reaches the style as it was given.
       setColors({ ...PALETTE, red: "rgb(1 2 3)" });
 
-      expect(ansiHTML(`${RED}written${NO_COLOR}`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${RED}written${NO_COLOR}`),
         '<span style="color:rgb(1 2 3);">written</span>',
       );
     });
@@ -262,7 +290,8 @@ describe("ansi colours as html", () => {
     it("takes a reset colour, when the palette names one", () => {
       setColors({ ...PALETTE, reset: ["ffffff", "000000"] });
 
-      expect(ansiHTML(`${RESET}reset`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${RESET}reset`),
         '<span style="font-weight:normal;opacity:1;color:#ffffff;background:#000000;">reset</span>',
       );
     });
@@ -270,7 +299,8 @@ describe("ansi colours as html", () => {
     it("takes a reset given as one colour", () => {
       setColors({ ...PALETTE, reset: "ffffff" });
 
-      expect(ansiHTML(`${RESET}reset`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${RESET}reset`),
         '<span style="font-weight:normal;opacity:1;color:#ffffff;">reset</span>',
       );
     });
@@ -278,7 +308,8 @@ describe("ansi colours as html", () => {
     it("falls back to black for a colour the palette left out", () => {
       setColors({ reset: ["transparent", "transparent"] });
 
-      expect(ansiHTML(`${RED}no red${NO_COLOR}`)).toBe(
+      assert.strictEqual(
+        ansiHTML(`${RED}no red${NO_COLOR}`),
         '<span style="color:#000;">no red</span>',
       );
     });

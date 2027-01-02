@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+
 import express from "express";
 import request from "supertest";
 
@@ -6,16 +9,13 @@ import middleware from "../src";
 import webpackConfig from "./fixtures/webpack.config";
 import getCompiler from "./helpers/getCompiler";
 
-jest.spyOn(globalThis.console, "log").mockImplementation();
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
+mock.method(globalThis.console, "log", () => {});
 
 // `cache` and `mime` replaced six flat options. Both spellings work until the
 // next major, so what matters is that one shape reaches the middleware however
 // it was written, and that the legacy one says so.
 describe("the cache and mime option groups", () => {
-  /** @type {EXPECTED_ANY[]} */
+  /** @type {Record<string, unknown>[]} */
   let instances = [];
   /** @type {string[]} */
   let warnings = [];
@@ -24,7 +24,7 @@ describe("the cache and mime option groups", () => {
     warnings = [];
   });
 
-  afterEach((done) => {
+  afterEach((t, done) => {
     const closing = instances;
 
     instances = [];
@@ -41,8 +41,8 @@ describe("the cache and mime option groups", () => {
 
   /**
    * Plugin mode, so nothing starts watching.
-   * @param {EXPECTED_ANY} options middleware options
-   * @returns {EXPECTED_ANY} the middleware instance
+   * @param {import("../src/middleware").Options} options middleware options
+   * @returns {import("../src/middleware").API} the middleware instance
    */
   function build(options) {
     const compiler = getCompiler(webpackConfig);
@@ -75,13 +75,13 @@ describe("the cache and mime option groups", () => {
         mime: { types: { mycustom: "text/x-custom" }, default: "text/plain" },
       }).context;
 
-      expect(options.cache).toStrictEqual({
+      assert.deepStrictEqual(options.cache, {
         etag: "strong",
         lastModified: true,
         control: "max-age=0",
         immutable: true,
       });
-      expect(options.mime).toStrictEqual({
+      assert.deepStrictEqual(options.mime, {
         types: { mycustom: "text/x-custom" },
         default: "text/plain",
       });
@@ -90,7 +90,7 @@ describe("the cache and mime option groups", () => {
     it("says nothing about deprecation", () => {
       build({ cache: { etag: "weak" }, mime: { default: "text/plain" } });
 
-      expect(warnings).toStrictEqual([]);
+      assert.deepStrictEqual(warnings, []);
     });
 
     // `control` can be an object, which every response reads — so the
@@ -101,7 +101,7 @@ describe("the cache and mime option groups", () => {
 
       control.maxAge = 999;
 
-      expect(instance.context.options.cache.control).toStrictEqual({
+      assert.deepStrictEqual(instance.context.options.cache.control, {
         maxAge: 100,
       });
     });
@@ -130,9 +130,9 @@ describe("the cache and mime option groups", () => {
 
       const response = await request(app).get("/bundle.unknown");
 
-      expect(response.status).toBe(200);
-      expect(response.headers["cache-control"]).toBe("max-age=123456");
-      expect(response.headers["content-type"]).toContain("text/x-grouped");
+      assert.strictEqual(response.status, 200);
+      assert.strictEqual(response.headers["cache-control"], "max-age=123456");
+      assert.ok(response.headers["content-type"].includes("text/x-grouped"));
     });
 
     it("registers its media types on the instance's own table", () => {
@@ -140,34 +140,36 @@ describe("the cache and mime option groups", () => {
         mime: { types: { mycustom: "text/x-custom" } },
       }).context;
 
-      expect(mimeTypes.lookup("mycustom")).toBe("text/x-custom");
+      assert.strictEqual(mimeTypes.lookup("mycustom"), "text/x-custom");
     });
   });
 
   describe("the legacy spelling", () => {
-    it.each([
+    for (const [legacy, value, group, key] of [
       ["etag", "strong", "cache", "etag"],
       ["lastModified", true, "cache", "lastModified"],
       ["cacheControl", "max-age=0", "cache", "control"],
       ["cacheImmutable", true, "cache", "immutable"],
       ["mimeTypes", { mycustom: "text/x-custom" }, "mime", "types"],
       ["mimeTypeDefault", "text/plain", "mime", "default"],
-    ])("folds $0 into $2.$3", (legacy, value, group, key) => {
-      const { options } = build({ [legacy]: value }).context;
+    ]) {
+      it(`folds ${legacy} into ${group}.${key}`, () => {
+        const { options } = build({ [legacy]: value }).context;
 
-      expect(options[group][key]).toStrictEqual(value);
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain(`The '${legacy}' option is deprecated`);
-      expect(warnings[0]).toContain(`Use '${group}.${key}' instead`);
-    });
+        assert.deepStrictEqual(options[group][key], value);
+        assert.strictEqual(warnings.length, 1);
+        assert.ok(warnings[0].includes(`The '${legacy}' option is deprecated`));
+        assert.ok(warnings[0].includes(`Use '${group}.${key}' instead`));
+      });
+    }
 
     it("is left on the options object, for anything still reading it", () => {
       // `instance.context.options` is reachable, so folding a name in must not
       // take it away.
       const { options } = build({ etag: "weak" }).context;
 
-      expect(options.etag).toBe("weak");
-      expect(options.cache.etag).toBe("weak");
+      assert.strictEqual(options.etag, "weak");
+      assert.strictEqual(options.cache.etag, "weak");
     });
   });
 
@@ -180,15 +182,15 @@ describe("the cache and mime option groups", () => {
         cache: { etag: "strong" },
       }).context;
 
-      expect(options.cache.etag).toBe("strong");
+      assert.strictEqual(options.cache.etag, "strong");
     });
 
     it("says which one is winning", () => {
       build({ etag: "weak", cache: { etag: "strong" } });
 
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain("'cache.etag' is set as well");
-      expect(warnings[0]).toContain("Remove 'etag'");
+      assert.strictEqual(warnings.length, 1);
+      assert.ok(warnings[0].includes("'cache.etag' is set as well"));
+      assert.ok(warnings[0].includes("Remove 'etag'"));
     });
   });
 
@@ -201,16 +203,16 @@ describe("the cache and mime option groups", () => {
 
     const first = build(shared);
 
-    expect(shared.cache).toBeUndefined();
-    expect(first.context.options.cache.etag).toBe("weak");
+    assert.strictEqual(shared.cache, undefined);
+    assert.strictEqual(first.context.options.cache.etag, "weak");
 
     warnings = [];
 
     const second = build(shared);
 
-    expect(second.context.options.cache.etag).toBe("weak");
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("The 'etag' option is deprecated");
+    assert.strictEqual(second.context.options.cache.etag, "weak");
+    assert.strictEqual(warnings.length, 1);
+    assert.ok(warnings[0].includes("The 'etag' option is deprecated"));
   });
 
   it("leaves both groups as objects when neither was given", () => {
@@ -218,7 +220,7 @@ describe("the cache and mime option groups", () => {
     // absent group would be a crash rather than a default.
     const { options } = build({}).context;
 
-    expect(options.cache).toStrictEqual({});
-    expect(options.mime).toStrictEqual({});
+    assert.deepStrictEqual(options.cache, {});
+    assert.deepStrictEqual(options.mime, {});
   });
 });

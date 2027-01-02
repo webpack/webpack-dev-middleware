@@ -1,9 +1,10 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole from "../helpers/console-collector";
 import { acceptedApp, closeE2e, waitForAppText } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 const OVERLAY_SELECTOR = "#webpack-dev-middleware-hot-overlay";
 
@@ -39,7 +40,7 @@ describe("hot with nothing but the middleware (browser)", () => {
     hotApp.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+    assert.strictEqual(await page.evaluate(() => globalThis.notReloaded), true);
   });
 
   it("shows a build error in the overlay", async () => {
@@ -57,8 +58,10 @@ describe("hot with nothing but the middleware (browser)", () => {
       })
       .then((handle) => handle.contentFrame());
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Module parse failed",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Module parse failed",
+      ),
     );
   });
 
@@ -80,7 +83,7 @@ describe("hot with nothing but the middleware (browser)", () => {
       setTimeout(resolve, 2000);
     });
 
-    expect(console_.messages.join("\n")).not.toContain("connected");
+    assert.ok(!console_.messages.join("\n").includes("connected"));
   });
 
   it("adds the client and leaves the plugin to you with inject client", async () => {
@@ -105,7 +108,7 @@ describe("hot with nothing but the middleware (browser)", () => {
 
     // Applied in place by the plugin the configuration has, which the
     // middleware neither duplicated nor asked to be dropped.
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+    assert.strictEqual(await page.evaluate(() => globalThis.notReloaded), true);
   });
 
   it("adds only the client with inject client and no plugin of your own", async () => {
@@ -127,7 +130,10 @@ describe("hot with nothing but the middleware (browser)", () => {
     // bundle.
     await console_.waitFor("connected");
 
-    expect(await page.evaluate(() => globalThis.hasHotRuntime)).toBe(false);
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.hasHotRuntime),
+      false,
+    );
   });
 
   it("hands the browser options to the runtime", async () => {
@@ -166,9 +172,9 @@ describe("hot with nothing but the middleware (browser)", () => {
     await waitForAppText(page, "v2");
 
     // `progress: "linear"` is the bar pinned to the top, not the badge.
-    expect(await page.evaluate(() => globalThis.__shapes)).toContain("0px");
+    assert.ok((await page.evaluate(() => globalThis.__shapes)).includes("0px"));
     // `logging: "none"` silences the runtime, including its "connected".
-    expect(console_.messages.join("\n")).not.toContain("connected");
+    assert.ok(!console_.messages.join("\n").includes("connected"));
   });
 
   it("gives each named compilation a client that ignores its siblings", async () => {
@@ -200,14 +206,14 @@ describe("hot with nothing but the middleware (browser)", () => {
     // passed, and could pass before a broken client had the chance to fail.
     await console_.waitFor("bundle 'b' rebuilt");
 
-    expect(await page.$(OVERLAY_SELECTOR)).toBeNull();
+    assert.strictEqual(await page.$(OVERLAY_SELECTOR), null);
 
     // ... and the same page does show its own, so the silence above is the
     // filter working rather than the overlay being broken.
     hotApp.edit("a", "this is not valid javascript {{{");
     await page.waitForSelector(OVERLAY_SELECTOR, { timeout: 30000 });
 
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+    assert.strictEqual(await page.evaluate(() => globalThis.notReloaded), true);
   });
 
   it("takes the options that used to be the query's alone", async () => {
@@ -235,10 +241,11 @@ describe("hot with nothing but the middleware (browser)", () => {
     // `hot` still on the page would be showing "v2" with its marker intact,
     // and with `liveReload` still on it would be showing "v2" with the marker
     // gone. Only both arriving leaves the page as it is.
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v1");
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+      "v1",
+    );
+    assert.strictEqual(await page.evaluate(() => globalThis.notReloaded), true);
   });
 
   it("names the page's opt-out parameters from node", async () => {
@@ -263,7 +270,10 @@ describe("hot with nothing but the middleware (browser)", () => {
     // The parameter was this prefix's, so this page took the build as a
     // reload; under the default prefix it would have been an update and the
     // marker would still be there.
-    expect(await page.evaluate(() => globalThis.notReloaded)).toBeUndefined();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.notReloaded),
+      undefined,
+    );
   });
 
   it("does not add a second client when one is already an entry", async () => {
@@ -282,8 +292,10 @@ describe("hot with nothing but the middleware (browser)", () => {
       setTimeout(resolve, 1000);
     });
 
-    expect(
-      console_.messages.filter((message) => message.includes("connected")),
-    ).toHaveLength(1);
+    assert.strictEqual(
+      console_.messages.filter((message) => message.includes("connected"))
+        .length,
+      1,
+    );
   });
 });

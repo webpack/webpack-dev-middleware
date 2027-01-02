@@ -1,3 +1,4 @@
+import { afterEach, describe, it } from "node:test";
 import collectConsole, { normalizeConsole } from "../helpers/console-collector";
 import {
   acceptedApp,
@@ -8,8 +9,6 @@ import {
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
 
-jest.setTimeout(400000);
-
 describe("client logging (browser)", () => {
   let hotApp;
   let browser;
@@ -19,7 +18,7 @@ describe("client logging (browser)", () => {
     ({ browser, app: hotApp } = await closeE2e(browser, hotApp));
   });
 
-  it("logs a full update cycle at the default info level, with the prefix", async () => {
+  it("logs a full update cycle at the default info level, with the prefix", async (t) => {
     hotApp = await createHotApp({ code: acceptedApp("v1") });
     ({ page, browser } = await runBrowser());
     const console_ = collectConsole(page);
@@ -32,10 +31,10 @@ describe("client logging (browser)", () => {
     await waitForAppText(page, "v2");
     await console_.waitFor("App is up to date");
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
-  it("logging=log adds the collapsed per-module detail", async () => {
+  it("logging=log adds the collapsed per-module detail", async (t) => {
     hotApp = await createHotApp({
       query: "?logging=log",
       code: acceptedApp("v1"),
@@ -53,10 +52,10 @@ describe("client logging (browser)", () => {
 
     // Includes the "Updated modules:" collapsed group and its " - ./app.js"
     // entry, which the info level gates off.
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
-  it("logging=none silences the whole cycle", async () => {
+  it("logging=none silences the whole cycle", async (t) => {
     hotApp = await createHotApp({
       query: "?logging=none",
       code: acceptedApp("v1"),
@@ -76,10 +75,10 @@ describe("client logging (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
-  it("logging=warn keeps warnings only", async () => {
+  it("logging=warn keeps warnings only", async (t) => {
     hotApp = await createHotApp({
       query: "?logging=warn",
       // `require(<expression>)` produces webpack's "Critical dependency"
@@ -94,10 +93,10 @@ describe("client logging (browser)", () => {
     // The warning arrives with the connect-time sync.
     await console_.waitFor("Critical dependency");
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
-  it("logging=error keeps errors only", async () => {
+  it("logging=error keeps errors only", async (t) => {
     hotApp = await createHotApp({
       query: "?logging=error",
       code: acceptedApp("v1"),
@@ -111,6 +110,6 @@ describe("client logging (browser)", () => {
     hotApp.edit("broken {{{");
     await console_.waitFor("Module parse failed");
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 });

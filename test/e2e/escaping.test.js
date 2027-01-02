@@ -1,9 +1,10 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole from "../helpers/console-collector";
 import { closeE2e, waitForOverlay, waitForOverlayText } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 // Build output reaches the overlay as HTML. The text in it is not ours: a
 // module's own source turns up in a parse error's code frame, loaders and
@@ -36,54 +37,60 @@ describe("the overlay does not execute what it renders (browser)", () => {
     ({ browser, app: hotApp } = await closeE2e(browser, hotApp));
   });
 
-  it.each(PAYLOADS)("renders %j as text", async (payload) => {
-    // A module whose source does not parse: webpack reports the offending
-    // line, payload and all, and the overlay renders the report.
-    hotApp = await createHotApp({ code: `(((${payload}` });
-    ({ page, browser } = await runBrowser());
+  for (const payload of PAYLOADS) {
+    it(`renders ${JSON.stringify(payload)} as text`, async () => {
+      // A module whose source does not parse: webpack reports the offending
+      // line, payload and all, and the overlay renders the report.
+      hotApp = await createHotApp({ code: `(((${payload}` });
+      ({ page, browser } = await runBrowser());
 
-    const console_ = collectConsole(page);
+      const console_ = collectConsole(page);
 
-    await page.goto(hotApp.url);
-    await console_.waitFor("connected");
-    // ansiHTML turns the SGR sequences into markup, so it is the text left
-    // after them that has to be on screen: a diagnostic that dropped the payload
-    // would leave every check below passing for the wrong reason.
-    const visiblePayload = payload.replaceAll(/\u001B\[[0-9;]*m/g, "");
+      await page.goto(hotApp.url);
+      await console_.waitFor("connected");
+      // ansiHTML turns the SGR sequences into markup, so it is the text left
+      // after them that has to be on screen: a diagnostic that dropped the payload
+      // would leave every check below passing for the wrong reason.
+      // eslint-disable-next-line no-control-regex
+      const visiblePayload = payload.replaceAll(/\u001B\[[0-9;]*m/g, "");
 
-    await waitForOverlayText(page, {
-      includes: ["Module parse failed", visiblePayload],
+      await waitForOverlayText(page, {
+        includes: ["Module parse failed", visiblePayload],
+      });
+
+      const frame = await waitForOverlay(page);
+
+      // Nothing ran, in the page or in the overlay's own document.
+      assert.strictEqual(
+        await page.evaluate(() => globalThis.__xss ?? null),
+        null,
+      );
+
+      const injected = await frame.evaluate(() => ({
+        xss: globalThis.__xss ?? null,
+        scripts: document.querySelectorAll("script").length,
+        iframes: document.querySelectorAll("iframe").length,
+        handlers: [...document.querySelectorAll("*")].filter((node) =>
+          [...node.attributes].some((attribute) =>
+            attribute.name.startsWith("on"),
+          ),
+        ).length,
+        brokenImages: [...document.querySelectorAll("[src]")]
+          .map((node) => node.getAttribute("src"))
+          .filter((src) => src === "x").length,
+        scriptSchemeLinks: [...document.querySelectorAll("a[href]")]
+          .map((node) => node.getAttribute("href"))
+          .filter((href) => /^javascript:/i.test(href)).length,
+      }));
+
+      assert.deepStrictEqual(injected, {
+        xss: null,
+        scripts: 0,
+        iframes: 0,
+        handlers: 0,
+        brokenImages: 0,
+        scriptSchemeLinks: 0,
+      });
     });
-
-    const frame = await waitForOverlay(page);
-
-    // Nothing ran, in the page or in the overlay's own document.
-    expect(await page.evaluate(() => globalThis.__xss ?? null)).toBeNull();
-
-    const injected = await frame.evaluate(() => ({
-      xss: globalThis.__xss ?? null,
-      scripts: document.querySelectorAll("script").length,
-      iframes: document.querySelectorAll("iframe").length,
-      handlers: [...document.querySelectorAll("*")].filter((node) =>
-        [...node.attributes].some((attribute) =>
-          attribute.name.startsWith("on"),
-        ),
-      ).length,
-      brokenImages: [...document.querySelectorAll("[src]")]
-        .map((node) => node.getAttribute("src"))
-        .filter((src) => src === "x").length,
-      scriptSchemeLinks: [...document.querySelectorAll("a[href]")]
-        .map((node) => node.getAttribute("href"))
-        .filter((href) => /^javascript:/i.test(href)).length,
-    }));
-
-    expect(injected).toStrictEqual({
-      xss: null,
-      scripts: 0,
-      iframes: 0,
-      handlers: 0,
-      brokenImages: 0,
-      scriptSchemeLinks: 0,
-    });
-  });
+  }
 });

@@ -1,19 +1,19 @@
-// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
-
-exports[`logging plugin should logging an error in "watch" method: stderr 1`] = `"Error: Watch error"`;
-
-exports[`logging plugin should logging an warning: stderr 1`] = `""`;
-
-exports[`logging plugin should logging an warning: stdout 1`] = `
-"WARNING in Warning
-
-webpack compiled with 1 warning"
+exports[`logging plugin > should logging an error in \"watch\" method 1`] = `
+Error: Watch error
 `;
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #2: stderr 1`] = `""`;
+exports[`logging plugin > should logging an warning 1`] = `
+WARNING in Warning
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #2: stdout 1`] = `
-"broken:
+webpack compiled with 1 warning
+`;
+
+exports[`logging plugin > should logging an warning 2`] = `
+
+`;
+
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #2 1`] = `
+broken:
 asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
@@ -44,13 +44,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-success (webpack x.x.x) compiled successfully in x ms"
+success (webpack x.x.x) compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #3: stderr 1`] = `""`;
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #2 2`] = `
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #3: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #3 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
 ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
@@ -78,13 +80,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #4: stderr 1`] = `""`;
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #3 2`] = `
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #4: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #4 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
 ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
@@ -106,13 +110,15 @@ webpack x.x.x compiled with 1 warning in x ms
 
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 `;
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #5: stderr 1`] = `""`;
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #4 2`] = `
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration #5: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #5 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
 webpack x.x.x compiled successfully in x ms
 
@@ -124,13 +130,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration: stderr 1`] = `""`;
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration #5 2`] = `
 
-exports[`logging plugin should logging in multi-compiler and respect the "stats" option from configuration: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
 ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
@@ -158,13 +166,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build and respect colors #2: stderr 1`] = `""`;
+exports[`logging plugin > should logging in multi-compiler and respect the \"stats\" option from configuration 2`] = `
 
-exports[`logging plugin should logging on successfully build and respect colors #2: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -172,13 +182,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build and respect colors: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build 2`] = `
 
-exports[`logging plugin should logging on successfully build and respect colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build and respect colors #2 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -186,13 +198,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build and respect the "NO_COLOR" env: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect colors #2 2`] = `
 
-exports[`logging plugin should logging on successfully build and respect the "NO_COLOR" env: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build and respect colors 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -200,37 +214,67 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with custom object value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect colors 2`] = `
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with custom object value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build and respect the \"NO_COLOR\" env 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
+runtime modules x KiB x modules
+cacheable modules x bytes
+./foo.js x bytes [built] [code generated]
+./svg.svg x bytes [built] [code generated]
+./index.html x bytes [built] [code generated]
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "false" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect the \"NO_COLOR\" env 2`] = `
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "false" value: stdout 1`] = `""`;
+`;
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "minimal" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with custom object value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
+`;
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "minimal" value: stdout 1`] = `
-"x assets
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with custom object value 2`] = `
+
+`;
+
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"false\" value 1`] = `
+
+`;
+
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"false\" value 2`] = `
+
+`;
+
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"minimal\" value 1`] = `
+x assets
 x modules
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "none" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"minimal\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "none" value: stdout 1`] = `""`;
+`;
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "true" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"none\" value 1`] = `
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "true" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"none\" value 2`] = `
+
+`;
+
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"true\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -238,13 +282,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "verbose" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"true\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build and respect the "stats" option from configuration with the "verbose" value: stdout 1`] = `
-"PublicPath: auto
+`;
+
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"verbose\" value 1`] = `
+PublicPath: auto
 asset bundle.js x KiB {main} [emitted] (name: main)
 asset svg.svg x KiB ({main}) [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes ({main}) [emitted] [from: index.html] (auxiliary name: main)
@@ -278,13 +324,15 @@ cjs require ./index.html [./foo.js] 4:0-23
 cjs require ./svg.svg [./foo.js] 3:0-20
 
 
-LOG from xxx"
+LOG from xxx
 `;
 
-exports[`logging plugin should logging on successfully build in multi-compiler mode: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build and respect the \"stats\" option from configuration with the \"verbose\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build in multi-compiler mode: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build in multi-compiler mode 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -296,13 +344,15 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with object value and no colors: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build in multi-compiler mode 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with object value and no colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with object value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -310,13 +360,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with object value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with object value 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with object value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with object value and no colors 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -324,13 +376,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "false" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with object value and no colors 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "false" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"false\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -338,13 +392,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "none" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"false\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "none" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"none\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -352,13 +408,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "normal" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"none\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "normal" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"normal\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -366,13 +424,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "true" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"normal\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "true" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"true\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -380,13 +440,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "verbose" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"true\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the "verbose" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"verbose\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -394,13 +456,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the object value and colors: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the \"verbose\" value 2`] = `
 
-exports[`logging plugin should logging on successfully build using the "stats" option for middleware with the object value and colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the object value and colors 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -408,13 +472,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build when the 'stats' doesn't exist: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build using the \"stats\" option for middleware with the object value and colors 2`] = `
 
-exports[`logging plugin should logging on successfully build when the 'stats' doesn't exist: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully build when the 'stats' doesn't exist 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -422,27 +488,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully build: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully build when the 'stats' doesn't exist 2`] = `
 
-exports[`logging plugin should logging on successfully build: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and colors 1`] = `
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
-runtime modules x KiB x modules
-cacheable modules x bytes
-./foo.js x bytes [built] [code generated]
-./svg.svg x bytes [built] [code generated]
-./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
-`;
-
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stderr 1`] = `""`;
-
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -454,13 +508,15 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and colors 2`] = `
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and no colors 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -472,13 +528,15 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and no colors 2`] = `
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"false\" value 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -490,13 +548,15 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"false\" value 2`] = `
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"normal\" value 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -508,13 +568,15 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"normal\" value 2`] = `
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"true\" value 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -526,13 +588,15 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"true\" value 2`] = `
 
-exports[`logging plugin should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the object value 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -544,13 +608,31 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging plugin should logging on unsuccessful build in multi-compiler: stderr 1`] = `""`;
+exports[`logging plugin > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the object value 2`] = `
 
-exports[`logging plugin should logging on unsuccessful build in multi-compiler: stdout 1`] = `
-"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
+`;
+
+exports[`logging plugin > should logging on unsuccessful build 1`] = `
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
+Module parse failed: Unexpected token (1:3)
+File was parsed as module type 'javascript/auto'.
+You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
+> 1 |1()2()3()
+| ^
+2 |
+
+webpack compiled with 1 error
+`;
+
+exports[`logging plugin > should logging on unsuccessful build 2`] = `
+
+`;
+
+exports[`logging plugin > should logging on unsuccessful build in multi-compiler 1`] = `
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -568,49 +650,43 @@ You may need an appropriate loader to handle this file type, currently no loader
 | ^
 2 |
 
-webpack compiled with 1 error"
+webpack compiled with 1 error
 `;
 
-exports[`logging plugin should logging on unsuccessful build: stderr 1`] = `""`;
+exports[`logging plugin > should logging on unsuccessful build in multi-compiler 2`] = `
 
-exports[`logging plugin should logging on unsuccessful build: stdout 1`] = `
-"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
-Module parse failed: Unexpected token (1:3)
-File was parsed as module type 'javascript/auto'.
-You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
-> 1 |1()2()3()
-| ^
-2 |
-
-webpack compiled with 1 error"
 `;
 
-exports[`logging plugin should logging warnings in multi-compiler mode: stderr 1`] = `""`;
-
-exports[`logging plugin should logging warnings in multi-compiler mode: stdout 1`] = `
-"WARNING in Warning
+exports[`logging plugin > should logging warnings in multi-compiler mode 1`] = `
+WARNING in Warning
 
 webpack compiled with 1 warning
 
 WARNING in Warning
 
-webpack compiled with 1 warning"
+webpack compiled with 1 warning
 `;
 
-exports[`logging standalone should logging an error in "watch" method: stderr 1`] = `"Error: Watch error"`;
+exports[`logging plugin > should logging warnings in multi-compiler mode 2`] = `
 
-exports[`logging standalone should logging an warning: stderr 1`] = `""`;
-
-exports[`logging standalone should logging an warning: stdout 1`] = `
-"WARNING in Warning
-
-webpack compiled with 1 warning"
 `;
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #2: stderr 1`] = `""`;
+exports[`logging standalone > should logging an error in \"watch\" method 1`] = `
+Error: Watch error
+`;
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #2: stdout 1`] = `
-"broken:
+exports[`logging standalone > should logging an warning 1`] = `
+WARNING in Warning
+
+webpack compiled with 1 warning
+`;
+
+exports[`logging standalone > should logging an warning 2`] = `
+
+`;
+
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #2 1`] = `
+broken:
 asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
@@ -641,13 +717,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-success (webpack x.x.x) compiled successfully in x ms"
+success (webpack x.x.x) compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #3: stderr 1`] = `""`;
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #2 2`] = `
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #3: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #3 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
 ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
@@ -675,13 +753,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #4: stderr 1`] = `""`;
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #3 2`] = `
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #4: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #4 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
 ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
@@ -703,13 +783,15 @@ webpack x.x.x compiled with 1 warning in x ms
 
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 `;
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #5: stderr 1`] = `""`;
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #4 2`] = `
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration #5: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #5 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
 webpack x.x.x compiled successfully in x ms
 
@@ -721,13 +803,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration: stderr 1`] = `""`;
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration #5 2`] = `
 
-exports[`logging standalone should logging in multi-compiler and respect the "stats" option from configuration: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 ./broken.js x bytes [built] [code generated] [1 error]
 
 ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
@@ -755,13 +839,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build and respect colors #2: stderr 1`] = `""`;
+exports[`logging standalone > should logging in multi-compiler and respect the \"stats\" option from configuration 2`] = `
 
-exports[`logging standalone should logging on successfully build and respect colors #2: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -769,13 +855,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build and respect colors: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build 2`] = `
 
-exports[`logging standalone should logging on successfully build and respect colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build and respect colors #2 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -783,13 +871,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build and respect the "NO_COLOR" env: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect colors #2 2`] = `
 
-exports[`logging standalone should logging on successfully build and respect the "NO_COLOR" env: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build and respect colors 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -797,37 +887,67 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with custom object value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect colors 2`] = `
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with custom object value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build and respect the \"NO_COLOR\" env 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
+runtime modules x KiB x modules
+cacheable modules x bytes
+./foo.js x bytes [built] [code generated]
+./svg.svg x bytes [built] [code generated]
+./index.html x bytes [built] [code generated]
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "false" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect the \"NO_COLOR\" env 2`] = `
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "false" value: stdout 1`] = `""`;
+`;
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "minimal" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with custom object value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
+`;
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "minimal" value: stdout 1`] = `
-"x assets
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with custom object value 2`] = `
+
+`;
+
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"false\" value 1`] = `
+
+`;
+
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"false\" value 2`] = `
+
+`;
+
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"minimal\" value 1`] = `
+x assets
 x modules
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "none" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"minimal\" value 2`] = `
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "none" value: stdout 1`] = `""`;
+`;
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "true" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"none\" value 1`] = `
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "true" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"none\" value 2`] = `
+
+`;
+
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"true\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -835,13 +955,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "verbose" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"true\" value 2`] = `
 
-exports[`logging standalone should logging on successfully build and respect the "stats" option from configuration with the "verbose" value: stdout 1`] = `
-"PublicPath: auto
+`;
+
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"verbose\" value 1`] = `
+PublicPath: auto
 asset bundle.js x KiB {main} [emitted] (name: main)
 asset svg.svg x KiB ({main}) [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes ({main}) [emitted] [from: index.html] (auxiliary name: main)
@@ -875,13 +997,15 @@ cjs require ./index.html [./foo.js] 4:0-23
 cjs require ./svg.svg [./foo.js] 3:0-20
 
 
-LOG from xxx"
+LOG from xxx
 `;
 
-exports[`logging standalone should logging on successfully build in multi-compiler mode: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build and respect the \"stats\" option from configuration with the \"verbose\" value 2`] = `
 
-exports[`logging standalone should logging on successfully build in multi-compiler mode: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build in multi-compiler mode 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -893,37 +1017,51 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with object value and no colors: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build in multi-compiler mode 2`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with object value and no colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with object value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 `;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with object value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with object value 2`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with object value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with object value and no colors 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 `;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "false" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with object value and no colors 2`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "false" value: stdout 1`] = `""`;
+`;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "none" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"false\" value 1`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "none" value: stdout 1`] = `""`;
+`;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "normal" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"false\" value 2`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "normal" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"none\" value 1`] = `
+
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"none\" value 2`] = `
+
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"normal\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -931,13 +1069,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "true" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"normal\" value 2`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "true" value: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"true\" value 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -945,13 +1085,15 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "verbose" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"true\" value 2`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the "verbose" value: stdout 1`] = `
-"PublicPath: auto
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"verbose\" value 1`] = `
+PublicPath: auto
 asset bundle.js x KiB {main} [emitted] (name: main)
 asset svg.svg x KiB ({main}) [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes ({main}) [emitted] [from: index.html] (auxiliary name: main)
@@ -985,21 +1127,25 @@ cjs require ./index.html [./foo.js] 4:0-23
 cjs require ./svg.svg [./foo.js] 3:0-20
 
 
-LOG from xxx"
+LOG from xxx
 `;
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the object value and colors: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the \"verbose\" value 2`] = `
 
-exports[`logging standalone should logging on successfully build using the "stats" option for middleware with the object value and colors: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the object value and colors 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)"
+asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 `;
 
-exports[`logging standalone should logging on successfully build when the 'stats' doesn't exist: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build using the \"stats\" option for middleware with the object value and colors 2`] = `
 
-exports[`logging standalone should logging on successfully build when the 'stats' doesn't exist: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully build when the 'stats' doesn't exist 1`] = `
+asset bundle.js x KiB [emitted] (name: main)
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x KiB x modules
@@ -1007,51 +1153,47 @@ cacheable modules x bytes
 ./foo.js x bytes [built] [code generated]
 ./svg.svg x bytes [built] [code generated]
 ./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully build: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully build when the 'stats' doesn't exist 2`] = `
 
-exports[`logging standalone should logging on successfully build: stdout 1`] = `
-"asset bundle.js x KiB [emitted] (name: main)
+`;
+
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and colors 1`] = `
 asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
-asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
-runtime modules x KiB x modules
-cacheable modules x bytes
-./foo.js x bytes [built] [code generated]
-./svg.svg x bytes [built] [code generated]
-./index.html x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
-`;
-
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stderr 1`] = `""`;
-
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 
-asset bundle.js x KiB [emitted] (name: main)"
+asset bundle.js x KiB [emitted] (name: main)
 `;
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and colors 2`] = `
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and no colors 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 
-asset bundle.js x KiB [emitted] (name: main)"
+asset bundle.js x KiB [emitted] (name: main)
 `;
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with object value and no colors 2`] = `
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value: stdout 1`] = `""`;
+`;
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"false\" value 1`] = `
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"false\" value 2`] = `
+
+`;
+
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"normal\" value 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -1063,13 +1205,15 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"normal\" value 2`] = `
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"true\" value 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 runtime modules x bytes x modules
@@ -1081,23 +1225,43 @@ webpack x.x.x compiled successfully in x ms
 
 asset bundle.js x KiB [emitted] (name: main)
 ./bar.js x bytes [built] [code generated]
-webpack x.x.x compiled successfully in x ms"
+webpack x.x.x compiled successfully in x ms
 `;
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the \"true\" value 2`] = `
 
-exports[`logging standalone should logging on successfully multi-compiler build using the "stats" option for middleware with the object value: stdout 1`] = `
-"asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
+`;
+
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the object value 1`] = `
+asset svg.svg x KiB [emitted] [from: svg.svg] (auxiliary name: main)
 asset bundle.js x KiB [emitted] (name: main)
 asset index.html x bytes [emitted] [from: index.html] (auxiliary name: main)
 
-asset bundle.js x KiB [emitted] (name: main)"
+asset bundle.js x KiB [emitted] (name: main)
 `;
 
-exports[`logging standalone should logging on unsuccessful build in multi-compiler: stderr 1`] = `""`;
+exports[`logging standalone > should logging on successfully multi-compiler build using the \"stats\" option for middleware with the object value 2`] = `
 
-exports[`logging standalone should logging on unsuccessful build in multi-compiler: stdout 1`] = `
-"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
+`;
+
+exports[`logging standalone > should logging on unsuccessful build 1`] = `
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
+Module parse failed: Unexpected token (1:3)
+File was parsed as module type 'javascript/auto'.
+You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
+> 1 |1()2()3()
+| ^
+2 |
+
+webpack compiled with 1 error
+`;
+
+exports[`logging standalone > should logging on unsuccessful build 2`] = `
+
+`;
+
+exports[`logging standalone > should logging on unsuccessful build in multi-compiler 1`] = `
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
 Module parse failed: Unexpected token (1:3)
 File was parsed as module type 'javascript/auto'.
 You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
@@ -1115,31 +1279,23 @@ You may need an appropriate loader to handle this file type, currently no loader
 | ^
 2 |
 
-webpack compiled with 1 error"
+webpack compiled with 1 error
 `;
 
-exports[`logging standalone should logging on unsuccessful build: stderr 1`] = `""`;
+exports[`logging standalone > should logging on unsuccessful build in multi-compiler 2`] = `
 
-exports[`logging standalone should logging on unsuccessful build: stdout 1`] = `
-"ERROR[ERR_WEBPACK_MODULE_PARSE] in ./broken.js 1:3
-Module parse failed: Unexpected token (1:3)
-File was parsed as module type 'javascript/auto'.
-You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
-> 1 |1()2()3()
-| ^
-2 |
-
-webpack compiled with 1 error"
 `;
 
-exports[`logging standalone should logging warnings in multi-compiler mode: stderr 1`] = `""`;
-
-exports[`logging standalone should logging warnings in multi-compiler mode: stdout 1`] = `
-"WARNING in Warning
+exports[`logging standalone > should logging warnings in multi-compiler mode 1`] = `
+WARNING in Warning
 
 webpack compiled with 1 warning
 
 WARNING in Warning
 
-webpack compiled with 1 warning"
+webpack compiled with 1 warning
+`;
+
+exports[`logging standalone > should logging warnings in multi-compiler mode 2`] = `
+
 `;

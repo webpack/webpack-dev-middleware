@@ -1,9 +1,12 @@
+import assert from "node:assert/strict";
 import http from "node:http";
 import path from "node:path";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { problemLine } from "../client-src/problem";
-import createHot, {
+import {
   createEventStream,
+  createHot,
   formatErrors,
   toBundles,
 } from "../src/hot";
@@ -11,27 +14,24 @@ import createHot, {
 // to is still what these cases are about, so they stay here.
 import { CORS_LOCAL_ORIGINS, pathMatch } from "../src/utils";
 
-jest.spyOn(globalThis.console, "log").mockImplementation();
+mock.method(globalThis.console, "log", () => {});
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_OBJECT */
-
-/** @type {EXPECTED_OBJECT} */
+/** @type {Record<string, unknown>} */
 const noopLogger = { log() {}, warn() {} };
 
 /**
  * Build a minimal compiler-like object so we can drive `invalid`/`done` from
  * the test without spinning up webpack.
- * @param {EXPECTED_OBJECT=} logger logger returned by getInfrastructureLogger
- * @returns {{ hooks: EXPECTED_OBJECT, emitInvalid: () => void, emitDone: (stats: EXPECTED_OBJECT) => void }} fake compiler
+ * @param {Record<string, unknown>=} logger logger returned by getInfrastructureLogger
+ * @returns {{ hooks: Record<string, unknown>, emitInvalid: () => void, emitDone: (stats: import("webpack").Stats) => void }} fake compiler
  */
 function makeFakeCompiler(logger = noopLogger) {
   const invalidTaps = [];
   const doneTaps = [];
   return {
     hooks: {
-      invalid: { tap: (_name, fn) => invalidTaps.push(fn) },
-      done: { tap: (_name, fn) => doneTaps.push(fn) },
+      invalid: { tap: (name, fn) => invalidTaps.push(fn) },
+      done: { tap: (name, fn) => doneTaps.push(fn) },
     },
     getInfrastructureLogger: () => logger,
     emitInvalid(fileName) {
@@ -45,8 +45,8 @@ function makeFakeCompiler(logger = noopLogger) {
 
 /**
  * Build a minimal Stats-like object that satisfies `toBundles`.
- * @param {EXPECTED_OBJECT=} overrides field overrides applied on top of the defaults
- * @returns {EXPECTED_OBJECT} fake stats
+ * @param {Record<string, unknown>=} overrides field overrides applied on top of the defaults
+ * @returns {Record<string, unknown>} fake stats
  */
 function makeFakeStats(overrides = {}) {
   return {
@@ -67,13 +67,13 @@ function makeFakeStats(overrides = {}) {
 /**
  * Attach a fake response to the given event stream and collect every chunk
  * written to it.
- * @param {EXPECTED_OBJECT} eventStream stream returned by createEventStream or hot instance
+ * @param {Record<string, unknown>} eventStream stream returned by createEventStream or hot instance
  * @param {{ httpVersion?: string }=} reqOverrides overrides for the fake req
- * @returns {{ res: EXPECTED_OBJECT, writes: string[], headers: EXPECTED_OBJECT }} captured state
+ * @returns {{ res: Record<string, unknown>, writes: string[], headers: Record<string, unknown> }} captured state
  */
 function attachClient(eventStream, reqOverrides = {}) {
   const writes = [];
-  /** @type {EXPECTED_OBJECT | undefined} */
+  /** @type {Record<string, unknown> | undefined} */
   let headers;
   const res = {
     writableEnded: false,
@@ -104,118 +104,148 @@ describe("hot middleware (unit)", () => {
   describe("pathMatch", () => {
     it("takes the long way for a url whose parsing could spell the path", () => {
       // Percent-encoding, and the tabs and newlines a url parser strips.
-      expect(pathMatch("/__webpack_hm%72", "/__webpack_hmr")).toBe(false);
-      expect(pathMatch("/__web\tpack_hmr", "/__webpack_hmr")).toBe(true);
-      expect(pathMatch("/__web\npack_hmr?x=1", "/__webpack_hmr")).toBe(true);
+      assert.strictEqual(
+        pathMatch("/__webpack_hm%72", "/__webpack_hmr"),
+        false,
+      );
+      assert.strictEqual(pathMatch("/__web\tpack_hmr", "/__webpack_hmr"), true);
+      assert.strictEqual(
+        pathMatch("/__web\npack_hmr?x=1", "/__webpack_hmr"),
+        true,
+      );
     });
 
     it("turns down a url without the path's last segment at once", () => {
-      expect(pathMatch("/main.js", "/__webpack_hmr")).toBe(false);
-      expect(pathMatch("/assets/main.js?v=1", "/hmr/events")).toBe(false);
+      assert.strictEqual(pathMatch("/main.js", "/__webpack_hmr"), false);
+      assert.strictEqual(
+        pathMatch("/assets/main.js?v=1", "/hmr/events"),
+        false,
+      );
     });
 
     it("matches a path written with percent-encoding that parsing adds", () => {
-      expect(pathMatch('/hmr"events', "/hmr%22events")).toBe(true);
-      expect(pathMatch("/hmr%22events", "/hmr%22events")).toBe(true);
-      expect(pathMatch("/main.js", "/hmr%22events")).toBe(false);
+      assert.strictEqual(pathMatch('/hmr"events', "/hmr%22events"), true);
+      assert.strictEqual(pathMatch("/hmr%22events", "/hmr%22events"), true);
+      assert.strictEqual(pathMatch("/main.js", "/hmr%22events"), false);
     });
 
     it("parses a url that holds the segment elsewhere", () => {
-      expect(pathMatch("/x?__webpack_hmr", "/__webpack_hmr")).toBe(false);
-      expect(pathMatch("/a/../__webpack_hmr", "/__webpack_hmr")).toBe(true);
+      assert.strictEqual(
+        pathMatch("/x?__webpack_hmr", "/__webpack_hmr"),
+        false,
+      );
+      assert.strictEqual(
+        pathMatch("/a/../__webpack_hmr", "/__webpack_hmr"),
+        true,
+      );
     });
 
     it("matches exact pathname", () => {
-      expect(pathMatch("/__webpack_hmr", "/__webpack_hmr")).toBe(true);
+      assert.strictEqual(pathMatch("/__webpack_hmr", "/__webpack_hmr"), true);
     });
 
     it("strips query string", () => {
-      expect(pathMatch("/__webpack_hmr?name=app", "/__webpack_hmr")).toBe(true);
+      assert.strictEqual(
+        pathMatch("/__webpack_hmr?name=app", "/__webpack_hmr"),
+        true,
+      );
     });
 
     it("returns false on mismatch", () => {
-      expect(pathMatch("/bundle.js", "/__webpack_hmr")).toBe(false);
+      assert.strictEqual(pathMatch("/bundle.js", "/__webpack_hmr"), false);
     });
 
     it("returns false when the path has a trailing segment", () => {
-      expect(pathMatch("/__webpack_hmr/extra", "/__webpack_hmr")).toBe(false);
+      assert.strictEqual(
+        pathMatch("/__webpack_hmr/extra", "/__webpack_hmr"),
+        false,
+      );
     });
 
     it("strips a fragment", () => {
-      expect(pathMatch("/__webpack_hmr#section", "/__webpack_hmr")).toBe(true);
+      assert.strictEqual(
+        pathMatch("/__webpack_hmr#section", "/__webpack_hmr"),
+        true,
+      );
     });
 
     it("matches absolute urls by pathname", () => {
-      expect(
+      assert.strictEqual(
         pathMatch(
           "http://localhost:3000/__webpack_hmr?name=app",
           "/__webpack_hmr",
         ),
-      ).toBe(true);
+        true,
+      );
     });
 
     it("does not mistake a protocol-relative host for a pathname", () => {
-      expect(pathMatch("//__webpack_hmr", "/__webpack_hmr")).toBe(false);
+      assert.strictEqual(pathMatch("//__webpack_hmr", "/__webpack_hmr"), false);
     });
 
     it("returns false when url is undefined", () => {
-      expect(pathMatch(undefined, "/__webpack_hmr")).toBe(false);
+      assert.strictEqual(pathMatch(undefined, "/__webpack_hmr"), false);
     });
 
     it("returns false on malformed urls without throwing", () => {
-      expect(pathMatch("http://[bad", "/__webpack_hmr")).toBe(false);
+      assert.strictEqual(pathMatch("http://[bad", "/__webpack_hmr"), false);
     });
   });
 
   describe("formatErrors", () => {
     it("returns an empty array when input is empty", () => {
-      expect(formatErrors([])).toEqual([]);
+      assert.deepStrictEqual(formatErrors([]), []);
     });
 
     it("passes through string errors unchanged", () => {
-      expect(formatErrors(["boom"])).toEqual(["boom"]);
+      assert.deepStrictEqual(formatErrors(["boom"]), ["boom"]);
     });
 
     it("formats webpack 5 error objects", () => {
-      expect(
+      assert.deepStrictEqual(
         formatErrors([{ moduleName: "./foo.js", loc: "1:1", message: "boom" }]),
-      ).toEqual(["./foo.js 1:1\nboom"]);
+        ["./foo.js 1:1\nboom"],
+      );
     });
 
     it("says only the message when webpack named no module", () => {
       // Not `" \nboom"`: the overlay reads the first line as the heading, so
       // a line holding a single space is a heading with nothing in it.
-      expect(formatErrors([{ message: "boom" }])).toEqual(["boom"]);
-      expect(formatErrors([{ loc: "main", message: "boom" }])).toEqual([
+      assert.deepStrictEqual(formatErrors([{ message: "boom" }]), ["boom"]);
+      assert.deepStrictEqual(formatErrors([{ loc: "main", message: "boom" }]), [
         "boom",
       ]);
     });
 
     it("puts the module first and the loaders that built it after", () => {
-      expect(
+      assert.deepStrictEqual(
         formatErrors([
           { moduleName: "babel-loader!./foo.js", loc: "1:1", message: "boom" },
         ]),
-      ).toEqual(["./foo.js (babel-loader!./foo.js) 1:1\nboom"]);
+        ["./foo.js (babel-loader!./foo.js) 1:1\nboom"],
+      );
     });
 
     it("names the file as well, when webpack named a different one", () => {
-      expect(
+      assert.deepStrictEqual(
         formatErrors([
           { moduleName: "./foo.js", file: "./bar.js", message: "boom" },
         ]),
-      ).toEqual(["./foo.js (./bar.js)\nboom"]);
+        ["./foo.js (./bar.js)\nboom"],
+      );
     });
 
     it("does not name the same file twice", () => {
-      expect(
+      assert.deepStrictEqual(
         formatErrors([
           { moduleName: "./foo.js", file: "./foo.js", message: "boom" },
         ]),
-      ).toEqual(["./foo.js\nboom"]);
-      expect(formatErrors([{ file: "./foo.js", message: "boom" }])).toEqual([
-        "./foo.js\nboom",
-      ]);
+        ["./foo.js\nboom"],
+      );
+      assert.deepStrictEqual(
+        formatErrors([{ file: "./foo.js", message: "boom" }]),
+        ["./foo.js\nboom"],
+      );
     });
 
     // The browser runtime builds the same shape from an error object a server
@@ -230,24 +260,28 @@ describe("hot middleware (unit)", () => {
         { loc: "main", message: "boom" },
       ];
 
-      expect(formatErrors(errors)).toEqual(errors.map(problemLine));
+      assert.deepStrictEqual(formatErrors(errors), errors.map(problemLine));
     });
   });
 
   describe("toBundles", () => {
     it("reports one bundle for a single compilation", () => {
-      expect(toBundles(makeFakeStats({ name: "app" }), undefined)).toEqual([
-        expect.objectContaining({ name: "app", hash: "abc" }),
-      ]);
+      const bundles = toBundles(makeFakeStats({ name: "app" }), undefined);
+
+      assert.strictEqual(bundles.length, 1);
+      assert.strictEqual(bundles[0].name, "app");
+      assert.strictEqual(bundles[0].hash, "abc");
     });
 
     it("reports the compilation itself when it has neither modules nor children", () => {
-      expect(
-        toBundles(
-          makeFakeStats({ modules: undefined, name: "app" }),
-          undefined,
-        ),
-      ).toEqual([expect.objectContaining({ name: "app", hash: "abc" })]);
+      const bundles = toBundles(
+        makeFakeStats({ modules: undefined, name: "app" }),
+        undefined,
+      );
+
+      assert.strictEqual(bundles.length, 1);
+      assert.strictEqual(bundles[0].name, "app");
+      assert.strictEqual(bundles[0].hash, "abc");
     });
 
     it("publishes the compilation's own hash, not a child compilation's", () => {
@@ -259,15 +293,16 @@ describe("hot middleware (unit)", () => {
       // `children` is forced off, but a plugin's child compilation must not
       // reach the payload even when webpack reports one: the client compares
       // the hash it is given against its own bundle's.
-      expect(toBundles(stats, { children: true })).toEqual([
-        expect.objectContaining({ hash: "parent" }),
-      ]);
+      const bundles = toBundles(stats, { children: true });
+
+      assert.strictEqual(bundles.length, 1);
+      assert.strictEqual(bundles[0].hash, "parent");
     });
 
     it("takes the payload's diagnostics from the stats option", () => {
-      /** @type {EXPECTED_OBJECT} */
+      /** @type {Record<string, unknown>} */
       let requested;
-      /** @type {EXPECTED_OBJECT} */
+      /** @type {Record<string, unknown>} */
       let resolvedFrom;
       const stats = {
         toJson: (options) => {
@@ -282,19 +317,16 @@ describe("hot middleware (unit)", () => {
         },
       };
 
-      toBundles(
-        /** @type {EXPECTED_OBJECT} */ (stats),
-        undefined,
-        "errors-only",
-      );
+      toBundles(stats, undefined, "errors-only");
 
       // Presets are webpack's to interpret, so the option goes to it as given.
-      expect(resolvedFrom).toBe("errors-only");
-      expect(requested).toMatchObject({ errors: true, warnings: false });
+      assert.strictEqual(resolvedFrom, "errors-only");
+      assert.strictEqual(requested.errors, true);
+      assert.strictEqual(requested.warnings, false);
     });
 
     it("reports both when no stats option is set", () => {
-      /** @type {EXPECTED_OBJECT} */
+      /** @type {Record<string, unknown>} */
       let requested;
       const stats = {
         toJson: (options) => {
@@ -304,13 +336,14 @@ describe("hot middleware (unit)", () => {
         compilation: { createStatsOptions: () => ({}) },
       };
 
-      toBundles(/** @type {EXPECTED_OBJECT} */ (stats), undefined, undefined);
+      toBundles(stats, undefined, undefined);
 
-      expect(requested).toMatchObject({ errors: true, warnings: true });
+      assert.strictEqual(requested.errors, true);
+      assert.strictEqual(requested.warnings, true);
     });
 
     it("lets the deprecated statsOptions win over the stats option", () => {
-      /** @type {EXPECTED_OBJECT} */
+      /** @type {Record<string, unknown>} */
       let requested;
       const stats = {
         toJson: (options) => {
@@ -322,17 +355,13 @@ describe("hot middleware (unit)", () => {
         },
       };
 
-      toBundles(
-        /** @type {EXPECTED_OBJECT} */ (stats),
-        { warnings: true },
-        "errors-only",
-      );
+      toBundles(stats, { warnings: true }, "errors-only");
 
-      expect(requested).toMatchObject({ warnings: true });
+      assert.strictEqual(requested.warnings, true);
     });
 
     it("keeps the fields the client needs, whatever statsOptions asks for", () => {
-      /** @type {EXPECTED_OBJECT} */
+      /** @type {Record<string, unknown>} */
       let requested;
       const stats = {
         toJson: (options) => {
@@ -342,27 +371,25 @@ describe("hot middleware (unit)", () => {
         compilation: undefined,
       };
 
-      toBundles(/** @type {EXPECTED_OBJECT} */ (stats), {
+      toBundles(stats, {
         hash: false,
         timings: false,
         children: true,
       });
 
-      expect(requested).toMatchObject({
-        hash: true,
-        timings: true,
-        children: false,
-      });
+      assert.strictEqual(requested.hash, true);
+      assert.strictEqual(requested.timings, true);
+      assert.strictEqual(requested.children, false);
     });
   });
 
   describe("createEventStream", () => {
     beforeEach(() => {
-      jest.useFakeTimers();
+      mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
     });
 
     afterEach(() => {
-      jest.useRealTimers();
+      mock.timers.reset();
     });
 
     it("emits a heartbeat at the configured interval", () => {
@@ -383,9 +410,12 @@ describe("hot middleware (unit)", () => {
 
       stream.handler(fakeReq, fakeRes);
       writes.length = 0;
-      jest.advanceTimersByTime(1000);
+      mock.timers.tick(1000);
 
-      expect(writes.some((w) => w.includes("💓"))).toBe(true);
+      assert.strictEqual(
+        writes.some((w) => w.includes("💓")),
+        true,
+      );
 
       stream.close();
     });
@@ -409,8 +439,14 @@ describe("hot middleware (unit)", () => {
       stream.handler(fakeReq, fakeRes);
       stream.publish({ action: "built", hash: "abc" });
 
-      expect(writes.some((w) => w.includes('"action":"built"'))).toBe(true);
-      expect(writes.some((w) => w.includes('"hash":"abc"'))).toBe(true);
+      assert.strictEqual(
+        writes.some((w) => w.includes('"action":"built"')),
+        true,
+      );
+      assert.strictEqual(
+        writes.some((w) => w.includes('"hash":"abc"')),
+        true,
+      );
 
       stream.close();
     });
@@ -436,7 +472,7 @@ describe("hot middleware (unit)", () => {
       stream.handler(fakeReq, fakeRes);
       stream.close();
 
-      expect(ended).toBe(true);
+      assert.strictEqual(ended, true);
     });
 
     it("does not catch a client up on a response that already ended", () => {
@@ -448,7 +484,7 @@ describe("hot middleware (unit)", () => {
 
       stream.publishTo(res, { action: "sync", hash: "abc" });
 
-      expect(writes).toHaveLength(0);
+      assert.strictEqual(writes.length, 0);
 
       stream.close();
     });
@@ -464,7 +500,7 @@ describe("hot middleware (unit)", () => {
 
       stream.publish({ action: "built", hash: "abc" });
 
-      expect(writes).toHaveLength(0);
+      assert.strictEqual(writes.length, 0);
 
       stream.close();
     });
@@ -486,9 +522,10 @@ describe("hot middleware (unit)", () => {
       closeHandler();
       closeHandler();
 
-      expect(
+      assert.deepStrictEqual(
         messages.filter((message) => message.startsWith("Client disconnected")),
-      ).toEqual(["Client disconnected (0 active)"]);
+        ["Client disconnected (0 active)"],
+      );
 
       stream.close();
     });
@@ -503,7 +540,7 @@ describe("hot middleware (unit)", () => {
 
       // `close` never fires for a request that is already gone, so the client
       // has to be dropped by the handshake itself.
-      expect(messages).toContain("Client disconnected (0 active)");
+      assert.ok(messages.includes("Client disconnected (0 active)"));
 
       stream.close();
     });
@@ -511,14 +548,14 @@ describe("hot middleware (unit)", () => {
     it("sets Connection: keep-alive for HTTP/1 clients", () => {
       const stream = createEventStream(5000, noopLogger);
       const { headers } = attachClient(stream, { httpVersion: "1.1" });
-      expect(headers.Connection).toBe("keep-alive");
+      assert.strictEqual(headers.Connection, "keep-alive");
       stream.close();
     });
 
     it("does not set Connection: keep-alive for HTTP/2 clients", () => {
       const stream = createEventStream(5000, noopLogger);
       const { headers } = attachClient(stream, { httpVersion: "2.0" });
-      expect(headers.Connection).toBeUndefined();
+      assert.strictEqual(headers.Connection, undefined);
       stream.close();
     });
 
@@ -531,7 +568,7 @@ describe("hot middleware (unit)", () => {
     describe("the cross-origin grant", () => {
       /**
        * The grant one client is given, and nothing else about the handshake.
-       * @param {EXPECTED_ANY} cors the `cors` option, `undefined` for the default
+       * @param {Record<string, unknown>} cors the `cors` option, `undefined` for the default
        * @param {string=} origin the origin the request carries, if any
        * @returns {{ allow: string | undefined, vary: string | undefined }} the headers that decide it
        */
@@ -560,17 +597,19 @@ describe("hot middleware (unit)", () => {
       // The WebSocket transport is new and starts narrow — see its own tests.
       // TODO in the next major release this becomes the local origins too.
       describe("by default", () => {
-        it.each([
+        for (const origin of [
           "http://localhost:3000",
           "https://evil.example",
           "http://192.168.1.10:3000",
           "null",
-        ])("grants %s, as it did before the option existed", (origin) => {
-          expect(grantFor(undefined, origin)).toStrictEqual({
-            allow: "*",
-            vary: undefined,
+        ]) {
+          it(`grants ${origin}, as it did before the option existed`, () => {
+            assert.deepStrictEqual(grantFor(undefined, origin), {
+              allow: "*",
+              vary: undefined,
+            });
           });
-        });
+        }
 
         it("still serves a client that sent no origin at all", () => {
           // Which is every same-origin `EventSource`: a browser sends no
@@ -578,10 +617,11 @@ describe("hot middleware (unit)", () => {
           const stream = createEventStream(5000, noopLogger);
           const { headers, writes } = attachClient(stream);
 
-          expect(headers["Content-Type"]).toBe(
+          assert.strictEqual(
+            headers["Content-Type"],
             "text/event-stream;charset=utf-8",
           );
-          expect(writes).toContain("\n");
+          assert.ok(writes.includes("\n"));
 
           stream.close();
         });
@@ -592,21 +632,23 @@ describe("hot middleware (unit)", () => {
       // reason: a page on another port of the same machine is the one
       // cross-origin case that is normal in development.
       describe("the local origins", () => {
-        it.each([
+        for (const origin of [
           "http://localhost:3000",
           "http://localhost",
           "https://localhost:8080",
           "http://app.localhost:3000",
           "http://127.0.0.1:3000",
           "http://[::1]:3000",
-        ])("grant the local origin %s", (origin) => {
-          expect(grantFor(CORS_LOCAL_ORIGINS, origin)).toStrictEqual({
-            allow: origin,
-            vary: "Origin",
+        ]) {
+          it(`grant the local origin ${origin}`, () => {
+            assert.deepStrictEqual(grantFor(CORS_LOCAL_ORIGINS, origin), {
+              allow: origin,
+              vary: "Origin",
+            });
           });
-        });
+        }
 
-        it.each([
+        for (const origin of [
           "https://evil.example",
           // The pattern is anchored at both ends, so neither half of a
           // hostname that merely contains a local one counts as one.
@@ -615,56 +657,67 @@ describe("hot middleware (unit)", () => {
           "http://192.168.1.10:3000",
           // What a sandboxed frame or a `file:` page sends.
           "null",
-        ])("grant nothing to %s", (origin) => {
-          expect(grantFor(CORS_LOCAL_ORIGINS, origin)).toStrictEqual({
-            allow: undefined,
-            vary: "Origin",
+        ]) {
+          it(`grant nothing to ${origin}`, () => {
+            assert.deepStrictEqual(grantFor(CORS_LOCAL_ORIGINS, origin), {
+              allow: undefined,
+              vary: "Origin",
+            });
           });
-        });
+        }
       });
 
       it("grants every origin for true", () => {
-        expect(grantFor(true, "https://evil.example")).toStrictEqual({
+        assert.deepStrictEqual(grantFor(true, "https://evil.example"), {
           allow: "*",
           vary: undefined,
         });
       });
 
       it("grants nothing at all for false", () => {
-        expect(grantFor(false, "http://localhost:3000")).toStrictEqual({
+        assert.deepStrictEqual(grantFor(false, "http://localhost:3000"), {
           allow: undefined,
           vary: undefined,
         });
       });
 
       it("takes one origin as a string", () => {
-        expect(
+        assert.deepStrictEqual(
           grantFor("http://localhost:3000", "http://localhost:3000"),
-        ).toStrictEqual({ allow: "http://localhost:3000", vary: "Origin" });
-        expect(
+          { allow: "http://localhost:3000", vary: "Origin" },
+        );
+        assert.strictEqual(
           grantFor("http://localhost:3000", "https://evil.example").allow,
-        ).toBeUndefined();
+          undefined,
+        );
       });
 
       it("takes a list, of strings and patterns together", () => {
         const cors = ["http://localhost:3000", /^https:\/\/\w+\.test$/];
 
-        expect(grantFor(cors, "http://localhost:3000").allow).toBe(
+        assert.strictEqual(
+          grantFor(cors, "http://localhost:3000").allow,
           "http://localhost:3000",
         );
-        expect(grantFor(cors, "https://app.test").allow).toBe(
+        assert.strictEqual(
+          grantFor(cors, "https://app.test").allow,
           "https://app.test",
         );
-        expect(grantFor(cors, "https://evil.example").allow).toBeUndefined();
+        assert.strictEqual(
+          grantFor(cors, "https://evil.example").allow,
+          undefined,
+        );
       });
 
       it("takes a pattern", () => {
-        expect(grantFor(/^http:\/\/app\./, "http://app.test").allow).toBe(
+        assert.strictEqual(
+          grantFor(/^http:\/\/app\./, "http://app.test").allow,
           "http://app.test",
         );
-        expect(
+        assert.strictEqual(
           grantFor(/^http:\/\/app\./, "http://evil.test").allow,
-        ).toBeUndefined();
+          undefined,
+        );
       });
 
       // `test()` on a `g` or `y` pattern leaves `lastIndex` at the end of the
@@ -672,41 +725,46 @@ describe("hot middleware (unit)", () => {
       // request — so the same origin was granted and refused by turns. One
       // instance, asked twice, is the whole test: a pattern written fresh each
       // time would never show it.
-      it.each([
+      for (const [name, cors] of [
         ["global", /^http:\/\/a$/g],
         ["sticky", /^http:\/\/a$/y],
-      ])(
-        "matches a %s pattern on every request, not every other one",
-        (_name, cors) => {
-          expect(grantFor(cors, "http://a").allow).toBe("http://a");
-          expect(grantFor(cors, "http://a").allow).toBe("http://a");
-          expect(grantFor(cors, "http://a").allow).toBe("http://a");
-        },
-      );
+      ]) {
+        it(`matches a ${name} pattern on every request, not every other one`, () => {
+          assert.strictEqual(grantFor(cors, "http://a").allow, "http://a");
+          assert.strictEqual(grantFor(cors, "http://a").allow, "http://a");
+          assert.strictEqual(grantFor(cors, "http://a").allow, "http://a");
+        });
+      }
 
       it("matches a global pattern inside a list on every request", () => {
         const cors = ["http://b", /^http:\/\/a$/g];
 
-        expect(grantFor(cors, "http://a").allow).toBe("http://a");
-        expect(grantFor(cors, "http://a").allow).toBe("http://a");
+        assert.strictEqual(grantFor(cors, "http://a").allow, "http://a");
+        assert.strictEqual(grantFor(cors, "http://a").allow, "http://a");
       });
 
       it("asks a function about each origin", () => {
         const cors = (origin) => origin.endsWith(".internal");
 
-        expect(grantFor(cors, "http://build.internal").allow).toBe(
+        assert.strictEqual(
+          grantFor(cors, "http://build.internal").allow,
           "http://build.internal",
         );
-        expect(grantFor(cors, "https://evil.example").allow).toBeUndefined();
+        assert.strictEqual(
+          grantFor(cors, "https://evil.example").allow,
+          undefined,
+        );
       });
 
       // So a `cors` written for Vite or `expressjs/cors` reads the same here.
       describe("as an { origin } object", () => {
         it("takes the same values", () => {
-          expect(grantFor({ origin: ["http://a"] }, "http://a").allow).toBe(
+          assert.strictEqual(
+            grantFor({ origin: ["http://a"] }, "http://a").allow,
             "http://a",
           );
-          expect(grantFor({ origin: /^http:\/\/a/ }, "http://a").allow).toBe(
+          assert.strictEqual(
+            grantFor({ origin: /^http:\/\/a/ }, "http://a").allow,
             "http://a",
           );
         });
@@ -714,41 +772,51 @@ describe("hot middleware (unit)", () => {
         it("reflects every origin for true", () => {
           // Which is how `expressjs/cors` reads it: everyone, but named rather
           // than wildcarded.
-          expect(
+          assert.deepStrictEqual(
             grantFor({ origin: true }, "https://evil.example"),
-          ).toStrictEqual({ allow: "https://evil.example", vary: "Origin" });
+            { allow: "https://evil.example", vary: "Origin" },
+          );
         });
 
         it("grants nothing for false, or for no origin key at all", () => {
-          expect(
+          assert.strictEqual(
             grantFor({ origin: false }, "http://localhost:3000").allow,
-          ).toBeUndefined();
-          expect(grantFor({}, "http://localhost:3000").allow).toBeUndefined();
+            undefined,
+          );
+          assert.strictEqual(
+            grantFor({}, "http://localhost:3000").allow,
+            undefined,
+          );
         });
       });
 
       it("grants nothing when there is no origin to echo", () => {
-        expect(grantFor(["http://localhost:3000"]).allow).toBeUndefined();
+        assert.strictEqual(
+          grantFor(["http://localhost:3000"]).allow,
+          undefined,
+        );
       });
 
       it("does not read two origins as one", () => {
         // Node joins repeated headers with a comma, so a request carrying
         // `Origin` twice arrives as one string. Matching it has to fail rather
         // than match either half.
-        expect(
+        assert.strictEqual(
           grantFor(
             ["http://localhost:3000"],
             "http://localhost:3000, https://evil.example",
           ).allow,
-        ).toBeUndefined();
+          undefined,
+        );
         // And a pattern has to refuse it too, which is what anchoring the
         // local-origins one at both ends is for.
-        expect(
+        assert.strictEqual(
           grantFor(
             CORS_LOCAL_ORIGINS,
             "http://localhost:3000, https://evil.example",
           ).allow,
-        ).toBeUndefined();
+          undefined,
+        );
       });
     });
 
@@ -765,7 +833,10 @@ describe("hot middleware (unit)", () => {
       stream.publish({ action: "built", hash: "xyz" });
 
       for (const c of clients) {
-        expect(c.writes.some((w) => w.includes('"hash":"xyz"'))).toBe(true);
+        assert.strictEqual(
+          c.writes.some((w) => w.includes('"hash":"xyz"')),
+          true,
+        );
       }
 
       stream.close();
@@ -794,10 +865,10 @@ describe("hot middleware (unit)", () => {
       };
 
       stream.handler(fakeReq, fakeRes);
-      expect(messages).toContain("Client connected (1 active)");
+      assert.ok(messages.includes("Client connected (1 active)"));
 
       closeHandler();
-      expect(messages).toContain("Client disconnected (0 active)");
+      assert.ok(messages.includes("Client disconnected (0 active)"));
 
       stream.close();
     });
@@ -815,8 +886,10 @@ describe("createHot", () => {
 
     // Which transport answered is part of it: the two are configured the same
     // way but fail in different places.
-    expect(messages).toContain(
-      'Hot module replacement enabled, serving events at "/__hmr" over Server-Sent Events',
+    assert.ok(
+      messages.includes(
+        'Hot module replacement enabled, serving events at "/__hmr" over Server-Sent Events',
+      ),
     );
 
     hot.close();
@@ -829,12 +902,13 @@ describe("createHot", () => {
 
     hot.publish({ action: "custom-thing", payload: 42 });
 
-    expect(
+    assert.strictEqual(
       writes.some(
         (w) =>
           w.includes('"action":"custom-thing"') && w.includes('"payload":42'),
       ),
-    ).toBe(true);
+      true,
+    );
 
     hot.close();
   });
@@ -846,13 +920,14 @@ describe("createHot", () => {
 
     compiler.emitInvalid("/src/index.js");
 
-    expect(
+    assert.strictEqual(
       writes.some(
         (w) =>
           w.includes('"action":"building"') &&
           w.includes('"file":"/src/index.js"'),
       ),
-    ).toBe(true);
+      true,
+    );
 
     hot.close();
   });
@@ -865,8 +940,8 @@ describe("createHot", () => {
     compiler.emitInvalid();
 
     const building = writes.find((w) => w.includes('"action":"building"'));
-    expect(building).toBeDefined();
-    expect(building).not.toContain('"file"');
+    assert.notStrictEqual(building, undefined);
+    assert.ok(!building.includes('"file"'));
 
     hot.close();
   });
@@ -895,8 +970,8 @@ describe("createHot", () => {
     const response = await fetch(`http://127.0.0.1:${port}/__webpack_hmr`);
     const body = await response.text();
 
-    expect(response.headers.get("content-type")).toBe("text/plain");
-    expect(body).toBe("already-started");
+    assert.strictEqual(response.headers.get("content-type"), "text/plain");
+    assert.strictEqual(body, "already-started");
 
     hot.close();
     await new Promise((resolve) => {
@@ -915,7 +990,7 @@ describe("createHot", () => {
     // The client pairs `building` with the `built`/`sync` that follows by
     // name — without it the building indicator can never be hidden.
     const building = writes.find((w) => w.includes('"action":"building"'));
-    expect(building).toContain('"name":"main"');
+    assert.ok(building.includes('"name":"main"'));
 
     hot.close();
   });
@@ -933,9 +1008,9 @@ describe("createHot", () => {
     widget.emitInvalid("/src/widget.js");
 
     const building = writes.filter((w) => w.includes('"action":"building"'));
-    expect(building).toHaveLength(1);
-    expect(building[0]).toContain('"name":"widget"');
-    expect(building[0]).toContain('"file":"/src/widget.js"');
+    assert.strictEqual(building.length, 1);
+    assert.ok(building[0].includes('"name":"widget"'));
+    assert.ok(building[0].includes('"file":"/src/widget.js"'));
 
     hot.close();
   });
@@ -953,8 +1028,14 @@ describe("createHot", () => {
     compiler.emitInvalid();
     compiler.emitDone(makeFakeStats({ hash: "same" }));
 
-    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
-    expect(writes.some((w) => w.includes('"action":"built"'))).toBe(false);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"sync"')),
+      true,
+    );
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"built"')),
+      false,
+    );
 
     hot.close();
   });
@@ -980,8 +1061,14 @@ describe("createHot", () => {
     compiler.emitInvalid();
     compiler.emitDone(multiStats);
 
-    expect(writes.filter((w) => w.includes('"action":"sync"'))).toHaveLength(2);
-    expect(writes.some((w) => w.includes('"action":"built"'))).toBe(false);
+    assert.strictEqual(
+      writes.filter((w) => w.includes('"action":"sync"')).length,
+      2,
+    );
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"built"')),
+      false,
+    );
 
     hot.close();
   });
@@ -991,7 +1078,7 @@ describe("createHot", () => {
   /**
    * @param {string[]} copied the files the build copied, from `public/`
    * @param {string[]=} modified the files that started it
-   * @returns {EXPECTED_OBJECT} fake stats of that build
+   * @returns {Record<string, unknown>} fake stats of that build
    */
   function copyingBuild(copied, modified) {
     return {
@@ -1015,7 +1102,7 @@ describe("createHot", () => {
   }
 
   /**
-   * @param {EXPECTED_OBJECT[]} builds the builds, one after another
+   * @param {Record<string, unknown>[]} builds the builds, one after another
    * @returns {string[]} what the second and later ones published
    */
   function publishedAfterFirst(builds) {
@@ -1042,13 +1129,14 @@ describe("createHot", () => {
       copyingBuild(["index.html", "data.json"], ["public/index.html"]),
     ]);
 
-    expect(
+    assert.strictEqual(
       writes.some(
         (w) =>
           w.includes('"action":"built"') &&
           w.includes('"changedFiles":["index.html"]'),
       ),
-    ).toBe(true);
+      true,
+    );
   });
 
   it("names a copied file that is new", () => {
@@ -1057,9 +1145,10 @@ describe("createHot", () => {
       copyingBuild(["index.html", "about.html"], ["public"]),
     ]);
 
-    expect(
+    assert.strictEqual(
       writes.some((w) => w.includes('"changedFiles":["about.html"]')),
-    ).toBe(true);
+      true,
+    );
   });
 
   it("names nothing when only a module changed, whatever the build wrote", () => {
@@ -1069,7 +1158,10 @@ describe("createHot", () => {
       copyingBuild(["index.html"], ["src/index.js"]),
     ]);
 
-    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"changedFiles"')),
+      false,
+    );
   });
 
   it("names nothing for a first build, nor one `invalidate()` started", () => {
@@ -1078,8 +1170,14 @@ describe("createHot", () => {
       copyingBuild(["index.html", "extra.txt"], []),
     ]);
 
-    expect(writes.some((w) => w.includes('"changedFiles"'))).toBe(false);
-    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"changedFiles"')),
+      false,
+    );
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"sync"')),
+      true,
+    );
   });
 
   it("keeps what a failed build changed for the build that fixes it", () => {
@@ -1107,10 +1205,14 @@ describe("createHot", () => {
 
     hot.close();
 
-    expect(fromFailed.some((w) => w.includes('"changedFiles"'))).toBe(false);
-    expect(
-      fromFix.filter((w) => w.includes('"changedFiles":["index.html"]')),
-    ).toHaveLength(1);
+    assert.strictEqual(
+      fromFailed.some((w) => w.includes('"changedFiles"')),
+      false,
+    );
+    assert.strictEqual(
+      fromFix.filter((w) => w.includes('"changedFiles":["index.html"]')).length,
+      1,
+    );
   });
 
   it("does not name again what a child that did not rebuild copied", () => {
@@ -1125,7 +1227,10 @@ describe("createHot", () => {
       { stats: [app] },
     ]);
 
-    expect(writes.filter((w) => w.includes('"changedFiles"'))).toHaveLength(1);
+    assert.strictEqual(
+      writes.filter((w) => w.includes('"changedFiles"')).length,
+      1,
+    );
   });
 
   it("publishes built when the bundle's hash changed", () => {
@@ -1139,11 +1244,12 @@ describe("createHot", () => {
     compiler.emitInvalid();
     compiler.emitDone(makeFakeStats({ hash: "two" }));
 
-    expect(
+    assert.strictEqual(
       writes.some(
         (w) => w.includes('"action":"built"') && w.includes('"hash":"two"'),
       ),
-    ).toBe(true);
+      true,
+    );
 
     hot.close();
   });
@@ -1170,21 +1276,24 @@ describe("createHot", () => {
       ],
     });
 
-    expect(
+    assert.strictEqual(
       writes.some(
         (w) => w.includes('"name":"app"') && w.includes('"action":"sync"'),
       ),
-    ).toBe(true);
-    expect(
+      true,
+    );
+    assert.strictEqual(
       writes.some(
         (w) => w.includes('"name":"admin"') && w.includes('"action":"built"'),
       ),
-    ).toBe(true);
-    expect(
+      true,
+    );
+    assert.strictEqual(
       writes.some(
         (w) => w.includes('"name":"app"') && w.includes('"action":"built"'),
       ),
-    ).toBe(false);
+      false,
+    );
 
     hot.close();
   });
@@ -1198,7 +1307,10 @@ describe("createHot", () => {
 
     const { writes } = attachClient({ handler: hot.handle });
 
-    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(false);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"sync"')),
+      false,
+    );
 
     hot.close();
   });
@@ -1212,7 +1324,10 @@ describe("createHot", () => {
 
     const { writes } = attachClient({ handler: hot.handle });
 
-    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(true);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"sync"')),
+      true,
+    );
 
     hot.close();
   });
@@ -1237,8 +1352,8 @@ describe("createHot", () => {
 
     hot.handle({}, res);
 
-    expect(statusCode).toBe(404);
-    expect(ended).toBe(true);
+    assert.strictEqual(statusCode, 404);
+    assert.strictEqual(ended, true);
   });
 
   it("does not re-send the catch-up sync to already connected clients", () => {
@@ -1251,8 +1366,14 @@ describe("createHot", () => {
 
     const { writes: secondWrites } = attachClient({ handler: hot.handle });
 
-    expect(secondWrites.some((w) => w.includes('"action":"sync"'))).toBe(true);
-    expect(firstWrites.some((w) => w.includes('"action":"sync"'))).toBe(false);
+    assert.strictEqual(
+      secondWrites.some((w) => w.includes('"action":"sync"')),
+      true,
+    );
+    assert.strictEqual(
+      firstWrites.some((w) => w.includes('"action":"sync"')),
+      false,
+    );
 
     hot.close();
   });
@@ -1260,7 +1381,7 @@ describe("createHot", () => {
   it("hands a new client's request to onConnect along with the client", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, {});
-    /** @type {EXPECTED_OBJECT[]} */
+    /** @type {Record<string, unknown>[]} */
     const joined = [];
 
     hot.onConnect((client, req) => {
@@ -1275,9 +1396,9 @@ describe("createHot", () => {
       { headers: { origin: "http://example.test" } },
     );
 
-    expect(joined).toHaveLength(1);
-    expect(joined[0].client).toBe(res);
-    expect(joined[0].req.headers.origin).toBe("http://example.test");
+    assert.strictEqual(joined.length, 1);
+    assert.strictEqual(joined[0].client, res);
+    assert.strictEqual(joined[0].req.headers.origin, "http://example.test");
 
     hot.close();
   });
@@ -1285,7 +1406,7 @@ describe("createHot", () => {
   it("lets a stream without the token through when it is not required", () => {
     const compiler = makeFakeCompiler();
     const hot = createHot(compiler, { token: { required: false } });
-    /** @type {EXPECTED_OBJECT[]} */
+    /** @type {Record<string, unknown>[]} */
     const joined = [];
 
     hot.onConnect((client, req) => {
@@ -1294,8 +1415,8 @@ describe("createHot", () => {
 
     attachClient({ handler: hot.handle });
 
-    expect(typeof hot.token).toBe("string");
-    expect(joined).toHaveLength(1);
+    assert.strictEqual(typeof hot.token, "string");
+    assert.strictEqual(joined.length, 1);
 
     hot.close();
   });
@@ -1316,7 +1437,10 @@ describe("createHot", () => {
     // Subscribers run first, so a client turned away never sees the hashes —
     // which is the difference between refusing one and merely hanging up on it
     // afterwards.
-    expect(writes.some((w) => w.includes('"action":"sync"'))).toBe(false);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"sync"')),
+      false,
+    );
 
     hot.close();
   });
@@ -1334,7 +1458,7 @@ describe("createHot", () => {
 
     // A subscriber is arbitrary code: closing from one leaves no stream to
     // publish the catch-up through.
-    expect(() => attachClient({ handler: hot.handle })).not.toThrow();
+    assert.doesNotThrow(() => attachClient({ handler: hot.handle }));
   });
 
   it("calls every subscriber, in the order they were added", () => {
@@ -1348,7 +1472,7 @@ describe("createHot", () => {
 
     attachClient({ handler: hot.handle });
 
-    expect(calls).toStrictEqual(["first", "second"]);
+    assert.deepStrictEqual(calls, ["first", "second"]);
 
     hot.close();
   });
@@ -1359,7 +1483,7 @@ describe("createHot", () => {
 
     // Said rather than thrown, so a caller that owns `upgrade` can pass the
     // request on to whatever else it serves.
-    expect(hot.handleUpgrade({}, {}, Buffer.alloc(0))).toBe(false);
+    assert.strictEqual(hot.handleUpgrade({}, {}, Buffer.alloc(0)), false);
 
     hot.close();
   });
@@ -1386,10 +1510,11 @@ describe("createHot", () => {
       ],
     });
 
-    expect(writes.some((w) => w.includes('"action":"built"'))).toBe(false);
-    expect(
-      writes.filter((w) => w.includes('"action":"sync"')).length,
-    ).toBeGreaterThanOrEqual(2);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"built"')),
+      false,
+    );
+    assert.ok(writes.filter((w) => w.includes('"action":"sync"')).length >= 2);
 
     hot.close();
   });
@@ -1413,12 +1538,13 @@ describe("createHot", () => {
       compilation: { name: "child-bundle" },
     });
 
-    expect(
+    assert.strictEqual(
       writes.some(
         (w) =>
           w.includes('"name":"child-bundle"') && w.includes('"action":"built"'),
       ),
-    ).toBe(true);
+      true,
+    );
 
     hot.close();
   });
@@ -1431,8 +1557,8 @@ describe("createHot", () => {
     });
     const hot = createHot(compiler, { statsOptions: { warnings: false } });
 
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("'hot.statsOptions' option is deprecated");
+    assert.strictEqual(warnings.length, 1);
+    assert.ok(warnings[0].includes("'hot.statsOptions' option is deprecated"));
 
     hot.close();
   });
@@ -1445,7 +1571,7 @@ describe("createHot", () => {
     });
     const hot = createHot(compiler, {});
 
-    expect(warnings).toHaveLength(0);
+    assert.strictEqual(warnings.length, 0);
 
     hot.close();
   });
@@ -1465,8 +1591,8 @@ describe("createHot", () => {
 
     const hot = createHot(compiler, { progress: true });
 
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("'hot.progress' option is deprecated");
+    assert.strictEqual(warnings.length, 1);
+    assert.ok(warnings[0].includes("'hot.progress' option is deprecated"));
 
     hot.close();
   });
@@ -1478,7 +1604,7 @@ describe("createHot", () => {
     });
     attachClient({ handler: hot.handle });
 
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let receivedOptions;
 
     compiler.emitDone({
@@ -1495,19 +1621,20 @@ describe("createHot", () => {
       compilation: undefined,
     });
 
-    expect(receivedOptions).toMatchObject({ modules: true, ids: true });
+    assert.strictEqual(receivedOptions.modules, true);
+    assert.strictEqual(receivedOptions.ids, true);
 
     hot.close();
   });
 
   it("publishes throttled progress events when progress is enabled", () => {
     const compiler = makeFakeCompiler();
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let progressHandler;
 
     compiler.webpack = {
       ProgressPlugin: class {
-        /** @param {EXPECTED_OBJECT} handler handler */
+        /** @param {Record<string, unknown>} handler handler */
         constructor(handler) {
           progressHandler = handler;
         }
@@ -1528,25 +1655,29 @@ describe("createHot", () => {
       w.includes('"action":"progress"'),
     );
 
-    expect(progressWrites).toHaveLength(2);
-    expect(progressWrites.some((w) => w.includes('"percent":10'))).toBe(true);
-    expect(
+    assert.strictEqual(progressWrites.length, 2);
+    assert.strictEqual(
+      progressWrites.some((w) => w.includes('"percent":10')),
+      true,
+    );
+    assert.strictEqual(
       progressWrites.some(
         (w) => w.includes('"percent":50') && w.includes('"message":"sealing"'),
       ),
-    ).toBe(true);
+      true,
+    );
 
     hot.close();
   });
 
   it("resets the progress throttle when a new build starts", () => {
     const compiler = makeFakeCompiler();
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let progressHandler;
 
     compiler.webpack = {
       ProgressPlugin: class {
-        /** @param {EXPECTED_OBJECT} handler handler */
+        /** @param {Record<string, unknown>} handler handler */
         constructor(handler) {
           progressHandler = handler;
         }
@@ -1566,19 +1697,22 @@ describe("createHot", () => {
     compiler.emitInvalid();
     progressHandler(1, "done");
 
-    expect(writes.some((w) => w.includes('"action":"progress"'))).toBe(true);
+    assert.strictEqual(
+      writes.some((w) => w.includes('"action":"progress"')),
+      true,
+    );
 
     hot.close();
   });
 
   it("does not publish progress events after close()", () => {
     const compiler = makeFakeCompiler();
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let progressHandler;
 
     compiler.webpack = {
       ProgressPlugin: class {
-        /** @param {EXPECTED_OBJECT} handler handler */
+        /** @param {Record<string, unknown>} handler handler */
         constructor(handler) {
           progressHandler = handler;
         }
@@ -1594,7 +1728,7 @@ describe("createHot", () => {
     writes.length = 0;
     progressHandler(0.5, "sealing");
 
-    expect(writes).toHaveLength(0);
+    assert.strictEqual(writes.length, 0);
   });
 
   it("stops publishing after close() even if the compiler still emits", () => {
@@ -1610,7 +1744,7 @@ describe("createHot", () => {
     compiler.emitInvalid();
     compiler.emitDone(makeFakeStats());
 
-    expect(writes).toHaveLength(0);
+    assert.strictEqual(writes.length, 0);
   });
 });
 
@@ -1630,10 +1764,10 @@ describe("createHot over a WebSocket", () => {
 
   /**
    * Stand up an HTTP server with a `ws` hot instance attached to it.
-   * @param {EXPECTED_OBJECT} compiler fake compiler
-   * @param {EXPECTED_OBJECT=} options extra hot options
-   * @param {((hot: EXPECTED_OBJECT, server: EXPECTED_OBJECT) => void)=} connect_ wire the endpoint to the server, instead of `attach`
-   * @returns {Promise<{ hot: EXPECTED_OBJECT, url: string, stop: () => Promise<void> }>} the running endpoint
+   * @param {import("webpack").Compiler} compiler fake compiler
+   * @param {Record<string, unknown>=} options extra hot options
+   * @param {((hot: Record<string, unknown>, server: Record<string, unknown>) => void)=} connect_ wire the endpoint to the server, instead of `attach`
+   * @returns {Promise<{ hot: Record<string, unknown>, url: string, stop: () => Promise<void> }>} the running endpoint
    */
   async function serveOverWs(compiler, options = {}, connect_ = undefined) {
     const hot = createHot(compiler, { transport: "ws", ...options });
@@ -1675,8 +1809,8 @@ describe("createHot over a WebSocket", () => {
   /**
    * Connect a client and collect the payloads it is sent.
    * @param {string} url url to connect to
-   * @param {EXPECTED_OBJECT=} headers request headers to connect with
-   * @returns {Promise<{ socket: EXPECTED_OBJECT, messages: string[] }>} the open client
+   * @param {Record<string, unknown>=} headers request headers to connect with
+   * @returns {Promise<{ socket: Record<string, unknown>, messages: string[] }>} the open client
    */
   async function connect(url, headers) {
     const { WebSocket } = require("ws");
@@ -1739,8 +1873,10 @@ describe("createHot over a WebSocket", () => {
 
     await serveOverWs(compiler, { path: "/__hmr" });
 
-    expect(messages).toContain(
-      'Hot module replacement enabled, serving events at "/__hmr" over a WebSocket',
+    assert.ok(
+      messages.includes(
+        'Hot module replacement enabled, serving events at "/__hmr" over a WebSocket',
+      ),
     );
   });
 
@@ -1753,7 +1889,7 @@ describe("createHot over a WebSocket", () => {
     await until(() => messages.length > 0);
 
     // The same payloads the SSE transport publishes, without its `data:` frame.
-    expect(JSON.parse(messages[0]).action).toBe("built");
+    assert.strictEqual(JSON.parse(messages[0]).action, "built");
   });
 
   it("catches a client up with sync when it joins after a build", async () => {
@@ -1770,8 +1906,8 @@ describe("createHot over a WebSocket", () => {
     // it can never apply the next update.
     const sync = JSON.parse(messages[0]);
 
-    expect(sync.action).toBe("sync");
-    expect(sync.hash).toBe("joined-late");
+    assert.strictEqual(sync.action, "sync");
+    assert.strictEqual(sync.hash, "joined-late");
   });
 
   it("answers a plain request on the path with 426 rather than a stream", async () => {
@@ -1785,8 +1921,8 @@ describe("createHot over a WebSocket", () => {
     // for the path over plain HTTP is told so instead of being left hanging.
     // The built-in WebSocket stream has no `handler` of its own — this is the
     // answer `createHot` gives for any transport that does not serve requests.
-    expect(response.status).toBe(426);
-    expect(await response.text()).toBe("Upgrade Required");
+    assert.strictEqual(response.status, 426);
+    assert.strictEqual(await response.text(), "Upgrade Required");
   });
 
   it("stops answering upgrades once closed", async () => {
@@ -1795,7 +1931,8 @@ describe("createHot over a WebSocket", () => {
 
     endpoint.hot.close();
 
-    await expect(connect(endpoint.url)).rejects.toThrow(
+    await assert.rejects(
+      connect(endpoint.url),
       /timed out connecting|ECONNREFUSED|socket hang up|Unexpected server response/,
     );
   });
@@ -1803,7 +1940,7 @@ describe("createHot over a WebSocket", () => {
   it("hands the upgraded request to onConnect along with the client", async () => {
     const compiler = makeFakeCompiler();
     const endpoint = await serveOverWs(compiler);
-    /** @type {EXPECTED_OBJECT[]} */
+    /** @type {Record<string, unknown>[]} */
     const joined = [];
 
     endpoint.hot.onConnect((client, req) => {
@@ -1817,7 +1954,7 @@ describe("createHot over a WebSocket", () => {
     // with, headers and all, so a caller can judge it. Read off the url rather
     // than stripped out of it, so the token query does not end up in the
     // expected host.
-    expect(joined[0].headers.host).toBe(new URL(endpoint.url).host);
+    assert.strictEqual(joined[0].headers.host, new URL(endpoint.url).host);
   });
 
   it("publishes nothing to a client a subscriber closed", async () => {
@@ -1834,7 +1971,7 @@ describe("createHot over a WebSocket", () => {
 
     await until(() => socket.readyState !== socket.OPEN);
 
-    expect(messages).toStrictEqual([]);
+    assert.deepStrictEqual(messages, []);
   });
 
   it("answers one upgrade for a server that owns its own upgrade event", async () => {
@@ -1855,8 +1992,8 @@ describe("createHot over a WebSocket", () => {
 
     // Nothing was attached: the server called in, and the endpoint works the
     // same — which is what lets a server decide each upgrade for itself.
-    expect(answered).toStrictEqual([true]);
-    expect(JSON.parse(messages[0]).hash).toBe("own-upgrade");
+    assert.deepStrictEqual(answered, [true]);
+    assert.strictEqual(JSON.parse(messages[0]).hash, "own-upgrade");
   });
 
   it("declines an upgrade meant for another endpoint on the same server", async () => {
@@ -1875,7 +2012,8 @@ describe("createHot over a WebSocket", () => {
     });
     const elsewhere = `${endpoint.url.replace(endpoint.hot.path, "")}/somewhere-else`;
 
-    await expect(connect(elsewhere)).rejects.toThrow(
+    await assert.rejects(
+      connect(elsewhere),
       /timed out connecting|ECONNREFUSED|socket hang up|Unexpected server response/,
     );
 
@@ -1887,8 +2025,8 @@ describe("createHot over a WebSocket", () => {
 
     await until(() => messages.length > 0);
 
-    expect(answered).toStrictEqual([false, true]);
-    expect(JSON.parse(messages[0]).hash).toBe("still-answers");
+    assert.deepStrictEqual(answered, [false, true]);
+    assert.strictEqual(JSON.parse(messages[0]).hash, "still-answers");
   });
 
   // The `cors` option reaches this transport too, and the only way it can be
@@ -1904,51 +2042,49 @@ describe("createHot over a WebSocket", () => {
     it("is required of nobody by default", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler());
 
-      expect(endpoint.hot.token).toBe(false);
+      assert.strictEqual(endpoint.hot.token, false);
 
       const { socket } = await connect(endpoint.url);
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     it("is minted per run when it is turned on", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler(), { token: true });
 
-      expect(typeof endpoint.hot.token).toBe("string");
-      expect(/** @type {string} */ (endpoint.hot.token).length).toBeGreaterThan(
-        8,
-      );
+      assert.strictEqual(typeof endpoint.hot.token, "string");
+      assert.ok(endpoint.hot.token.length > 8);
 
       const second = await serveOverWs(makeFakeCompiler(), { token: true });
 
-      expect(second.hot.token).not.toBe(endpoint.hot.token);
+      assert.notStrictEqual(second.hot.token, endpoint.hot.token);
     });
 
     it("refuses a handshake that carries none", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler(), { token: true });
       const withoutToken = endpoint.url.replace(/\?token=.*$/, "");
 
-      await expect(connect(withoutToken)).rejects.toThrow(
-        "Unexpected server response: 403",
-      );
+      await assert.rejects(connect(withoutToken), {
+        message: "Unexpected server response: 403",
+      });
     });
 
     it("refuses a handshake that carries the wrong one", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler(), { token: true });
       const wrong = endpoint.url.replace(/\?token=.*$/, "?token=not-the-token");
 
-      await expect(connect(wrong)).rejects.toThrow(
-        "Unexpected server response: 403",
-      );
+      await assert.rejects(connect(wrong), {
+        message: "Unexpected server response: 403",
+      });
     });
 
     it("refuses one that is right apart from its length", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler(), { token: true });
       const truncated = endpoint.url.slice(0, -1);
 
-      await expect(connect(truncated)).rejects.toThrow(
-        "Unexpected server response: 403",
-      );
+      await assert.rejects(connect(truncated), {
+        message: "Unexpected server response: 403",
+      });
     });
 
     it("takes a token of your own, for a client you wrote", async () => {
@@ -1956,21 +2092,21 @@ describe("createHot over a WebSocket", () => {
         token: "a-token-of-my-own",
       });
 
-      expect(endpoint.hot.token).toBe("a-token-of-my-own");
+      assert.strictEqual(endpoint.hot.token, "a-token-of-my-own");
 
       const { socket } = await connect(endpoint.url);
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     it("requires none when it is turned off", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler(), { token: false });
 
-      expect(endpoint.hot.token).toBe(false);
+      assert.strictEqual(endpoint.hot.token, false);
 
       const { socket } = await connect(endpoint.url);
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     // `required: false` is for a server that weighs the token itself, in
@@ -1981,10 +2117,10 @@ describe("createHot over a WebSocket", () => {
         token: { required: false },
       });
 
-      expect(typeof endpoint.hot.token).toBe("string");
-      expect(endpoint.hot.tokenRequired).toBe(false);
+      assert.strictEqual(typeof endpoint.hot.token, "string");
+      assert.strictEqual(endpoint.hot.tokenRequired, false);
 
-      /** @type {EXPECTED_ANY[]} */
+      /** @type {Record<string, unknown>[]} */
       const joined = [];
 
       endpoint.hot.onConnect((client, req) => {
@@ -1994,7 +2130,7 @@ describe("createHot over a WebSocket", () => {
       const withoutToken = endpoint.url.replace(/\?token=.*$/, "");
       const { socket } = await connect(withoutToken);
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
 
       await connect(endpoint.url);
       await until(() => joined.length > 1);
@@ -2004,7 +2140,7 @@ describe("createHot over a WebSocket", () => {
         new URL(req.url, "http://localhost").searchParams.get("token"),
       );
 
-      expect(carried).toEqual([null, endpoint.hot.token]);
+      assert.deepStrictEqual(carried, [null, endpoint.hot.token]);
     });
 
     it("takes a value of your own that is not required", async () => {
@@ -2012,21 +2148,21 @@ describe("createHot over a WebSocket", () => {
         token: { value: "a-token-of-my-own", required: false },
       });
 
-      expect(endpoint.hot.token).toBe("a-token-of-my-own");
-      expect(endpoint.hot.tokenRequired).toBe(false);
+      assert.strictEqual(endpoint.hot.token, "a-token-of-my-own");
+      assert.strictEqual(endpoint.hot.tokenRequired, false);
     });
 
     it("is required with the object form by default", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler(), { token: {} });
 
-      expect(typeof endpoint.hot.token).toBe("string");
-      expect(endpoint.hot.tokenRequired).toBe(true);
+      assert.strictEqual(typeof endpoint.hot.token, "string");
+      assert.strictEqual(endpoint.hot.tokenRequired, true);
 
       const withoutToken = endpoint.url.replace(/\?token=.*$/, "");
 
-      await expect(connect(withoutToken)).rejects.toThrow(
-        "Unexpected server response: 403",
-      );
+      await assert.rejects(connect(withoutToken), {
+        message: "Unexpected server response: 403",
+      });
     });
 
     it("is required of nobody with `value: false`", async () => {
@@ -2034,8 +2170,8 @@ describe("createHot over a WebSocket", () => {
         token: { value: false },
       });
 
-      expect(endpoint.hot.token).toBe(false);
-      expect(endpoint.hot.tokenRequired).toBe(false);
+      assert.strictEqual(endpoint.hot.token, false);
+      assert.strictEqual(endpoint.hot.tokenRequired, false);
     });
 
     // The token is checked before the origin, so a caller without one learns
@@ -2047,9 +2183,10 @@ describe("createHot over a WebSocket", () => {
       });
       const withoutToken = endpoint.url.replace(/\?token=.*$/, "");
 
-      await expect(
+      await assert.rejects(
         connect(withoutToken, { origin: "https://allowed.example" }),
-      ).rejects.toThrow("Unexpected server response: 403");
+        { message: "Unexpected server response: 403" },
+      );
     });
   });
 
@@ -2057,9 +2194,10 @@ describe("createHot over a WebSocket", () => {
     it("refuses an origin the default does not allow", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler());
 
-      await expect(
+      await assert.rejects(
         connect(endpoint.url, { origin: "https://evil.example" }),
-      ).rejects.toThrow("Unexpected server response: 403");
+        { message: "Unexpected server response: 403" },
+      );
     });
 
     it("allows another origin on the same machine", async () => {
@@ -2068,7 +2206,7 @@ describe("createHot over a WebSocket", () => {
         origin: "http://localhost:3000",
       });
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     it("allows a client that sent no origin at all", async () => {
@@ -2077,7 +2215,7 @@ describe("createHot over a WebSocket", () => {
       const endpoint = await serveOverWs(makeFakeCompiler());
       const { socket } = await connect(endpoint.url);
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     it("allows the origin it was addressed as, whatever the option says", async () => {
@@ -2090,15 +2228,16 @@ describe("createHot over a WebSocket", () => {
         origin: `http://127.0.0.1:${port}`,
       });
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     it("refuses every other origin once cors is off", async () => {
       const endpoint = await serveOverWs(makeFakeCompiler(), { cors: false });
 
-      await expect(
+      await assert.rejects(
         connect(endpoint.url, { origin: "http://localhost:3000" }),
-      ).rejects.toThrow("Unexpected server response: 403");
+        { message: "Unexpected server response: 403" },
+      );
     });
 
     it("allows an origin the option names", async () => {
@@ -2109,7 +2248,7 @@ describe("createHot over a WebSocket", () => {
         origin: "https://app.test",
       });
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     it("answers the refusal rather than dropping the socket", async () => {
@@ -2117,9 +2256,10 @@ describe("createHot over a WebSocket", () => {
       // server going away, and a client that reconnects would do it forever.
       const endpoint = await serveOverWs(makeFakeCompiler());
 
-      await expect(
+      await assert.rejects(
         connect(endpoint.url, { origin: "https://evil.example" }),
-      ).rejects.toThrow(/403/);
+        /403/,
+      );
     });
 
     it("refuses through handleUpgrade as well", async () => {
@@ -2136,9 +2276,10 @@ describe("createHot over a WebSocket", () => {
         },
       );
 
-      await expect(
+      await assert.rejects(
         connect(endpoint.url, { origin: "https://evil.example" }),
-      ).rejects.toThrow("Unexpected server response: 403");
+        { message: "Unexpected server response: 403" },
+      );
     });
   });
 
@@ -2162,7 +2303,8 @@ describe("createHot over a WebSocket", () => {
       },
     );
 
-    await expect(connect(endpoint.url)).rejects.toThrow(
+    await assert.rejects(
+      connect(endpoint.url),
       /timed out connecting|ECONNREFUSED|socket hang up|Unexpected server response/,
     );
 
@@ -2173,7 +2315,7 @@ describe("createHot over a WebSocket", () => {
     compiler.emitDone(makeFakeStats());
     await until(() => messages.length > 0);
 
-    expect(JSON.parse(messages[0]).action).toBe("built");
+    assert.strictEqual(JSON.parse(messages[0]).action, "built");
   });
 
   // `hot.ws` is handed to the `ws` server, which is how webpack-dev-server's
@@ -2202,9 +2344,9 @@ describe("createHot over a WebSocket", () => {
 
     /**
      * Stand up an endpoint that listens on a port of its own.
-     * @param {EXPECTED_OBJECT} compiler fake compiler
-     * @param {EXPECTED_OBJECT=} options extra hot options
-     * @returns {Promise<{ hot: EXPECTED_OBJECT, url: string, port: number }>} the endpoint
+     * @param {import("webpack").Compiler} compiler fake compiler
+     * @param {Record<string, unknown>=} options extra hot options
+     * @returns {Promise<{ hot: Record<string, unknown>, url: string, port: number }>} the endpoint
      */
     async function serveOnOwnPort(compiler, options = {}) {
       const port = await freePort();
@@ -2236,7 +2378,7 @@ describe("createHot over a WebSocket", () => {
 
       await until(() => messages.length > 0);
 
-      expect(JSON.parse(messages[0]).hash).toBe("own-port");
+      assert.strictEqual(JSON.parse(messages[0]).hash, "own-port");
     });
 
     it("answers nothing on the server it is handed when it has a port of its own", async () => {
@@ -2251,13 +2393,14 @@ describe("createHot over a WebSocket", () => {
         },
       };
 
-      expect(
+      assert.strictEqual(
         endpoint.hot.handleUpgrade(
           { url: endpoint.hot.path, headers: { upgrade: "websocket" } },
           fakeSocket,
           Buffer.alloc(0),
         ),
-      ).toBe(false);
+        false,
+      );
     });
 
     it("listens on a server of its own", async () => {
@@ -2285,7 +2428,7 @@ describe("createHot over a WebSocket", () => {
 
       await until(() => messages.length > 0);
 
-      expect(JSON.parse(messages[0]).hash).toBe("own-server");
+      assert.strictEqual(JSON.parse(messages[0]).hash, "own-server");
     });
 
     it("hands everything else to ws", async () => {
@@ -2310,7 +2453,7 @@ describe("createHot over a WebSocket", () => {
         socket.on("error", reject);
       });
 
-      expect(socket.protocol).toBe("second");
+      assert.strictEqual(socket.protocol, "second");
     });
 
     it("keeps the endpoint's path whatever the ws options say", async () => {
@@ -2326,30 +2469,32 @@ describe("createHot over a WebSocket", () => {
 
       await until(() => messages.length > 0);
 
-      expect(endpoint.url).toContain("/__hmr");
-      expect(JSON.parse(messages[0]).hash).toBe("path-kept");
+      assert.ok(endpoint.url.includes("/__hmr"));
+      assert.strictEqual(JSON.parse(messages[0]).hash, "path-kept");
     });
 
     it("refuses an origin the option does not allow on its own port too", async () => {
       const compiler = makeFakeCompiler();
       const endpoint = await serveOnOwnPort(compiler);
 
-      await expect(
+      await assert.rejects(
         connect(endpoint.url, { Origin: "https://evil.example" }),
-      ).rejects.toThrow(/Unexpected server response: 403/);
+        /Unexpected server response: 403/,
+      );
     });
 
     it("requires the token on its own port too", async () => {
       const compiler = makeFakeCompiler();
       const endpoint = await serveOnOwnPort(compiler, { token: "secret" });
 
-      await expect(connect(endpoint.url)).rejects.toThrow(
+      await assert.rejects(
+        connect(endpoint.url),
         /Unexpected server response: 403/,
       );
 
       const { socket } = await connect(`${endpoint.url}?token=secret`);
 
-      expect(socket.readyState).toBe(socket.OPEN);
+      assert.strictEqual(socket.readyState, socket.OPEN);
     });
 
     it("asks a verifyClient of the developer's own after its own checks", async () => {
@@ -2366,14 +2511,15 @@ describe("createHot over a WebSocket", () => {
         },
       });
 
-      await expect(connect(`${endpoint.url}?deny=1`)).rejects.toThrow(
+      await assert.rejects(
+        connect(`${endpoint.url}?deny=1`),
         /Unexpected server response: 401/,
       );
 
       const { socket } = await connect(endpoint.url);
 
-      expect(socket.readyState).toBe(socket.OPEN);
-      expect(asked).toHaveLength(2);
+      assert.strictEqual(socket.readyState, socket.OPEN);
+      assert.strictEqual(asked.length, 2);
     });
 
     it("waits for a verifyClient that answers through its callback", async () => {
@@ -2386,7 +2532,8 @@ describe("createHot over a WebSocket", () => {
         },
       });
 
-      await expect(connect(endpoint.url)).rejects.toThrow(
+      await assert.rejects(
+        connect(endpoint.url),
         /Unexpected server response: 418/,
       );
     });
@@ -2404,10 +2551,11 @@ describe("createHot over a WebSocket", () => {
         },
       });
 
-      await expect(
+      await assert.rejects(
         connect(endpoint.url, { Origin: "https://evil.example" }),
-      ).rejects.toThrow(/Unexpected server response: 403/);
-      expect(asked).toBe(false);
+        /Unexpected server response: 403/,
+      );
+      assert.strictEqual(asked, false);
     });
 
     it("stops listening on its own port once closed", async () => {
@@ -2416,7 +2564,8 @@ describe("createHot over a WebSocket", () => {
 
       endpoint.hot.close();
 
-      await expect(connect(endpoint.url)).rejects.toThrow(
+      await assert.rejects(
+        connect(endpoint.url),
         /timed out connecting|ECONNREFUSED|socket hang up/,
       );
     });
@@ -2427,14 +2576,14 @@ describe("createHot over a transport of your own", () => {
   /**
    * The smallest thing `createHot` will publish through: it keeps the payloads
    * in an array rather than putting them on a wire.
-   * @returns {EXPECTED_OBJECT} a recording client stream
+   * @returns {Record<string, unknown>} a recording client stream
    */
   function createRecordingStream() {
-    /** @type {EXPECTED_OBJECT[]} */
+    /** @type {Record<string, unknown>[]} */
     const clients = [];
-    /** @type {EXPECTED_OBJECT[]} */
+    /** @type {Record<string, unknown>[]} */
     const published = [];
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let onConnectFn;
 
     return {
@@ -2478,15 +2627,15 @@ describe("createHot over a transport of your own", () => {
     // The deprecated spelling still goes the same way.
     hot.publishTo(other, { action: "error", message: "for the other" });
 
-    expect(one.sent).toStrictEqual([{ action: "error", message: "for one" }]);
-    expect(other.sent).toStrictEqual([
+    assert.deepStrictEqual(one.sent, [{ action: "error", message: "for one" }]);
+    assert.deepStrictEqual(other.sent, [
       { action: "error", message: "for the other" },
     ]);
-    expect(stream.published).toStrictEqual([]);
+    assert.deepStrictEqual(stream.published, []);
 
     hot.publish({ action: "reload" });
 
-    expect(stream.published).toStrictEqual([{ action: "reload" }]);
+    assert.deepStrictEqual(stream.published, [{ action: "reload" }]);
 
     hot.close();
   });
@@ -2499,7 +2648,7 @@ describe("createHot over a transport of your own", () => {
     stream.connect({ sent: [] });
     compiler.emitDone(makeFakeStats());
 
-    expect(stream.published.map((p) => p.action)).toContain("built");
+    assert.ok(stream.published.map((p) => p.action).includes("built"));
 
     hot.close();
   });
@@ -2525,20 +2674,17 @@ describe("createHot over a transport of your own", () => {
 
     stream.connect(client);
 
-    expect(client.sent).toStrictEqual([
-      expect.objectContaining({
-        action: "sync",
-        errors: ["broken"],
-        warnings: ["odd"],
-      }),
-    ]);
+    assert.strictEqual(client.sent.length, 1);
+    assert.strictEqual(client.sent[0].action, "sync");
+    assert.deepStrictEqual(client.sent[0].errors, ["broken"]);
+    assert.deepStrictEqual(client.sent[0].warnings, ["odd"]);
 
     hot.close();
   });
 
   it("is handed the resolved path and heartbeat", () => {
     const compiler = makeFakeCompiler();
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let received;
     const hot = createHot(compiler, {
       heartbeat: 1234,
@@ -2553,7 +2699,7 @@ describe("createHot over a transport of your own", () => {
     // Resolved, not raw: a transport should not have to re-apply the defaults.
     // `cors` and `token` come through too, so a transport of your own can
     // enforce the same two rules the built-in ones do.
-    expect(received).toEqual({
+    assert.deepStrictEqual(received, {
       cors: undefined,
       heartbeat: 1234,
       path: "/__custom",
@@ -2574,9 +2720,9 @@ describe("createHot over a transport of your own", () => {
 
     stream.connect(client);
 
-    expect(client.sent).toHaveLength(1);
-    expect(client.sent[0].action).toBe("sync");
-    expect(client.sent[0].hash).toBe("late");
+    assert.strictEqual(client.sent.length, 1);
+    assert.strictEqual(client.sent[0].action, "sync");
+    assert.strictEqual(client.sent[0].hash, "late");
 
     hot.close();
   });
@@ -2593,7 +2739,7 @@ describe("createHot over a transport of your own", () => {
     // `types/index.d.ts` reaches these, so an `import("ws")` here is loaded by
     // every consumer — including one on Server-Sent Events, who has no reason
     // to have `@types/ws` installed, and whose build then fails outright.
-    expect(declarations).not.toMatch(/\bimport\("ws"\)/);
+    assert.doesNotMatch(declarations, /\bimport\("ws"\)/);
   });
 
   it("names what a returned object is missing rather than failing later", () => {
@@ -2601,24 +2747,27 @@ describe("createHot over a transport of your own", () => {
 
     // Publishing through a half-built stream would throw from whichever call
     // it lacks, a long way from the option that built it.
-    expect(() =>
-      createHot(compiler, { transport: () => ({ publish() {} }) }),
-    ).toThrow(
-      "The 'hot.transport' function must return a client stream, which is missing: close, onConnect, publishTo.",
+    assert.throws(
+      () => createHot(compiler, { transport: () => ({ publish() {} }) }),
+      {
+        message:
+          "The 'hot.transport' function must return a client stream, which is missing: close, onConnect, publishTo.",
+      },
     );
   });
 
   it("treats a transport returning nothing the same way", () => {
     const compiler = makeFakeCompiler();
 
-    expect(() => createHot(compiler, { transport: () => undefined })).toThrow(
+    assert.throws(
+      () => createHot(compiler, { transport: () => undefined }),
       /must return a client stream, which is missing: close, onConnect/,
     );
   });
 
   it("accepts a transport that only does what a transport must", () => {
     const compiler = makeFakeCompiler();
-    /** @type {EXPECTED_ANY[]} */
+    /** @type {Record<string, unknown>[]} */
     const published = [];
 
     // `handler` and `hasClients` are not a transport's job: one is meaningless
@@ -2637,7 +2786,7 @@ describe("createHot over a transport of your own", () => {
 
     hot.publish({ action: "built" });
 
-    expect(published).toEqual([{ action: "built" }]);
+    assert.deepStrictEqual(published, [{ action: "built" }]);
 
     hot.close();
   });
@@ -2648,41 +2797,46 @@ describe("createHot over a transport of your own", () => {
     // Absent is the supported case; present and not callable would pass
     // startup and throw from the endpoint instead, which is the failure this
     // validation exists to prevent.
-    expect(() =>
-      createHot(compiler, {
-        transport: () => ({
-          close() {},
-          onConnect() {},
-          publish() {},
-          publishTo() {},
-          handler: true,
+    assert.throws(
+      () =>
+        createHot(compiler, {
+          transport: () => ({
+            close() {},
+            onConnect() {},
+            publish() {},
+            publishTo() {},
+            handler: true,
+          }),
         }),
-      }),
-    ).toThrow(
-      "The 'hot.transport' function returned a client stream whose optional method is not callable: handler.",
+      {
+        message:
+          "The 'hot.transport' function returned a client stream whose optional method is not callable: handler.",
+      },
     );
   });
 
   it("names every optional method that is not callable", () => {
     const compiler = makeFakeCompiler();
 
-    expect(() =>
-      createHot(compiler, {
-        transport: () => ({
-          close() {},
-          onConnect() {},
-          publish() {},
-          publishTo() {},
-          handler: true,
-          hasClients: 1,
+    assert.throws(
+      () =>
+        createHot(compiler, {
+          transport: () => ({
+            close() {},
+            onConnect() {},
+            publish() {},
+            publishTo() {},
+            handler: true,
+            hasClients: 1,
+          }),
         }),
-      }),
-    ).toThrow(/optional methods are not callable: handler, hasClients\./);
+      /optional methods are not callable: handler, hasClients\./,
+    );
   });
 
   it("calls a transport's handler as its own method", () => {
     const compiler = makeFakeCompiler();
-    /** @type {EXPECTED_ANY} */
+    /** @type {Record<string, unknown>} */
     let receiver;
 
     const hot = createHot(compiler, {
@@ -2701,27 +2855,23 @@ describe("createHot over a transport of your own", () => {
       }),
     });
 
-    hot.handle(
-      /** @type {EXPECTED_OBJECT} */ ({ url: "/__webpack_hmr" }),
-      /** @type {EXPECTED_OBJECT} */ ({ end() {} }),
-      () => {},
-    );
+    hot.handle({ url: "/__webpack_hmr" }, { end() {} }, () => {});
 
-    expect(receiver).toBe("mine");
+    assert.strictEqual(receiver, "mine");
 
     hot.close();
   });
 
   it("publishes progress to a transport that does not answer hasClients", () => {
     const compiler = makeFakeCompiler();
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let progressHandler;
-    /** @type {EXPECTED_ANY[]} */
+    /** @type {Record<string, unknown>[]} */
     const published = [];
 
     compiler.webpack = {
       ProgressPlugin: class {
-        /** @param {EXPECTED_OBJECT} handler handler */
+        /** @param {Record<string, unknown>} handler handler */
         constructor(handler) {
           progressHandler = handler;
         }
@@ -2747,7 +2897,7 @@ describe("createHot over a transport of your own", () => {
     // `hasClients` is what skips building a payload nobody will read. A
     // transport that does not offer it is asked to publish and decides for
     // itself, rather than being treated as having no clients at all.
-    expect(published).toEqual([
+    assert.deepStrictEqual(published, [
       { action: "progress", percent: 25, message: "building" },
     ]);
 

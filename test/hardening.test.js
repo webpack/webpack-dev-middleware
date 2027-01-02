@@ -1,9 +1,11 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import http2 from "node:http2";
 import net from "node:net";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { createAdaptorServer } from "@hono/node-server";
 import { Hono } from "hono";
@@ -22,16 +24,13 @@ import getCompiler from "./helpers/getCompiler";
 // Requests a server must survive, or must not hold on to: each one here once
 // ended the process, or kept a file, a stream or a client alive.
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 const WS_HANDSHAKE =
   "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
 
 /**
  * @param {string} name output folder
- * @param {EXPECTED_ANY=} extra configuration on top of the fixture's
- * @returns {EXPECTED_ANY} compiler
+ * @param {import("webpack").Configuration=} extra configuration on top of the fixture's
+ * @returns {import("webpack").Compiler} compiler
  */
 function compilerFor(name, extra = {}) {
   return getCompiler({
@@ -52,7 +51,7 @@ function compilerFor(name, extra = {}) {
 
 /**
  * A logger that keeps the last "(N active)" count it was told.
- * @returns {{ console: EXPECTED_ANY, active: () => number }} logger
+ * @returns {{ console: Record<string, unknown>, active: () => number }} logger
  */
 function activeCounter() {
   let active = 0;
@@ -85,7 +84,7 @@ function activeCounter() {
 }
 
 /**
- * @param {EXPECTED_ANY} server server
+ * @param {import("node:http").Server} server server
  * @returns {Promise<number>} port
  */
 function listen(server) {
@@ -95,7 +94,7 @@ function listen(server) {
 }
 
 /**
- * @param {EXPECTED_ANY} instance middleware
+ * @param {import("../src/middleware").API} instance middleware
  * @returns {Promise<void>} resolved once the first build is done
  */
 function waitUntilValid(instance) {
@@ -105,8 +104,8 @@ function waitUntilValid(instance) {
 }
 
 /**
- * @param {EXPECTED_ANY} instance middleware
- * @param {EXPECTED_ANY} server server
+ * @param {import("../src/middleware").API} instance middleware
+ * @param {import("node:http").Server} server server
  * @returns {Promise<void>} resolved once both are closed
  */
 function closeAll(instance, server) {
@@ -137,7 +136,7 @@ const delay = (ms) =>
  * @param {string} urlPath path
  * @param {Record<string, string>=} headers headers
  * @param {string=} method method
- * @returns {Promise<{ status: number, headers: EXPECTED_ANY, length: string | undefined, body: Buffer, text: string, complete: boolean }>} response
+ * @returns {Promise<{ status: number, headers: Record<string, unknown>, length: string | undefined, body: Buffer, text: string, complete: boolean }>} response
  */
 const fetchBody = (port, urlPath, headers = {}, method = "GET") =>
   new Promise((resolve) => {
@@ -173,6 +172,12 @@ const fetchBody = (port, urlPath, headers = {}, method = "GET") =>
       )
       .end();
   });
+
+/**
+ * @param {Awaited<ReturnType<typeof fetchBody>>} response response
+ * @returns {{ status: number, length: string | undefined, text: string }} what most of the cases look at
+ */
+const summary = ({ status, length, text }) => ({ status, length, text });
 
 describe("hardening", () => {
   /** @type {Error[]} */
@@ -210,6 +215,7 @@ describe("hardening", () => {
 
       await waitUntilValid(instance);
 
+      // eslint-disable-next-line node-test/no-sleep-in-test -- how long the server has
       const closedByServer = await new Promise((resolve) => {
         const socket = net.connect(port, "127.0.0.1", () => {
           socket.write(`GET /anything HTTP/1.1\r\nHost: x\r\n${WS_HANDSHAKE}`);
@@ -225,8 +231,8 @@ describe("hardening", () => {
 
       await delay(100);
 
-      expect(closedByServer).toBe(true);
-      expect(uncaught).toEqual([]);
+      assert.strictEqual(closedByServer, true);
+      assert.deepStrictEqual(uncaught, []);
 
       await closeAll(instance, server);
     });
@@ -257,7 +263,7 @@ describe("hardening", () => {
         socket.on("error", () => resolve("error"));
       });
 
-      expect(answer).toBe("HTTP/1.1 418 I'm a teapot");
+      assert.strictEqual(answer, "HTTP/1.1 418 I'm a teapot");
 
       await closeAll(instance, server);
     });
@@ -267,8 +273,8 @@ describe("hardening", () => {
     /**
      * A server for a small file, up to the size that is read whole.
      * @param {string} name output folder
-     * @param {EXPECTED_ANY=} options middleware options
-     * @returns {Promise<EXPECTED_ANY>} instance, server, port, file system and the file's content
+     * @param {import("../src/middleware").Options=} options middleware options
+     * @returns {Promise<Record<string, unknown>>} instance, server, port, file system and the file's content
      */
     async function smallFileServer(name, options = {}) {
       const instance = middleware(compilerFor(name), options);
@@ -305,13 +311,17 @@ describe("hardening", () => {
 
       ofs.createReadStream = createReadStream;
 
-      expect(streamed).toBe(0);
-      expect(whole.status).toBe(200);
-      expect(whole.body.equals(content)).toBe(true);
-      expect(Number(whole.headers["content-length"])).toBe(content.length);
-      expect(part.status).toBe(206);
-      expect(part.text).toBe("small");
-      expect(part.headers["content-range"]).toBe(
+      assert.strictEqual(streamed, 0);
+      assert.strictEqual(whole.status, 200);
+      assert.strictEqual(whole.body.equals(content), true);
+      assert.strictEqual(
+        Number(whole.headers["content-length"]),
+        content.length,
+      );
+      assert.strictEqual(part.status, 206);
+      assert.strictEqual(part.text, "small");
+      assert.strictEqual(
+        part.headers["content-range"],
         `bytes 6-10/${content.length}`,
       );
 
@@ -319,7 +329,7 @@ describe("hardening", () => {
     });
 
     it("hands modifyResponseData a small file as a buffer", async () => {
-      /** @type {EXPECTED_ANY} */
+      /** @type {Record<string, unknown>} */
       let handed;
       const { instance, server, port, content } = await smallFileServer(
         "small-modify",
@@ -334,9 +344,9 @@ describe("hardening", () => {
 
       const { status, body } = await fetchBody(port, "/small.js");
 
-      expect(status).toBe(200);
-      expect(Buffer.isBuffer(handed)).toBe(true);
-      expect(body.equals(content)).toBe(true);
+      assert.strictEqual(status, 200);
+      assert.strictEqual(Buffer.isBuffer(handed), true);
+      assert.strictEqual(body.equals(content), true);
 
       await closeAll(instance, server);
     });
@@ -356,8 +366,8 @@ describe("hardening", () => {
 
       ofs.readFile = readFile;
 
-      expect(whole.status).toBe(500);
-      expect(part.status).toBe(500);
+      assert.strictEqual(whole.status, 500);
+      assert.strictEqual(part.status, 500);
 
       await closeAll(instance, server);
     });
@@ -373,7 +383,7 @@ describe("hardening", () => {
 
       ofs.readFile = readFile;
 
-      expect(status).toBe(500);
+      assert.strictEqual(status, 500);
 
       await closeAll(instance, server);
     });
@@ -387,7 +397,7 @@ describe("hardening", () => {
 
       const ofs = instance.context.outputFileSystem;
       const original = ofs.createReadStream;
-      /** @type {EXPECTED_ANY[]} */
+      /** @type {Record<string, unknown>[]} */
       const streams = [];
 
       ofs.createReadStream = (...args) => {
@@ -407,13 +417,14 @@ describe("hardening", () => {
 
       ofs.createReadStream = original;
 
-      expect(status).toBe(200);
-      expect(Number(headers["content-length"])).toBe(
+      assert.strictEqual(status, 200);
+      assert.strictEqual(
+        Number(headers["content-length"]),
         ofs.statSync(
           path.resolve(__dirname, "./outputs/hardening-head/bundle.js"),
         ).size,
       );
-      expect(streams).toHaveLength(0);
+      assert.strictEqual(streams.length, 0);
 
       await closeAll(instance, server);
     });
@@ -438,13 +449,13 @@ describe("hardening", () => {
       ofs.createReadStream = createReadStream;
       ofs.readFileSync = readFileSync;
 
-      expect(status).toBe(500);
+      assert.strictEqual(status, 500);
 
       await closeAll(instance, server);
     });
 
     it("closes a stream modifyResponseData replaced", async () => {
-      /** @type {EXPECTED_ANY} */
+      /** @type {Record<string, unknown>} */
       let replaced;
       const instance = middleware(compilerFor("modify"), {
         modifyResponseData: (req, res, data) => {
@@ -460,8 +471,8 @@ describe("hardening", () => {
 
       const { text } = await fetchBody(port, "/bundle.js");
 
-      expect(text).toBe("replaced");
-      expect(replaced.destroyed).toBe(true);
+      assert.strictEqual(text, "replaced");
+      assert.strictEqual(replaced.destroyed, true);
 
       await closeAll(instance, server);
     });
@@ -501,8 +512,8 @@ describe("hardening", () => {
 
       await delay(50);
 
-      expect(status).toBe(500);
-      expect(uncaught).toEqual([]);
+      assert.strictEqual(status, 500);
+      assert.deepStrictEqual(uncaught, []);
 
       await closeAll(instance, server);
     });
@@ -533,10 +544,10 @@ describe("hardening", () => {
 
       ofs.createReadStream = original;
 
-      expect(body.equals(expected)).toBe(true);
-      expect(headers.etag).toBe((await entityTag(expected)).hash);
+      assert.strictEqual(body.equals(expected), true);
+      assert.strictEqual(headers.etag, (await entityTag(expected)).hash);
       // Once for the tag, once for the body.
-      expect(opened).toBe(2);
+      assert.strictEqual(opened, 2);
 
       await closeAll(instance, server);
     });
@@ -578,7 +589,7 @@ describe("hardening", () => {
       await delay(100);
 
       if (fs.existsSync("/proc/self/fd")) {
-        expect(openDescriptors()).toBe(0);
+        assert.strictEqual(openDescriptors(), 0);
       }
 
       await new Promise((resolve) => {
@@ -610,7 +621,7 @@ describe("hardening", () => {
       socket.resume();
       await delay(300);
 
-      expect(counter.active()).toBe(1);
+      assert.strictEqual(counter.active(), 1);
 
       socket.destroy();
       await delay(50);
@@ -643,7 +654,7 @@ describe("hardening", () => {
 
       await delay(300);
 
-      expect(counter.active()).toBe(0);
+      assert.strictEqual(counter.active(), 0);
 
       client.close();
       await new Promise((resolve) => {
@@ -676,7 +687,7 @@ describe("hardening", () => {
 
         await fetchBody(port, "/__webpack_hmr");
 
-        expect(stream.hasClients()).toBe(false);
+        assert.strictEqual(stream.hasClients(), false);
       }
 
       stream.close();
@@ -691,7 +702,7 @@ describe("hardening", () => {
     /**
      * @param {boolean} encrypted whether the request came in over TLS
      * @param {string} origin the origin it carried
-     * @returns {EXPECTED_ANY} request
+     * @returns {Record<string, unknown>} request
      */
     const request = (encrypted, origin) => ({
       socket: { encrypted },
@@ -699,23 +710,28 @@ describe("hardening", () => {
     });
 
     it("is not the other scheme on the same host", () => {
-      expect(isUpgradeAllowed(grant, request(true, "http://127.0.0.2"))).toBe(
+      assert.strictEqual(
+        isUpgradeAllowed(grant, request(true, "http://127.0.0.2")),
         false,
       );
-      expect(isUpgradeAllowed(grant, request(false, "ftp://127.0.0.2"))).toBe(
+      assert.strictEqual(
+        isUpgradeAllowed(grant, request(false, "ftp://127.0.0.2")),
         false,
       );
     });
 
     it("is the scheme the request arrived on", () => {
-      expect(isUpgradeAllowed(grant, request(true, "https://127.0.0.2"))).toBe(
+      assert.strictEqual(
+        isUpgradeAllowed(grant, request(true, "https://127.0.0.2")),
         true,
       );
-      expect(isUpgradeAllowed(grant, request(false, "http://127.0.0.2"))).toBe(
+      assert.strictEqual(
+        isUpgradeAllowed(grant, request(false, "http://127.0.0.2")),
         true,
       );
       // Through a proxy that terminates TLS.
-      expect(isUpgradeAllowed(grant, request(false, "https://127.0.0.2"))).toBe(
+      assert.strictEqual(
+        isUpgradeAllowed(grant, request(false, "https://127.0.0.2")),
         true,
       );
     });
@@ -754,8 +770,8 @@ describe("hardening", () => {
 
       await delay(50);
 
-      expect(answer).toBe("HTTP/1.1 404 Not Found");
-      expect(uncaught).toEqual([]);
+      assert.strictEqual(answer, "HTTP/1.1 404 Not Found");
+      assert.deepStrictEqual(uncaught, []);
 
       await closeAll(instance.devMiddleware, server);
     });
@@ -768,7 +784,7 @@ describe("hardening", () => {
         }),
         { hot: true },
       );
-      /** @type {EXPECTED_ANY[]} */
+      /** @type {Record<string, unknown>[]} */
       const origins = [];
 
       instance.devMiddleware.onConnect((client, req) => {
@@ -796,9 +812,9 @@ describe("hardening", () => {
 
       await delay(50);
 
-      expect(origins).toEqual(["http://elsewhere.example"]);
-      expect(text).not.toContain("sync");
-      expect(counter.active()).toBe(0);
+      assert.deepStrictEqual(origins, ["http://elsewhere.example"]);
+      assert.ok(!text.includes("sync"));
+      assert.strictEqual(counter.active(), 0);
 
       await closeAll(instance.devMiddleware, server);
     });
@@ -837,7 +853,7 @@ describe("hardening", () => {
 
       await delay(200);
 
-      expect(counter.active()).toBe(0);
+      assert.strictEqual(counter.active(), 0);
 
       await closeAll(instance.devMiddleware, server);
       await new Promise((resolve) => {
@@ -850,9 +866,9 @@ describe("hardening", () => {
     const { self: previous } = globalThis;
 
     beforeEach(() => {
-      globalThis.self = /** @type {EXPECTED_ANY} */ ({
+      globalThis.self = {
         location: { origin: "http://localhost:8080" },
-      });
+      };
     });
 
     afterEach(() => {
@@ -860,7 +876,8 @@ describe("hardening", () => {
     });
 
     it("resolves a rooted path against the page's own origin", () => {
-      expect(ownServerUrl("/__webpack_hmr?token=a")).toBe(
+      assert.strictEqual(
+        ownServerUrl("/__webpack_hmr?token=a"),
         "http://localhost:8080/__webpack_hmr?token=a",
       );
     });
@@ -872,20 +889,21 @@ describe("hardening", () => {
         "/\\elsewhere.example/__webpack_hmr",
         "__webpack_hmr",
       ]) {
-        expect(ownServerUrl(url)).toBe(url);
+        assert.strictEqual(ownServerUrl(url), url);
       }
     });
 
     it("leaves a rooted path as it is where the page has no origin", () => {
-      globalThis.self = /** @type {EXPECTED_ANY} */ ({
+      globalThis.self = {
         location: { origin: "null" },
-      });
+      };
 
-      expect(ownServerUrl("/__webpack_hmr")).toBe("/__webpack_hmr");
+      assert.strictEqual(ownServerUrl("/__webpack_hmr"), "/__webpack_hmr");
     });
 
     it("sends the overlay's token to the page's own origin", () => {
-      expect(openEditorUrl("/__open-editor", "./app.js:1:7", "abc")).toBe(
+      assert.strictEqual(
+        openEditorUrl("/__open-editor", "./app.js:1:7", "abc"),
         "http://localhost:8080/__open-editor?fileName=.%2Fapp.js%3A1%3A7&token=abc",
       );
     });
@@ -895,23 +913,26 @@ describe("hardening", () => {
     it("answers what it does not serve when mounted with no next", async () => {
       const instance = middleware(compilerFor("no-next"));
       // As the README mounts it for `attach`.
-      const server = http.createServer(/** @type {EXPECTED_ANY} */ (instance));
+      const server = http.createServer(instance);
       const port = await listen(server);
 
       await waitUntilValid(instance);
 
-      expect(await fetchBody(port, "/missing.js")).toMatchObject({
+      assert.deepStrictEqual(summary(await fetchBody(port, "/missing.js")), {
         status: 404,
         length: "9",
         text: "Not Found",
       });
-      expect(await fetchBody(port, "/missing.js", {}, "HEAD")).toMatchObject({
-        status: 404,
-        length: "9",
-        text: "",
-      });
-      expect((await fetchBody(port, "/bundle.js")).status).toBe(200);
-      expect(uncaught).toEqual([]);
+      assert.deepStrictEqual(
+        summary(await fetchBody(port, "/missing.js", {}, "HEAD")),
+        {
+          status: 404,
+          length: "9",
+          text: "",
+        },
+      );
+      assert.strictEqual((await fetchBody(port, "/bundle.js")).status, 200);
+      assert.deepStrictEqual(uncaught, []);
 
       await closeAll(instance, server);
     });
@@ -929,12 +950,12 @@ describe("hardening", () => {
       ofs.writeFileSync(path.join(output, "one.txt"), "x");
       ofs.writeFileSync(path.join(output, "empty.txt"), "");
 
-      expect(await fetchBody(port, "/one.txt")).toMatchObject({
+      assert.deepStrictEqual(summary(await fetchBody(port, "/one.txt")), {
         status: 200,
         length: "1",
         text: "x",
       });
-      expect(await fetchBody(port, "/empty.txt")).toMatchObject({
+      assert.deepStrictEqual(summary(await fetchBody(port, "/empty.txt")), {
         status: 200,
         length: "0",
         text: "",
@@ -942,8 +963,9 @@ describe("hardening", () => {
 
       const range = await fetchBody(port, "/bundle.js", { range: "bytes=0-0" });
 
-      expect(range).toMatchObject({ status: 206, length: "1" });
-      expect(range.body.byteLength).toBe(1);
+      assert.strictEqual(range.status, 206);
+      assert.strictEqual(range.length, "1");
+      assert.strictEqual(range.body.byteLength, 1);
 
       await closeAll(instance, server);
     });
@@ -953,7 +975,7 @@ describe("hardening", () => {
     it("keeps the source of a stream modifyResponseData wraps", async () => {
       const instance = middleware(compilerFor("wrap"), {
         modifyResponseData: (req, res, data, byteLength) => ({
-          data: /** @type {EXPECTED_ANY} */ (data).pipe(new PassThrough()),
+          data: data.pipe(new PassThrough()),
           byteLength,
         }),
       });
@@ -967,14 +989,14 @@ describe("hardening", () => {
       );
       const response = await fetchBody(port, "/bundle.js");
 
-      expect(response.status).toBe(200);
-      expect(response.body.equals(expected)).toBe(true);
+      assert.strictEqual(response.status, 200);
+      assert.strictEqual(response.body.equals(expected), true);
 
       await closeAll(instance, server);
     });
 
     it("closes the stream when modifyResponseData throws", async () => {
-      /** @type {EXPECTED_ANY} */
+      /** @type {Record<string, unknown>} */
       let handed;
       const instance = middleware(compilerFor("modify-throws"), {
         modifyResponseData: (req, res, data, byteLength) => {
@@ -995,9 +1017,9 @@ describe("hardening", () => {
 
       const response = await fetchBody(port, "/bundle.js");
 
-      expect(response.status).toBe(500);
-      expect(handed.destroyed).toBe(true);
-      expect(uncaught).toEqual([]);
+      assert.strictEqual(response.status, 500);
+      assert.strictEqual(handed.destroyed, true);
+      assert.deepStrictEqual(uncaught, []);
 
       await closeAll(instance, server);
     });
@@ -1039,8 +1061,9 @@ describe("hardening", () => {
       // Never the new bytes as a whole response under the old tag: an error
       // when the change is found before anything was sent, otherwise a body
       // cut off short.
-      expect(response.status === 500 || !response.complete).toBe(true);
-      expect(response.body.equals(Buffer.alloc(before.byteLength, 120))).toBe(
+      assert.strictEqual(response.status === 500 || !response.complete, true);
+      assert.strictEqual(
+        response.body.equals(Buffer.alloc(before.byteLength, 120)),
         false,
       );
 
@@ -1050,7 +1073,7 @@ describe("hardening", () => {
     it("falls back to the whole file on a stale If-Range without streams", async () => {
       const { createReadStream, ...withoutStreams } = fs;
       const instance = middleware(compilerFor("no-streams"), {
-        outputFileSystem: /** @type {EXPECTED_ANY} */ (withoutStreams),
+        outputFileSystem: withoutStreams,
         cache: { etag: "strong" },
       });
       const server = http.createServer((req, res) => instance(req, res));
@@ -1070,17 +1093,20 @@ describe("hardening", () => {
         "if-range": '"stale"',
       });
 
-      expect(whole.status).toBe(200);
-      expect(whole.body.equals(expected)).toBe(true);
+      assert.strictEqual(whole.status, 200);
+      assert.strictEqual(whole.body.equals(expected), true);
 
-      expect(range.status).toBe(206);
-      expect(range.body.equals(expected.subarray(1, 3))).toBe(true);
+      assert.strictEqual(range.status, 206);
+      assert.strictEqual(range.body.equals(expected.subarray(1, 3)), true);
       // The tag is the representation's, whatever part of it was sent.
-      expect(range.headers.etag).toBe(whole.headers.etag);
+      assert.strictEqual(range.headers.etag, whole.headers.etag);
 
-      expect(stale.status).toBe(200);
-      expect(stale.body.equals(expected)).toBe(true);
-      expect(stale.headers["content-length"]).toBe(String(expected.byteLength));
+      assert.strictEqual(stale.status, 200);
+      assert.strictEqual(stale.body.equals(expected), true);
+      assert.strictEqual(
+        stale.headers["content-length"],
+        String(expected.byteLength),
+      );
 
       await closeAll(instance, server);
     });
@@ -1089,9 +1115,7 @@ describe("hardening", () => {
       const instance = middleware(compilerFor("wrap-changed"), {
         cache: { etag: "strong" },
         modifyResponseData: (req, res, data, byteLength) => ({
-          data: Buffer.isBuffer(data)
-            ? data
-            : /** @type {EXPECTED_ANY} */ (data).pipe(new PassThrough()),
+          data: Buffer.isBuffer(data) ? data : data.pipe(new PassThrough()),
           byteLength,
         }),
       });
@@ -1126,11 +1150,11 @@ describe("hardening", () => {
 
       ofs.createReadStream = original;
 
-      expect(response).not.toBe("hung");
+      assert.notStrictEqual(response, "hung");
 
-      const { status, complete } = /** @type {EXPECTED_ANY} */ (response);
+      const { status, complete } = response;
 
-      expect(status === 500 || !complete).toBe(true);
+      assert.strictEqual(status === 500 || !complete, true);
 
       await closeAll(instance, server);
     });
@@ -1165,9 +1189,9 @@ describe("hardening", () => {
       ]);
 
       // One read for the tag, then one for each body.
-      expect(opened).toBe(4);
-      expect(second.headers.etag).toBe(first.headers.etag);
-      expect(third.headers.etag).toBe(first.headers.etag);
+      assert.strictEqual(opened, 4);
+      assert.strictEqual(second.headers.etag, first.headers.etag);
+      assert.strictEqual(third.headers.etag, first.headers.etag);
 
       await delay(5);
       ofs.writeFileSync(file, "changed");
@@ -1176,11 +1200,12 @@ describe("hardening", () => {
 
       ofs.createReadStream = original;
 
-      expect(changed.text).toBe("changed");
-      expect(changed.headers.etag).toBe(
+      assert.strictEqual(changed.text, "changed");
+      assert.strictEqual(
+        changed.headers.etag,
         (await entityTag(Buffer.from("changed"))).hash,
       );
-      expect(changed.headers.etag).not.toBe(first.headers.etag);
+      assert.notStrictEqual(changed.headers.etag, first.headers.etag);
 
       await closeAll(instance, server);
     });
@@ -1218,10 +1243,11 @@ describe("hardening", () => {
 
       ofs.createReadStream = original;
 
-      expect(raced.status).toBe(500);
+      assert.strictEqual(raced.status, 500);
       // The failed tag was not kept: computed again, from the new version.
-      expect(next.status).toBe(200);
-      expect(next.headers.etag).toBe(
+      assert.strictEqual(next.status, 200);
+      assert.strictEqual(
+        next.headers.etag,
         (await entityTag(ofs.readFileSync(file))).hash,
       );
 
@@ -1268,9 +1294,9 @@ describe("hardening", () => {
       ofs.createReadStream = createReadStream;
       ofs.readFileSync = readFileSync;
 
-      expect(tagged.status).toBe(500);
-      expect(sent.status).toBe(500);
-      expect(reads).toBe(3);
+      assert.strictEqual(tagged.status, 500);
+      assert.strictEqual(sent.status, 500);
+      assert.strictEqual(reads, 3);
 
       await closeAll(instance, server);
     });
@@ -1301,10 +1327,10 @@ describe("hardening", () => {
 
       ofs.stat = original;
 
-      expect(first.status).toBe(200);
-      expect(second.status).toBe(200);
-      expect(first.complete).toBe(true);
-      expect(second.headers.etag).toBe(first.headers.etag);
+      assert.strictEqual(first.status, 200);
+      assert.strictEqual(second.status, 200);
+      assert.strictEqual(first.complete, true);
+      assert.strictEqual(second.headers.etag, first.headers.etag);
 
       await closeAll(instance, server);
     });
@@ -1332,7 +1358,7 @@ describe("hardening", () => {
       await fetchBody(port, "/bundle.js");
 
       // One read for the tag, then one for each body.
-      expect(opened).toBe(3);
+      assert.strictEqual(opened, 3);
 
       instance.invalidate();
       await waitUntilValid(instance);
@@ -1342,8 +1368,8 @@ describe("hardening", () => {
       ofs.createReadStream = original;
 
       // The tag is read again after the build.
-      expect(opened).toBe(5);
-      expect(rebuilt.status).toBe(200);
+      assert.strictEqual(opened, 5);
+      assert.strictEqual(rebuilt.status, 200);
 
       await closeAll(instance, server);
     });

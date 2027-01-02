@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
 import db from "mime-db";
 // The dependency this replaced, kept as a development one so the replacement
 // can be held to it rather than to a list someone wrote out by hand.
@@ -23,7 +26,7 @@ describe("extension to media type", () => {
   it("knows about as many extensions as the database has", () => {
     // A guard on the guard: a table that came out empty would make every
     // assertion below pass against itself.
-    expect(EXTENSIONS.length).toBeGreaterThan(1000);
+    assert.ok(EXTENSIONS.length > 1000);
   });
 
   it("resolves every extension in the database the way `mime-types` does", () => {
@@ -39,7 +42,7 @@ describe("extension to media type", () => {
       }
     }
 
-    expect(different).toStrictEqual([]);
+    assert.deepStrictEqual(different, []);
   });
 
   it("builds the same `Content-Type` for every one of them", () => {
@@ -57,7 +60,7 @@ describe("extension to media type", () => {
       }
     }
 
-    expect(different).toStrictEqual([]);
+    assert.deepStrictEqual(different, []);
   });
 
   it("reads a charset the same way for every type in the database", () => {
@@ -73,53 +76,57 @@ describe("extension to media type", () => {
       }
     }
 
-    expect(different).toStrictEqual([]);
+    assert.deepStrictEqual(different, []);
   });
 
   describe("the spellings an extension arrives in", () => {
-    it.each([
+    for (const [file, expected] of [
       ["js", "text/javascript"],
       [".js", "text/javascript"],
       ["/a/b/c.js", "text/javascript"],
       ["a.b.js", "text/javascript"],
       ["JS", "text/javascript"],
       [".JS", "text/javascript"],
-    ])("reads %j as %s", (file, expected) => {
-      expect(mime.lookup(file)).toBe(expected);
-    });
+    ]) {
+      it(`reads ${JSON.stringify(file)} as ${expected}`, () => {
+        assert.strictEqual(mime.lookup(file), expected);
+      });
+    }
 
-    it.each([
+    for (const [file, expected] of [
       ["", false],
       [".", false],
       ["nope", false],
       ["x.nope", false],
-    ])("has nothing for %j", (file, expected) => {
-      expect(mime.lookup(file)).toBe(expected);
-    });
+    ]) {
+      it(`has nothing for ${JSON.stringify(file)}`, () => {
+        assert.strictEqual(mime.lookup(file), expected);
+      });
+    }
 
     it("has nothing for what is not a string", () => {
       // The call site hands it `path.extname(...)`, but the lookup is reached
       // from `contentType` as well, and `mime-types` answered `false` here.
       for (const value of [undefined, null, 0, {}, []]) {
-        expect(mime.lookup(/** @type {EXPECTED_ANY} */ (value))).toBe(false);
-        expect(mime.contentType(/** @type {EXPECTED_ANY} */ (value))).toBe(
-          false,
-        );
-        expect(mime.charset(/** @type {EXPECTED_ANY} */ (value))).toBe(false);
+        assert.strictEqual(mime.lookup(value), false);
+        assert.strictEqual(mime.contentType(value), false);
+        assert.strictEqual(mime.charset(value), false);
       }
     });
   });
 
   describe("a Content-Type built from a media type rather than an extension", () => {
-    it.each([
+    for (const [type, expected] of [
       ["text/html", "text/html; charset=utf-8"],
       ["application/json", "application/json; charset=utf-8"],
       ["image/png", "image/png"],
       // A charset already on it is left alone.
       ["text/html; charset=iso-8859-1", "text/html; charset=iso-8859-1"],
-    ])("turns %j into %j", (type, expected) => {
-      expect(mime.contentType(type)).toBe(expected);
-    });
+    ]) {
+      it(`turns ${JSON.stringify(type)} into ${JSON.stringify(expected)}`, () => {
+        assert.strictEqual(mime.contentType(type), expected);
+      });
+    }
   });
 
   // The option used to be applied by writing into the table `mime-types`
@@ -130,9 +137,10 @@ describe("extension to media type", () => {
     it("takes an extension the database does not know", () => {
       const custom = createMimeTypes({ mycustom: "text/x-custom" });
 
-      expect(custom.lookup("mycustom")).toBe("text/x-custom");
-      expect(custom.lookup(".mycustom")).toBe("text/x-custom");
-      expect(custom.contentType(".mycustom")).toBe(
+      assert.strictEqual(custom.lookup("mycustom"), "text/x-custom");
+      assert.strictEqual(custom.lookup(".mycustom"), "text/x-custom");
+      assert.strictEqual(
+        custom.contentType(".mycustom"),
         "text/x-custom; charset=utf-8",
       );
     });
@@ -140,7 +148,7 @@ describe("extension to media type", () => {
     it("takes precedence over an extension it does know", () => {
       const custom = createMimeTypes({ js: "text/x-mine" });
 
-      expect(custom.lookup(".js")).toBe("text/x-mine");
+      assert.strictEqual(custom.lookup(".js"), "text/x-mine");
     });
 
     it("belongs to the instance that was given it", () => {
@@ -148,9 +156,9 @@ describe("extension to media type", () => {
       const b = createMimeTypes({ shared: "text/from-b" });
       const none = createMimeTypes();
 
-      expect(a.lookup("shared")).toBe("text/from-a");
-      expect(b.lookup("shared")).toBe("text/from-b");
-      expect(none.lookup("shared")).toBe(false);
+      assert.strictEqual(a.lookup("shared"), "text/from-a");
+      assert.strictEqual(b.lookup("shared"), "text/from-b");
+      assert.strictEqual(none.lookup("shared"), false);
     });
 
     it("leaves the database alone", () => {
@@ -158,8 +166,8 @@ describe("extension to media type", () => {
 
       // Not through the instance that registered it: the table every other
       // instance reads.
-      expect(createMimeTypes().lookup(".js")).toBe("text/javascript");
-      expect(mimeTypes.lookup(".js")).toBe("text/javascript");
+      assert.strictEqual(createMimeTypes().lookup(".js"), "text/javascript");
+      assert.strictEqual(mimeTypes.lookup(".js"), "text/javascript");
     });
 
     it("is read once, when the middleware is built", () => {
@@ -173,8 +181,8 @@ describe("extension to media type", () => {
       option.aaa = "text/mutated";
       /** @type {Record<string, string>} */ (option).bbb = "text/added-later";
 
-      expect(instance.lookup("aaa")).toBe("text/first");
-      expect(instance.lookup("bbb")).toBe(false);
+      assert.strictEqual(instance.lookup("aaa"), "text/first");
+      assert.strictEqual(instance.lookup("bbb"), false);
     });
 
     it("does not read an inherited property as a registered type", () => {
@@ -182,8 +190,8 @@ describe("extension to media type", () => {
       // extension by either name would otherwise resolve to a function.
       const custom = createMimeTypes({ js: "text/x-mine" });
 
-      expect(custom.lookup("constructor")).toBe(false);
-      expect(custom.lookup("toString")).toBe(false);
+      assert.strictEqual(custom.lookup("constructor"), false);
+      assert.strictEqual(custom.lookup("toString"), false);
     });
   });
 });

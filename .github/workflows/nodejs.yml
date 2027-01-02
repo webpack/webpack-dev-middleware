@@ -71,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node-version: [20.x, 22.x, 24.x, 25.x]
+        node-version: [20.x, 22.x, 24.x, 26.x]
         webpack-version: [latest]
 
     runs-on: ${{ matrix.os }}
@@ -87,15 +87,33 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+        if: matrix.node-version != '20.x'
+
+      # Jest is not a dev dependency: only Node.js 20 needs it, whose `node:test`
+      # lacks what the tests use.
+      - name: Install dependencies (Jest)
+        run: |
+          npm ci --ignore-scripts
+          npm i --no-save --ignore-scripts jest@^30 babel-jest@^30
+          npm run build:code
+          npm run build:client
+        if: matrix.node-version == '20.x'
 
       - name: Run tests for webpack version ${{ matrix.webpack-version }}
-        run: npm run test:coverage -- --ci
+        run: npm run test:coverage
+        if: matrix.node-version != '20.x'
+
+      - name: Run tests for webpack version ${{ matrix.webpack-version }} (Jest)
+        run: npm run test:legacy:coverage -- --ci
+        if: matrix.node-version == '20.x'
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.os }}-${{ matrix.node-version }}-${{ strategy.job-index }}
-          path: coverage/lcov.info
+          path: |
+            lcov.info
+            coverage/lcov.info
 
   client:
     name: Client - ubuntu-latest - Node lts/*
@@ -118,9 +136,9 @@ jobs:
 
       - name: Run browser e2e tests
         # E2E_COVERAGE instruments the hot client as webpack bundles it, so the
-        # browser reports what these tests exercised in `client-src`; the flags
-        # measure `src` in this process.
-        run: npm run test:e2e -- --ci --collectCoverageFrom="src/**/*.js" --coverage --coverageDirectory=coverage-e2e
+        # browser reports what these tests exercised in `client-src`; `src` is
+        # measured in this process.
+        run: npm run test:e2e:coverage
         env:
           E2E_COVERAGE: "1"
 
@@ -132,7 +150,7 @@ jobs:
         with:
           name: coverage-client
           path: |
-            coverage-e2e/lcov.info
+            lcov-e2e.info
             coverage-client/lcov.info
 
   upload-coverage:

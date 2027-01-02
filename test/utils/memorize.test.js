@@ -1,14 +1,17 @@
+import assert from "node:assert/strict";
+import { describe, it, mock } from "node:test";
+
 import { memorize } from "../../src/utils.js";
 
 describe("memorize", () => {
   it("should call the function once per key", () => {
-    const fn = jest.fn((value) => `${value}!`);
+    const fn = mock.fn((value) => `${value}!`);
     const memoized = memorize(fn);
 
-    expect(memoized("a")).toBe("a!");
-    expect(memoized("a")).toBe("a!");
+    assert.strictEqual(memoized("a"), "a!");
+    assert.strictEqual(memoized("a"), "a!");
 
-    expect(fn).toHaveBeenCalledTimes(1);
+    assert.strictEqual(fn.mock.callCount(), 1);
   });
 
   it("should apply the callback to the value it stores", () => {
@@ -18,8 +21,8 @@ describe("memorize", () => {
       (value) => `${value}-mapped`,
     );
 
-    expect(memoized("a")).toBe("a-mapped");
-    expect(memoized("a")).toBe("a-mapped");
+    assert.strictEqual(memoized("a"), "a-mapped");
+    assert.strictEqual(memoized("a"), "a-mapped");
   });
 
   it("should not grow past the cache limit", () => {
@@ -32,17 +35,17 @@ describe("memorize", () => {
 
     // Without a limit this cache would hold every key the process ever saw;
     // these are keyed by request data, so that grows with traffic.
-    expect(cache.size).toBeLessThanOrEqual(3);
+    assert.ok(cache.size <= 3);
   });
 
-  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    "should reject the '%s' cache limit",
-    (maxSize) => {
-      expect(() => memorize((value) => value, { maxSize })).toThrow(
+  for (const maxSize of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it(`should reject the '${maxSize}' cache limit`, () => {
+      assert.throws(
+        () => memorize((value) => value, { maxSize }),
         /must be a positive integer/,
       );
-    },
-  );
+    });
+  }
 
   it("should bring a cache that is already over the limit back down", () => {
     const cache = new Map([
@@ -54,11 +57,11 @@ describe("memorize", () => {
 
     memoized("d");
 
-    expect([...cache.keys()]).toEqual(["c", "d"]);
+    assert.deepStrictEqual([...cache.keys()], ["c", "d"]);
   });
 
   it("should evict the least recently used key", () => {
-    const fn = jest.fn((value) => value);
+    const fn = mock.fn((value) => value);
     const cache = new Map();
     const memoized = memorize(fn, { cache, maxSize: 2 });
 
@@ -68,14 +71,14 @@ describe("memorize", () => {
     memoized("a");
     memoized("c");
 
-    expect([...cache.keys()]).toEqual(["a", "c"]);
+    assert.deepStrictEqual([...cache.keys()], ["a", "c"]);
 
     // "a" survived, so it is still a hit; "b" was evicted and recomputes.
-    fn.mockClear();
+    fn.mock.resetCalls();
     memoized("a");
-    expect(fn).not.toHaveBeenCalled();
+    assert.strictEqual(fn.mock.callCount(), 0);
 
     memoized("b");
-    expect(fn).toHaveBeenCalledTimes(1);
+    assert.strictEqual(fn.mock.callCount(), 1);
   });
 });

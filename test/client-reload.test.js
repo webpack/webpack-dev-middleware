@@ -1,19 +1,21 @@
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_OBJECT */
+const assert = require("node:assert/strict");
+const { afterEach, beforeEach, describe, it, mock } = require("node:test");
+
+const isolateModules = require("./helpers/isolate-modules");
 
 /**
  * Stand in for the page. The module registers its listeners when it is first
  * imported, so this has to be in place before the import — hence the
  * `isolateModules` dance in each case below.
  * @param {string=} protocol what `location.protocol` reports
- * @returns {EXPECTED_OBJECT} the fake window and what it recorded
+ * @returns {Record<string, unknown>} the fake window and what it recorded
  */
 function fakeWindow(protocol = "http:") {
   /** @type {Record<string, (() => void)[]>} */
   const listeners = {};
-  const reload = jest.fn();
+  const reload = mock.fn();
 
-  /** @type {EXPECTED_OBJECT} */
+  /** @type {Record<string, unknown>} */
   const win = {
     addEventListener(type, fn) {
       listeners[type] ||= [];
@@ -37,13 +39,13 @@ function fakeWindow(protocol = "http:") {
 }
 
 /**
- * @returns {EXPECTED_OBJECT} a freshly imported copy of the module
+ * @returns {Record<string, unknown>} a freshly imported copy of the module
  */
 function loadModule() {
-  /** @type {EXPECTED_OBJECT} */
+  /** @type {Record<string, unknown>} */
   let loaded;
 
-  jest.isolateModules(() => {
+  isolateModules(() => {
     loaded = require("../client-src/utils/reload.js");
   });
 
@@ -52,11 +54,11 @@ function loadModule() {
 
 describe("reloadPage", () => {
   beforeEach(() => {
-    jest.useFakeTimers();
+    mock.timers.enable();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    mock.timers.reset();
     delete globalThis.window;
   });
 
@@ -66,7 +68,7 @@ describe("reloadPage", () => {
 
     reloadPage();
 
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    assert.strictEqual(page.reload.mock.callCount(), 1);
   });
 
   it("holds a reload while the page looks like it is leaving", () => {
@@ -75,12 +77,12 @@ describe("reloadPage", () => {
 
     page.emit("beforeunload");
 
-    expect(isUnloading()).toBe(true);
+    assert.strictEqual(isUnloading(), true);
 
     reloadPage();
 
     // Reloading a page the browser is already leaving is pointless at best.
-    expect(page.reload).not.toHaveBeenCalled();
+    assert.strictEqual(page.reload.mock.callCount(), 0);
   });
 
   it("performs the held reload when the navigation was cancelled", () => {
@@ -93,9 +95,9 @@ describe("reloadPage", () => {
     // The page is still here, so it was a cancelled navigation — the update it
     // asked for is still wanted, and nothing else would ask again until the
     // next rebuild.
-    jest.advanceTimersByTime(1000);
+    mock.timers.tick(1000);
 
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    assert.strictEqual(page.reload.mock.callCount(), 1);
   });
 
   it("drops a held reload once the page really goes", () => {
@@ -105,9 +107,9 @@ describe("reloadPage", () => {
     page.emit("beforeunload");
     reloadPage();
     page.emit("pagehide");
-    jest.advanceTimersByTime(10000);
+    mock.timers.tick(10000);
 
-    expect(page.reload).not.toHaveBeenCalled();
+    assert.strictEqual(page.reload.mock.callCount(), 0);
   });
 
   it("drops a held reload when the page comes back from the cache", () => {
@@ -119,10 +121,10 @@ describe("reloadPage", () => {
     // Restored from the back/forward cache: it is showing its own state again,
     // so a reload held from before the navigation is stale.
     page.emit("pageshow");
-    jest.advanceTimersByTime(10000);
+    mock.timers.tick(10000);
 
-    expect(isUnloading()).toBe(false);
-    expect(page.reload).not.toHaveBeenCalled();
+    assert.strictEqual(isUnloading(), false);
+    assert.strictEqual(page.reload.mock.callCount(), 0);
   });
 
   it("stops blocking updates after the page comes back", () => {
@@ -137,22 +139,22 @@ describe("reloadPage", () => {
 
     reloadPage();
 
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    assert.strictEqual(page.reload.mock.callCount(), 1);
   });
 
   it("reloads an ancestor when this frame has no url of its own", () => {
     const page = fakeWindow("about:");
     const { default: reloadPage } = loadModule();
-    const top = { location: { protocol: "https:", reload: jest.fn() } };
+    const top = { location: { protocol: "https:", reload: mock.fn() } };
 
-    /** @type {EXPECTED_OBJECT} */ (top).parent = top;
+    top.parent = top;
     globalThis.window.parent = top;
 
     reloadPage();
 
     // Reloading `about:blank` would lose the app entirely.
-    expect(page.reload).not.toHaveBeenCalled();
-    expect(top.location.reload).toHaveBeenCalledTimes(1);
+    assert.strictEqual(page.reload.mock.callCount(), 0);
+    assert.strictEqual(top.location.reload.mock.callCount(), 1);
   });
 
   it("settles for this frame when an ancestor cannot be read", () => {
@@ -167,16 +169,16 @@ describe("reloadPage", () => {
 
     reloadPage();
 
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    assert.strictEqual(page.reload.mock.callCount(), 1);
   });
 });
 
 /**
  * Stand in for `BroadcastChannel`, recording each channel it opens.
- * @returns {EXPECTED_OBJECT} the fake class and the channels it opened
+ * @returns {Record<string, unknown>} the fake class and the channels it opened
  */
 function fakeBroadcastChannel() {
-  /** @type {EXPECTED_OBJECT[]} */
+  /** @type {Record<string, unknown>[]} */
   const channels = [];
 
   class FakeBroadcastChannel {
@@ -189,7 +191,7 @@ function fakeBroadcastChannel() {
       channels.push(this);
     }
 
-    /** @param {EXPECTED_OBJECT} data message */
+    /** @param {Record<string, unknown>} data message */
     postMessage(data) {
       this.posted.push(data);
     }
@@ -199,9 +201,7 @@ function fakeBroadcastChannel() {
     }
   }
 
-  globalThis.BroadcastChannel = /** @type {EXPECTED_OBJECT} */ (
-    FakeBroadcastChannel
-  );
+  globalThis.BroadcastChannel = FakeBroadcastChannel;
 
   return { channels };
 }
@@ -220,34 +220,34 @@ describe("a worker asking the page to reload", () => {
 
     reloadPage();
 
-    expect(channels).toHaveLength(1);
-    expect(channels[0].name).toBe("webpack-dev-middleware:reload");
-    expect(channels[0].posted).toStrictEqual(["reload"]);
-    expect(channels[0].closed).toBe(true);
+    assert.strictEqual(channels.length, 1);
+    assert.strictEqual(channels[0].name, "webpack-dev-middleware:reload");
+    assert.deepStrictEqual(channels[0].posted, ["reload"]);
+    assert.strictEqual(channels[0].closed, true);
   });
 
   it("warns once when the browser has no channel to post on", () => {
     delete globalThis.BroadcastChannel;
 
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let reloadPage;
-    /** @type {EXPECTED_OBJECT} */
+    /** @type {Record<string, unknown>} */
     let log;
 
     // One registry, so the logger spied on is the one the module uses.
-    jest.isolateModules(() => {
+    isolateModules(() => {
       ({ log } = require("../client-src/utils/log.js"));
       ({ default: reloadPage } = require("../client-src/utils/reload.js"));
     });
 
-    const warn = jest.spyOn(log, "warn").mockImplementation(() => {});
+    const warn = mock.method(log, "warn", () => {});
 
     reloadPage();
     reloadPage();
 
-    expect(warn).toHaveBeenCalledTimes(1);
+    assert.strictEqual(warn.mock.callCount(), 1);
 
-    warn.mockRestore();
+    warn.mock.restore();
   });
 
   it("reloads the page when a worker asks and the page reloads on updates", () => {
@@ -258,8 +258,8 @@ describe("a worker asking the page to reload", () => {
     listenForWorkerReloads(() => true);
     channels[0].onmessage({ data: "reload" });
 
-    expect(channels[0].name).toBe("webpack-dev-middleware:reload");
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    assert.strictEqual(channels[0].name, "webpack-dev-middleware:reload");
+    assert.strictEqual(page.reload.mock.callCount(), 1);
   });
 
   it("leaves the page alone when its client never reloads", () => {
@@ -270,7 +270,7 @@ describe("a worker asking the page to reload", () => {
     listenForWorkerReloads(() => false);
     channels[0].onmessage({ data: "reload" });
 
-    expect(page.reload).not.toHaveBeenCalled();
+    assert.strictEqual(page.reload.mock.callCount(), 0);
   });
 
   it("ignores messages that are not a reload", () => {
@@ -281,7 +281,7 @@ describe("a worker asking the page to reload", () => {
     listenForWorkerReloads(() => true);
     channels[0].onmessage({ data: "something else" });
 
-    expect(page.reload).not.toHaveBeenCalled();
+    assert.strictEqual(page.reload.mock.callCount(), 0);
   });
 
   it("listens once however many clients the page runs", () => {
@@ -291,7 +291,7 @@ describe("a worker asking the page to reload", () => {
     loadModule().listenForWorkerReloads(() => true);
     loadModule().listenForWorkerReloads(() => true);
 
-    expect(channels).toHaveLength(1);
+    assert.strictEqual(channels.length, 1);
   });
 
   it("reloads when a later client would, though the first would not", () => {
@@ -302,13 +302,13 @@ describe("a worker asking the page to reload", () => {
     loadModule().listenForWorkerReloads(() => true);
     channels[0].onmessage({ data: "reload" });
 
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    assert.strictEqual(page.reload.mock.callCount(), 1);
   });
 
   it("does nothing without a channel to listen on", () => {
     fakeWindow();
     delete globalThis.BroadcastChannel;
 
-    expect(() => loadModule().listenForWorkerReloads(() => true)).not.toThrow();
+    assert.doesNotThrow(() => loadModule().listenForWorkerReloads(() => true));
   });
 });

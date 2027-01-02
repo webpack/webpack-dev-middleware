@@ -214,7 +214,7 @@ async function clickInFrame(page, frame, selector) {
  * Tear a test's browser and hot-app down; a rejected browser.close() must
  * not leak the watcher, the server, and the temp dir behind it.
  * @param {import("puppeteer").Browser=} browser browser
- * @param {EXPECTED_ANY=} app hot app
+ * @param {Record<string, unknown>=} app hot app
  * @returns {Promise<{ browser: undefined, app: undefined }>} cleared slots
  */
 async function closeE2e(browser, app) {
@@ -237,9 +237,6 @@ async function closeE2e(browser, app) {
 
   return { browser: undefined, app: undefined };
 }
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 module.exports = {
   CARD_ID,

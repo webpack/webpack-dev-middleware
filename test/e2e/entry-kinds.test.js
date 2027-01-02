@@ -1,9 +1,10 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import { closeE2e } from "../helpers/e2e";
 import createEntryApp from "../helpers/entry-app";
 import runBrowser from "../helpers/run-browser";
 import webpackSince from "../helpers/webpack-since";
-
-jest.setTimeout(400000);
 
 const ENDPOINT = "/__webpack_hmr";
 
@@ -163,14 +164,14 @@ describe("hot for each kind of entry point (browser)", () => {
       await waitForApp(browserPage, "v1");
       await settle();
 
-      expect(connections.count() - before).toBe(1);
+      assert.strictEqual(connections.count() - before, 1);
     }
 
     await plantMarker(browserPage);
     app.edit("app.js", script("v2"));
     await waitForApp(browserPage, "v2");
 
-    expect(await notReloaded(browserPage)).toBe(true);
+    assert.strictEqual(await notReloaded(browserPage), true);
   });
 
   it("runs one client in a page for a script depending on a stylesheet", async () => {
@@ -197,7 +198,7 @@ describe("hot for each kind of entry point (browser)", () => {
     await waitForColor(browserPage, RED);
     await settle();
 
-    expect(connections.count()).toBe(1);
+    assert.strictEqual(connections.count(), 1);
 
     app.edit("style.css", `body { color: ${GREEN}; }`);
     await waitForColor(browserPage, GREEN);
@@ -207,7 +208,7 @@ describe("hot for each kind of entry point (browser)", () => {
     app.edit("app.js", script("v2"));
     await waitForApp(browserPage, "v2");
 
-    expect(await notReloaded(browserPage)).toBe(true);
+    assert.strictEqual(await notReloaded(browserPage), true);
   });
 
   it("brings an update to the page `output.html` makes for a script depending on a script", async () => {
@@ -236,7 +237,7 @@ describe("hot for each kind of entry point (browser)", () => {
     await waitForTitle(browserPage, "v1");
     await settle();
 
-    expect(connections.count()).toBe(1);
+    assert.strictEqual(connections.count(), 1);
 
     app.edit("shared.js", shared("v2"));
     await waitForTitle(browserPage, "v2");
@@ -259,13 +260,13 @@ describe("hot for each kind of entry point (browser)", () => {
     await waitForApp(browserPage, "v1");
     await settle();
 
-    expect(connections.count()).toBe(1);
+    assert.strictEqual(connections.count(), 1);
 
     await plantMarker(browserPage);
     app.edit("app.js", script("v2", true));
     await waitForApp(browserPage, "v2");
 
-    expect(await notReloaded(browserPage)).toBe(true);
+    assert.strictEqual(await notReloaded(browserPage), true);
   });
 
   it("updates a stylesheet a page's script imports in place", async () => {
@@ -284,13 +285,13 @@ describe("hot for each kind of entry point (browser)", () => {
     await waitForColor(browserPage, RED);
     await settle();
 
-    expect(connections.count()).toBe(1);
+    assert.strictEqual(connections.count(), 1);
 
     await plantMarker(browserPage);
     app.edit("style.css", `body { color: ${GREEN}; }`);
     await waitForColor(browserPage, GREEN);
 
-    expect(await notReloaded(browserPage)).toBe(true);
+    assert.strictEqual(await notReloaded(browserPage), true);
   });
 
   it("runs one client in a page for a script depending on a script, and updates both", async () => {
@@ -315,13 +316,13 @@ describe("hot for each kind of entry point (browser)", () => {
     await waitForApp(browserPage, "a-v1");
     await settle();
 
-    expect(connections.count()).toBe(1);
+    assert.strictEqual(connections.count(), 1);
 
     await plantMarker(browserPage);
     app.edit("app.js", appScript("v2"));
     await waitForApp(browserPage, "a-v2");
 
-    expect(await notReloaded(browserPage)).toBe(true);
+    assert.strictEqual(await notReloaded(browserPage), true);
 
     // An entry point's own module has nothing above it to accept it, so a
     // change to it is a reload.
@@ -346,13 +347,13 @@ describe("hot for each kind of entry point (browser)", () => {
       await waitForApp(browserPage, "v1");
       await settle();
 
-      expect(connections.count()).toBe(1);
+      assert.strictEqual(connections.count(), 1);
 
       await plantMarker(browserPage);
       app.edit("app.js", script("v2"));
       await waitForApp(browserPage, "v2");
 
-      expect(await notReloaded(browserPage)).toBe(true);
+      assert.strictEqual(await notReloaded(browserPage), true);
 
       app.edit(
         "index.html",
@@ -379,7 +380,7 @@ describe("hot for each kind of entry point (browser)", () => {
       await waitForApp(browserPage, "v1");
       await settle();
 
-      expect(connections.count()).toBe(1);
+      assert.strictEqual(connections.count(), 1);
 
       app.edit("index.html", inline("v2"));
       await waitForApp(browserPage, "v2");
@@ -407,7 +408,7 @@ describe("hot for each kind of entry point (browser)", () => {
       await waitForColor(browserPage, RED);
       await settle();
 
-      expect(connections.count()).toBe(1);
+      assert.strictEqual(connections.count(), 1);
 
       app.edit("style.css", `body { color: ${GREEN}; }`);
       await waitForColor(browserPage, GREEN);
@@ -418,7 +419,7 @@ describe("hot for each kind of entry point (browser)", () => {
       app.edit("app.js", script("v2"));
       await waitForApp(browserPage, "v2");
 
-      expect(await notReloaded(browserPage)).toBe(true);
+      assert.strictEqual(await notReloaded(browserPage), true);
     });
 
     it("runs one client in the page `output.html` makes for a script and a stylesheet", async () => {
@@ -439,7 +440,7 @@ describe("hot for each kind of entry point (browser)", () => {
       await waitForColor(browserPage, RED);
       await settle();
 
-      expect(connections.count()).toBe(1);
+      assert.strictEqual(connections.count(), 1);
 
       await plantMarker(browserPage);
       app.edit("style.css", `body { color: ${GREEN}; }`);

@@ -1,14 +1,14 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { afterEach, describe, it } from "node:test";
 
 import express from "express";
 import webpack from "webpack";
 
 import middleware from "../../src";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 const CLIENT_ENTRY = require.resolve("../../client-src/index.js");
 
@@ -37,7 +37,7 @@ function workerApp(text) {
 /**
  * Build and serve a `webworker` compilation, plus a page that starts it.
  * @param {{ transport?: ("sse" | "ws"), bare?: boolean }=} options options
- * @returns {Promise<EXPECTED_ANY>} the running app
+ * @returns {Promise<Record<string, unknown>>} the running app
  */
 async function createWorkerApp({ transport = "sse", bare = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wdm-worker-"));
@@ -70,7 +70,7 @@ async function createWorkerApp({ transport = "sse", bare = false } = {}) {
     hot: { transport, token: WORKER_TOKEN },
   });
 
-  /** @type {((stats: EXPECTED_ANY) => void)[]} */
+  /** @type {((stats: import("webpack").Stats) => void)[]} */
   const buildWaiters = [];
 
   compiler.hooks.done.tap("wdm-e2e-worker", (stats) => {
@@ -104,7 +104,7 @@ async function createWorkerApp({ transport = "sse", bare = false } = {}) {
     instance.waitUntilValid(resolve);
   });
 
-  const httpServer = /** @type {EXPECTED_ANY} */ (server);
+  const httpServer = server;
 
   if (transport === "ws") {
     instance.attach(httpServer);
@@ -117,7 +117,7 @@ async function createWorkerApp({ transport = "sse", bare = false } = {}) {
     },
 
     /**
-     * @returns {Promise<EXPECTED_ANY>} the stats of the next build to finish
+     * @returns {Promise<import("webpack").Stats>} the stats of the next build to finish
      */
     nextBuild() {
       return new Promise((resolve) => {
@@ -165,14 +165,11 @@ async function createWorkerApp({ transport = "sse", bare = false } = {}) {
   };
 }
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 /**
  * @param {import("puppeteer").Page} page page
  * @param {number} count how many messages to wait for
  * @param {number=} timeout how long to wait
- * @returns {Promise<EXPECTED_ANY[]>} what the worker has sent
+ * @returns {Promise<Record<string, unknown>[]>} what the worker has sent
  */
 async function waitForMessages(page, count, timeout = 30000) {
   try {
@@ -233,13 +230,15 @@ describe("the client inside a web worker", () => {
   // worker's console relayed out — which needs a module ahead of the client
   // in the entry, since the client has already logged by the time the app's
   // own code runs.
-  jest.retryTimes(3, { logErrorsBeforeRetry: true });
-
   let app;
   let browser;
   let page;
 
-  afterEach(async () => {
+  /**
+   * Closes what a test opened
+   * @returns {Promise<void>}
+   */
+  async function cleanup() {
     if (browser) {
       await browser.close();
       browser = undefined;
@@ -248,7 +247,30 @@ describe("the client inside a web worker", () => {
       await app.close();
       app = undefined;
     }
-  });
+  }
+
+  afterEach(cleanup);
+
+  /**
+   * `node:test` cannot run a failed test again.
+   * @param {() => Promise<void>} run test body
+   * @param {number=} retries how many more times to try
+   * @returns {Promise<void>} resolved once the body has passed
+   */
+  async function retry(run, retries = 3) {
+    try {
+      await run();
+    } catch (error) {
+      if (retries === 0) {
+        throw error;
+      }
+
+      // eslint-disable-next-line no-console
+      console.error(error);
+      await cleanup();
+      await retry(run, retries - 1);
+    }
+  }
 
   /**
    * Start the worker, edit its source, and report what it sent and whether it
@@ -289,26 +311,29 @@ describe("the client inside a web worker", () => {
     };
   }
 
-  it("connects over Server-Sent Events and applies an update in place", async () => {
-    const { values, sameWorker } = await runUpdate("sse");
+  it("connects over Server-Sent Events and applies an update in place", () =>
+    retry(async () => {
+      const { values, sameWorker } = await runUpdate("sse");
 
-    expect(values).toStrictEqual(["v1", "v2"]);
-    expect(sameWorker).toBe(true);
-  });
+      assert.deepStrictEqual(values, ["v1", "v2"]);
+      assert.strictEqual(sameWorker, true);
+    }));
 
-  it("connects over WebSocket and applies an update in place", async () => {
-    const { values, sameWorker } = await runUpdate("ws");
+  it("connects over WebSocket and applies an update in place", () =>
+    retry(async () => {
+      const { values, sameWorker } = await runUpdate("ws");
 
-    expect(values).toStrictEqual(["v1", "v2"]);
-    expect(sameWorker).toBe(true);
-  });
+      assert.deepStrictEqual(values, ["v1", "v2"]);
+      assert.strictEqual(sameWorker, true);
+    }));
 
-  it("works with nothing in the configuration but the middleware", async () => {
-    // No client entry, no `HotModuleReplacementPlugin` — the whole of what
-    // this worker's author did was enable `hot`.
-    const { values, sameWorker } = await runUpdate("sse", true);
+  it("works with nothing in the configuration but the middleware", () =>
+    retry(async () => {
+      // No client entry, no `HotModuleReplacementPlugin` — the whole of what
+      // this worker's author did was enable `hot`.
+      const { values, sameWorker } = await runUpdate("sse", true);
 
-    expect(values).toStrictEqual(["v1", "v2"]);
-    expect(sameWorker).toBe(true);
-  });
+      assert.deepStrictEqual(values, ["v1", "v2"]);
+      assert.strictEqual(sameWorker, true);
+    }));
 });
