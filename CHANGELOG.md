@@ -1,5 +1,11 @@
 # Changelog
 
+## 9.0.0
+
+### Major Changes
+
+- Build the types with TypeScript 7.1. `Options`, `API`, `Context` and the other types are now imported from `webpack-dev-middleware/types/middleware` instead of the entry point (`middleware.Options`), and are exact types or `unknown` where they were `any`. (by [@alexander-akait](https://github.com/alexander-akait) in [#2574](https://github.com/webpack/webpack-dev-middleware/pull/2574))
+
 ## 8.10.1
 
 ### Patch Changes
