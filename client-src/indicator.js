@@ -9,9 +9,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // Circumference of the progress ring (r = 6).
 const RING_LENGTH = 2 * Math.PI * 6;
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 /**
  * @typedef {"circular" | "linear"} IndicatorType
  */
@@ -25,10 +22,10 @@ const RING_LENGTH = 2 * Math.PI * 6;
  * @property {SVGSVGElement | null} ring progress ring (determinate mode)
  * @property {SVGCircleElement | null} ringValue ring value circle
  * @property {HTMLElement | null} bar filled part of the linear indicator
- * @property {EXPECTED_ANY} barAnimation the bar's sweep, when one is running
- * @property {EXPECTED_ANY[]} animations every running animation, so motion can be stopped on request
- * @property {EXPECTED_ANY} motionListener what watches for motion being declined mid-build
- * @property {EXPECTED_ANY} motionMediaQuery the query that listener sits on, which is the only object it can be removed from
+ * @property {Animation | null} barAnimation the bar's sweep, when one is running
+ * @property {Animation[]} animations every running animation, so motion can be stopped on request
+ * @property {(() => void) | null} motionListener what watches for motion being declined mid-build
+ * @property {MediaQueryList | null} motionMediaQuery the query that listener sits on, which is the only object it can be removed from
  * @property {Record<string, true>} building sources with a build in progress — the badge hides only when every source finished
  */
 
@@ -64,7 +61,10 @@ const state = (() => {
     return createIndicatorState();
   }
 
-  const holder = /** @type {EXPECTED_ANY} */ (window);
+  const holder =
+    /** @type {Window & { [INDICATOR_STATE_KEY]?: IndicatorState & Record<string, unknown> }} */ (
+      window
+    );
 
   if (!holder[INDICATOR_STATE_KEY]) {
     holder[INDICATOR_STATE_KEY] = createIndicatorState();
@@ -84,7 +84,7 @@ const state = (() => {
 })();
 
 /**
- * @returns {EXPECTED_ANY} the reduced-motion query, or null where there is none
+ * @returns {MediaQueryList | null} the reduced-motion query, or null where there is none
  */
 function motionQuery() {
   /* istanbul ignore next -- @preserve */
@@ -146,10 +146,10 @@ function declineMotion() {
  * Start a looping animation, unless the viewer asked not to see motion — and
  * stop it if they ask while it is running. Every animation started this way is
  * tracked, so `hide` can stop them and drop the listener with them.
- * @param {EXPECTED_ANY} element what to animate
- * @param {EXPECTED_ANY} keyframes keyframes
- * @param {EXPECTED_ANY} options animation options
- * @returns {EXPECTED_ANY} the animation, or null when none was started
+ * @param {Element} element what to animate
+ * @param {Keyframe[]} keyframes keyframes
+ * @param {KeyframeAnimationOptions} options animation options
+ * @returns {Animation | null} the animation, or null when none was started
  */
 function animate(element, keyframes, options) {
   const query = motionQuery();
@@ -183,12 +183,13 @@ function animate(element, keyframes, options) {
 }
 
 /**
- * @param {EXPECTED_ANY} element element
+ * @param {HTMLElement | SVGElement} element element
  * @param {Record<string, string | number>} style style map
  */
 function applyStyle(element, style) {
   for (const key of Object.keys(style)) {
-    element.style[key] = style[key];
+    /** @type {Record<string, string | number>} */
+    (/** @type {unknown} */ (element.style))[key] = style[key];
   }
 }
 

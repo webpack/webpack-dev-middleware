@@ -1,5 +1,7 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 
 const ENTRY = pathToFileURL(path.resolve(__dirname, "../src/index.js")).href;
@@ -20,16 +22,17 @@ describe("ES module exports", () => {
       );
     `;
 
-    expect(
+    assert.deepStrictEqual(
       JSON.parse(
         execFileSync(process.execPath, ["--input-type=module", "-e", script], {
           encoding: "utf8",
         }),
       ),
-    ).toEqual({
-      hapiWrapper: "function",
-      koaWrapper: "function",
-      honoWrapper: "function",
-    });
+      {
+        hapiWrapper: "function",
+        koaWrapper: "function",
+        honoWrapper: "function",
+      },
+    );
   });
 });

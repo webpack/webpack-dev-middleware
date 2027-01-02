@@ -1,11 +1,10 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { before, describe, it } from "node:test";
 
 import * as acorn from "acorn";
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 const ROOT = path.resolve(__dirname, "..");
 const CLIENT_SRC = path.resolve(ROOT, "client-src");
@@ -97,10 +96,10 @@ function listScripts(directory) {
 
 /**
  * @param {acorn.Node} ast parsed program
- * @param {(node: EXPECTED_ANY) => void} callback called for every node
+ * @param {(node: Record<string, unknown>) => void} callback called for every node
  */
 function walk(ast, callback) {
-  /** @param {EXPECTED_ANY} node node */
+  /** @param {Record<string, unknown>} node node */
   const visit = (node) => {
     if (!node || typeof node.type !== "string") {
       return;
@@ -235,21 +234,22 @@ describe("client-src", () => {
   /** @type {Record<string, string>} */
   let compiled;
 
-  beforeAll(() => {
+  before(() => {
     compiled = compile(scripts);
   });
 
   it("has scripts to check", () => {
-    expect(scripts.length).toBeGreaterThan(0);
+    assert.ok(scripts.length > 0);
   });
 
   // The client runs in whatever browser the user's app runs in, so what
   // `babel.config.js` emits for it has to stay ES5 — a single ES6 token is a
   // syntax error that takes the whole bundle down, not a broken feature.
-  it.each(scripts.map((file) => [path.relative(ROOT, file), file]))(
-    "compiles %s to ES5",
-    (_name, file) => {
-      expect(findNonES5(compiled[file])).toEqual([]);
-    },
-  );
+  for (const file of scripts) {
+    const name = path.relative(ROOT, file);
+
+    it(`compiles ${name} to ES5`, () => {
+      assert.deepStrictEqual(findNonES5(compiled[file]), []);
+    });
+  }
 });

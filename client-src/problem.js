@@ -9,9 +9,6 @@
 // Compiled to an ES5 baseline like the rest of the browser runtime, so
 // nothing here is newer than that.
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 /**
  * One of webpack's errors or warnings, as `stats.toJson()` reports it. Only
  * the fields that say something about where and what; anything else on a
@@ -21,7 +18,7 @@
  * @property {string=} moduleName the module's request, loaders and all
  * @property {string=} loc line and column within the module
  * @property {string=} message what went wrong
- * @property {(string[] | EXPECTED_ANY)=} stack frames webpack attached, when it did
+ * @property {unknown=} stack frames webpack attached, when it did
  */
 
 /**

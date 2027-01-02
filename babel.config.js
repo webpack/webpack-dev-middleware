@@ -52,7 +52,7 @@ function useES5Logger() {
 module.exports = (api) => {
   api.assertVersion(MIN_BABEL_VERSION);
 
-  // Jest transforms the sources too — there everything, the client included,
+  // The tests transform the sources too — there everything, the client included,
   // has to be CommonJS for the node.js running the tests.
   if (api.env("test")) {
     return {

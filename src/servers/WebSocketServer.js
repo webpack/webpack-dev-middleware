@@ -2,7 +2,7 @@
 /** @import { Duplex } from "node:stream" */
 /** @import { WebSocket } from "ws" */
 /** @typedef {typeof import("ws").WebSocketServer} WsServerConstructor */
-/** @import { Logger, ClientStream, CorsOption } from "../hot.js" */
+/** @import { Logger, ClientStream, CorsOption, PassedOptions } from "../hot.js" */
 
 const {
   CORS_LOCAL_ORIGINS,
@@ -45,14 +45,15 @@ function requireWsServer() {
  * @param {number} options.heartbeat heartbeat interval in milliseconds
  * @param {CorsOption=} options.cors which origins may connect, the local ones by default
  * @param {(string | false)=} options.token the token the endpoint requires, or false for none
- * @param {Record<string, EXPECTED_ANY>=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
+ * @param {PassedOptions=} options.ws options for the `ws` server; a `port` or a `server` gives it one of its own
  * @param {Logger} logger logger
  * @returns {ClientStream} client stream
  */
 function createWebSocketStream(
-  { path, heartbeat, cors, token = false, ws = {} },
+  { path, heartbeat, cors, token = false, ws: wsOptions = {} },
   logger,
 ) {
+  const ws = /** @type {Record<string, unknown>} */ (wsOptions);
   const WebSocketServerImplementation = requireWsServer();
   const corsGrant = resolveCors(cors ?? HOT_DEFAULT_CORS_WS);
   // A `port` or a `server` is `ws` listening for itself rather than answering
@@ -347,9 +348,5 @@ function createWebSocketStream(
   };
 }
 
-module.exports = createWebSocketStream;
 module.exports.WS_DEFAULT_HEARTBEAT = WS_DEFAULT_HEARTBEAT;
 module.exports.createWebSocketStream = createWebSocketStream;
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */

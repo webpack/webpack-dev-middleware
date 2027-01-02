@@ -1,24 +1,29 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
-import ts from "typescript";
+import { describe, it } from "node:test";
 
 describe("wrapper types", () => {
   it("exposes each wrapper's middleware API and preserves request/response types", () => {
-    const program = ts.createProgram(
-      [path.resolve(__dirname, "fixtures/types/wrappers.cts")],
-      {
-        strict: true,
-        noEmit: true,
-        skipLibCheck: true,
-        module: ts.ModuleKind.NodeNext,
-        moduleResolution: ts.ModuleResolutionKind.NodeNext,
-        types: ["node"],
-      },
+    const { error, status, stderr, stdout } = spawnSync(
+      process.execPath,
+      [
+        path.resolve(__dirname, "../node_modules/typescript/bin/tsc"),
+        "--ignoreConfig",
+        "--strict",
+        "--noEmit",
+        "--skipLibCheck",
+        "--module",
+        "nodenext",
+        "--types",
+        "node",
+        path.resolve(__dirname, "fixtures/types/wrappers.cts"),
+      ],
+      { encoding: "utf8" },
     );
-    const diagnostics = ts.getPreEmitDiagnostics(program);
-    expect(
-      diagnostics.map((diagnostic) =>
-        ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-      ),
-    ).toEqual([]);
+
+    assert.ifError(error);
+    assert.strictEqual(stdout, "");
+    assert.strictEqual(status, 0, stderr);
   });
 });

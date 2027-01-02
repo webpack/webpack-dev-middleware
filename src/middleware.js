@@ -33,10 +33,289 @@ const {
   setStatusCode,
 } = require("./utils");
 
-/** @import { ReadStream, Stats as FSStats } from "fs" */
-/** @import { Compiler, Stats, MultiStats } from "webpack" */
-/** @import { IncomingMessage, ServerResponse, NormalizedHeaders, OutputFileSystem } from "./index.js" */
+/** @import { Stats as FSStats } from "fs" */
 /** @import { Range } from "./utils.js" */
+
+// Published as part of `types/`, which an `@import` would leave out.
+/* eslint-disable webpack/prefer-import-tag */
+/** @typedef {import("schema-utils/declarations/validate").Schema} Schema */
+/** @typedef {import("webpack").Compiler} Compiler */
+/** @typedef {import("webpack").MultiCompiler} MultiCompiler */
+/** @typedef {import("webpack").Compilation} Compilation */
+/** @typedef {import("webpack").Configuration} Configuration */
+/** @typedef {import("webpack").Stats} Stats */
+/** @typedef {import("webpack").MultiStats} MultiStats */
+/** @typedef {import("fs").ReadStream} ReadStream */
+/** @typedef {import("stream").Readable} Readable */
+/** @typedef {import("./hot").HotOptions} HotOptions */
+/** @typedef {import("./hot").HotInstance} HotInstance */
+/** @typedef {import("./utils").MimeTypes} MimeTypes */
+/* eslint-enable webpack/prefer-import-tag */
+
+/**
+ * @typedef {object} ExtendedServerResponse
+ * @property {{ webpack?: { devMiddleware?: Context<IncomingMessage, ServerResponse> } }=} locals locals
+ */
+
+// Published as part of `types/`, which an `@import` would leave out.
+// eslint-disable-next-line webpack/prefer-import-tag
+/** @typedef {import("http").IncomingMessage} IncomingMessage */
+/** @typedef {import("http").ServerResponse & ExtendedServerResponse} ServerResponse */
+
+/**
+ * @callback NextFunction
+ * @param {unknown=} err error
+ * @returns {void}
+ */
+
+/** @typedef {NonNullable<Configuration["watchOptions"]>} WatchOptions */
+/** @typedef {Compiler["watching"]} Watching */
+/** @typedef {ReturnType<MultiCompiler["watch"]>} MultiWatching */
+/** @typedef {import("webpack").OutputFileSystem & { createReadStream?: typeof import("fs").createReadStream, statSync: typeof import("fs").statSync, readFileSync: typeof import("fs").readFileSync }} OutputFileSystem */
+/** @typedef {ReturnType<Compiler["getInfrastructureLogger"]>} Logger */
+
+/**
+ * @callback Callback
+ * @param {(Stats | MultiStats)=} stats
+ * @returns {void}
+ */
+
+/**
+ * @typedef {object} ResponseData
+ * @property {Buffer | Readable} data data
+ * @property {number} byteLength byte length
+ */
+
+/**
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @callback ModifyResponseData
+ * @param {RequestInternal} req req
+ * @param {ResponseInternal} res res
+ * @param {Buffer | Readable} data the body: a `Buffer`, a `ReadStream` of the file or of one range of it, or for more than one range a `Readable` of the `multipart/byteranges` body
+ * @param {number} byteLength byte length
+ * @returns {ResponseData}
+ */
+
+/**
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @typedef {object} Context
+ * @property {boolean} state state
+ * @property {Stats | MultiStats | undefined} stats stats
+ * @property {Callback[]} callbacks callbacks
+ * @property {NormalizedOptions<RequestInternal, ResponseInternal>} options options, with `cache` and `mime` filled in
+ * @property {Compiler | MultiCompiler} compiler compiler
+ * @property {Watching | MultiWatching} watching watching
+ * @property {Logger} logger logger
+ * @property {OutputFileSystem} outputFileSystem output file system
+ * @property {HotInstance=} hot hot module replacement instance
+ * @property {MimeTypes} mimeTypes extension to media type, for this instance
+ */
+
+/**
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @typedef {WithoutUndefined<Context<RequestInternal, ResponseInternal>, "watching">} FilledContext
+ */
+
+/** @typedef {Record<string, string | number> | { key: string, value: number | string }[]} NormalizedHeaders */
+
+/**
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @typedef {NormalizedHeaders | ((req: RequestInternal, res: ResponseInternal, context: Context<RequestInternal, ResponseInternal>) => void | undefined | NormalizedHeaders) | undefined} Headers
+ */
+
+/**
+ * @typedef {object} CacheOptions
+ * @property {("weak" | "strong")=} etag generate an `ETag` header, weak or strong
+ * @property {boolean=} lastModified generate a `Last-Modified` header from the file system's value
+ * @property {(boolean | number | string | { maxAge?: number, immutable?: boolean })=} control set a `Cache-Control` header
+ * @property {boolean=} immutable send `Cache-Control: public, max-age=31536000, immutable` for an asset with a hash in its name
+ */
+
+/**
+ * The options as everything below the entry point sees them: the legacy flat
+ * spellings have been folded in, so `cache` and `mime` are always objects.
+ * @template {IncomingMessage} [RequestInternal = IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal = ServerResponse]
+ * @typedef {Options<RequestInternal, ResponseInternal> & { cache: CacheOptions, mime: MimeOptions }} NormalizedOptions
+ */
+
+/**
+ * @typedef {object} MimeOptions
+ * @property {{ [key: string]: string }=} types register custom media types or extension mappings
+ * @property {string=} default the media type to fall back on when the content type cannot be determined
+ */
+
+/**
+ * @template {IncomingMessage} [RequestInternal = IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal = ServerResponse]
+ * @typedef {object} Options
+ * @property {CacheOptions=} cache how responses are cached
+ * @property {MimeOptions=} mime how a file's media type is decided
+ * @property {{ [key: string]: string }=} mimeTypes deprecated, use `mime.types`
+ * @property {(string | undefined)=} mimeTypeDefault deprecated, use `mime.default`
+ * @property {(boolean | ((targetPath: string) => boolean))=} writeToDisk write to disk
+ * @property {string[]=} methods methods
+ * @property {Headers<RequestInternal, ResponseInternal>=} headers headers
+ * @property {NonNullable<Configuration["output"]>["publicPath"]=} publicPath public path
+ * @property {Configuration["stats"]=} stats stats
+ * @property {boolean=} serverSideRender is server side render
+ * @property {OutputFileSystem=} outputFileSystem output file system
+ * @property {(boolean | string)=} index index
+ * @property {ModifyResponseData<RequestInternal, ResponseInternal>=} modifyResponseData modify response data
+ * @property {("weak" | "strong")=} etag deprecated, use `cache.etag`
+ * @property {boolean=} lastModified deprecated, use `cache.lastModified`
+ * @property {(boolean | number | string | { maxAge?: number, immutable?: boolean })=} cacheControl deprecated, use `cache.control`
+ * @property {boolean=} cacheImmutable deprecated, use `cache.immutable`
+ * @property {boolean=} forwardError forward error to next middleware
+ * @property {(boolean | HotOptions)=} hot enable hot module replacement
+ */
+
+/**
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @callback Middleware
+ * @param {RequestInternal} req request
+ * @param {ResponseInternal} res response
+ * @param {NextFunction} next next function
+ * @returns {Promise<void>}
+ */
+
+/**
+ * @callback GetFilenameFromUrl
+ * @param {string} url request URL
+ * @returns {Promise<FilenameWithExtra | undefined>} a filename with additional information, or `undefined` if nothing is found
+ */
+
+/**
+ * @callback WaitUntilValid
+ * @param {Callback} callback
+ * @returns {void}
+ */
+
+/**
+ * @callback Invalidate
+ * @param {Callback} callback
+ * @returns {void}
+ */
+
+/**
+ * @callback Attach
+ * @param {import("node:http").Server} server HTTP server the `hot.transport: "ws"` endpoint answers upgrades on
+ * @returns {void}
+ */
+
+/**
+ * @callback HandleUpgrade
+ * @param {IncomingMessage} req the request being upgraded
+ * @param {import("node:stream").Duplex} socket the request's socket
+ * @param {Buffer} head the first packet of the upgraded stream
+ * @returns {boolean} true when the endpoint answered the upgrade, false when the request was not its own — or `hot` is off, or the transport answers no upgrades
+ */
+
+/**
+ * @callback Publish
+ * @param {import("./hot").Payload | import("./hot").CustomPayload} payload the payload to publish
+ * @param {unknown=} client a client `onConnect` handed over, to publish to it alone; every client when left out
+ * @returns {void}
+ */
+
+/**
+ * @deprecated Use `publish(payload, client)` instead.
+ * @callback PublishTo
+ * @param {unknown} client a client `onConnect` handed over
+ * @param {import("./hot").Payload | import("./hot").CustomPayload} payload the payload to publish to it
+ * @returns {void}
+ */
+
+/** @typedef {HotInstance["onConnect"]} OnConnect called with each client once it has joined, and the request it joined with, before anything is published to it */
+
+/**
+ * @callback Close
+ * @param {(err: Error | null | undefined) => void} callback
+ * @returns {void}
+ */
+
+/**
+ * @template {IncomingMessage} RequestInternal
+ * @template {ServerResponse} ResponseInternal
+ * @typedef {object} AdditionalMethods
+ * @property {GetFilenameFromUrl} getFilenameFromUrl get filename from url
+ * @property {WaitUntilValid} waitUntilValid wait until valid
+ * @property {Invalidate} invalidate invalidate
+ * @property {Attach} attach answer WebSocket upgrades on this server
+ * @property {HandleUpgrade} handleUpgrade answer one WebSocket upgrade, for a server that owns its own `upgrade` event
+ * @property {OnConnect} onConnect called with each client that joins, and the request it joined with
+ * @property {Publish} publish put a payload of your own on the hot stream, for every client or, given one, for that client alone — a no-op when `hot` is off
+ * @property {PublishTo} publishTo deprecated, use `publish(payload, client)` — put a payload on the hot stream for one client
+ * @property {(string | false | undefined)=} token the secret the hot endpoint's client is given, for a client of your own to put on the url; false when there is none, undefined when `hot` is off
+ * @property {Close} close close
+ * @property {Context<RequestInternal, ResponseInternal>} context context
+ */
+
+/**
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @typedef {Middleware<RequestInternal, ResponseInternal> & AdditionalMethods<RequestInternal, ResponseInternal>} API
+ */
+
+/**
+ * @template T
+ * @template {keyof T} K
+ * @typedef {Omit<T, K> & Partial<T>} WithOptional
+ */
+
+/**
+ * @template T
+ * @template {keyof T} K
+ * @typedef {T & { [P in K]: NonNullable<T[P]> }} WithoutUndefined
+ */
+
+/** @typedef {Configuration["stats"]} StatsOptions */
+/** @typedef {{ children: Configuration["stats"][] }} MultiStatsOptions */
+/** @typedef {Exclude<Configuration["stats"], boolean | string | undefined>} StatsObjectOptions */
+
+/**
+ * What `koaWrapper` and `honoWrapper` return. The context is the framework's own, which neither
+ * declares.
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @typedef {((ctx: unknown, next: () => unknown) => Promise<Response | void>) & { devMiddleware: API<RequestInternal, ResponseInternal> }} WrappedMiddleware
+ */
+
+/**
+ * What is used of a Hono context.
+ * @template {IncomingMessage} [RequestInternal=IncomingMessage]
+ * @template {ServerResponse} [ResponseInternal=ServerResponse]
+ * @typedef {object} HonoContext
+ * @property {{ outgoing?: ServerResponse }=} env bindings of the server, the Node.js response among them
+ * @property {(data: unknown, status: number) => Response} body respond with a body
+ * @property {(data: unknown) => Response} json respond with JSON
+ * @property {(status: number) => void} status set the status
+ * @property {(name: string, value: unknown) => void} set set a variable
+ * @property {RequestInternal & import("./utils").ExpectedIncomingMessage & { header: { (): Record<string, string>, (name: string): string | undefined } }} req request
+ * @property {ResponseInternal & import("./utils").ExpectedServerResponse & { headers: globalThis.Headers, status: number }} res response
+ */
+
+/**
+ * @template S
+ * @template O
+ * @typedef {object} HapiPluginBase
+ * @property {(server: S, options: O) => void | Promise<void>} register register
+ */
+
+/**
+ * @template S
+ * @template O
+ * @typedef {HapiPluginBase<S, O> & { pkg: { name: string }, multiple: boolean }} HapiPlugin
+ */
+
+/**
+ * @typedef {Options & { compiler: Compiler | MultiCompiler }} HapiOptions
+ */
 
 /**
  * @param {unknown} value a body
@@ -436,7 +715,7 @@ const memoizedResolvePath = memorize(
 /**
  * @template {IncomingMessage} Request
  * @template {ServerResponse} Response
- * @param {import("./index.js").FilledContext<Request, Response>} context context
+ * @param {FilledContext<Request, Response>} context context
  * @param {string} url url
  * @returns {Promise<FilenameWithExtra | undefined>} result of get filename from url
  */
@@ -622,14 +901,14 @@ const MAX_RANGES = 200;
  * @template {ServerResponse} Response
  * @typedef {object} SendErrorOptions send error options
  * @property {Record<string, number | string | string[] | undefined>=} headers headers
- * @property {import("./index").ModifyResponseData<Request, Response>=} modifyResponseData modify response data callback
+ * @property {ModifyResponseData<Request, Response>=} modifyResponseData modify response data callback
  */
 
 /**
  * @template {IncomingMessage} Request
  * @template {ServerResponse} Response
- * @param {import("./index.js").FilledContext<Request, Response>} context context
- * @param {import("./index.js").Callback} callback callback
+ * @param {FilledContext<Request, Response>} context context
+ * @param {Callback} callback callback
  * @param {Request=} req req
  * @returns {void}
  */
@@ -649,8 +928,8 @@ function ready(context, callback, req) {
 /**
  * @template {IncomingMessage} Request
  * @template {ServerResponse} Response
- * @param {import("./index.js").FilledContext<Request, Response>} context context
- * @returns {import("./index.js").Middleware<Request, Response>} wrapper
+ * @param {FilledContext<Request, Response>} context context
+ * @returns {Middleware<Request, Response>} wrapper
  */
 function wrapper(context) {
   const strongTag = createStrongTags();
@@ -660,11 +939,18 @@ function wrapper(context) {
     // README shows for `attach` — there is no `next` to hand a request the
     // middleware does not serve, or an error, to. It is answered here instead,
     // as a final handler would.
-    /** @type {import("./index.js").NextFunction} */
+    /** @type {NextFunction} */
     const next =
       typeof nextFn === "function"
         ? nextFn
-        : (err) => finalHandler(req, res, err);
+        : (err) =>
+            finalHandler(
+              req,
+              res,
+              /** @type {(Error & { statusCode?: number, status?: number }) | undefined} */ (
+                err
+              ),
+            );
 
     // Intercept the Server-Sent Events handshake when the `hot` option is
     // enabled. `GET` only: a `HEAD` (or any other method) would be handed a
@@ -1619,6 +1905,6 @@ function wrapper(context) {
   };
 }
 
-module.exports = wrapper;
 module.exports.getFilenameFromUrl = getFilenameFromUrl;
 module.exports.ready = ready;
+module.exports.wrapper = wrapper;

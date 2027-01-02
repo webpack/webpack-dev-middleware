@@ -1,9 +1,10 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole, { normalizeConsole } from "../helpers/console-collector";
 import { acceptedApp, closeE2e, waitForAppText } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 /**
  * The app accepts ./dep with a handler that throws — the error path HMR
@@ -66,12 +67,16 @@ describe("update processing (browser)", () => {
     await navigated;
     await waitForAppText(page, "v1");
 
-    expect(
+    assert.strictEqual(
       console_.messages.filter((text) =>
         text.includes("Ignored an update to declined module"),
-      ),
-    ).toHaveLength(1);
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+      ).length,
+      1,
+    );
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      undefined,
+    );
   });
 
   it("reloads when an accept handler throws during apply", async () => {
@@ -94,7 +99,10 @@ describe("update processing (browser)", () => {
       timeout: 30000,
       polling: 100,
     });
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      undefined,
+    );
   });
 
   it("hot-updates the fix after a build error instead of reloading", async () => {
@@ -127,7 +135,10 @@ describe("update processing (browser)", () => {
     app.editFile("dep.js", 'module.exports = "v2";');
     await waitForAppText(page, "v2");
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
   });
 
   it("reloads when the check after a throwing accept handler fails", async () => {
@@ -175,7 +186,10 @@ describe("update processing (browser)", () => {
     await console_.waitFor("Update check failed");
     await navigated;
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      undefined,
+    );
   });
 
   it("reloads when the newer update leaves a thrown accept handler unfixed", async () => {
@@ -222,7 +236,10 @@ describe("update processing (browser)", () => {
     app.editFile("dep.js", "module.exports = 2;");
     await navigated;
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      undefined,
+    );
   });
 
   it("hot-updates when the newer update replaces the module whose accept handler threw", async () => {
@@ -271,10 +288,13 @@ describe("update processing (browser)", () => {
     await waitForAppText(page, "v2");
     await console_.waitFor("App is up to date");
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
   });
 
-  it("stays on the broken state when apply is hmr-only and an accept handler throws", async () => {
+  it("stays on the broken state when apply is hmr-only and an accept handler throws", async (t) => {
     app = await createHotApp({
       query: "?apply=hmr-only",
       code: throwingAcceptApp(),
@@ -292,8 +312,11 @@ describe("update processing (browser)", () => {
     app.editFile("dep.js", "module.exports = 2;");
     await console_.waitFor("Ignored an error while updating");
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
   it("reloads when the announced update cannot be found", async () => {
@@ -323,10 +346,13 @@ describe("update processing (browser)", () => {
       timeout: 30000,
       polling: 100,
     });
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      undefined,
+    );
   });
 
-  it("ignores sibling bundles once the own compilation is identified", async () => {
+  it("ignores sibling bundles once the own compilation is identified", async (t) => {
     app = await createHotApp({
       // __webpack_hash__ only exists inside the bundle — expose a getter.
       code: `
@@ -372,11 +398,14 @@ describe("update processing (browser)", () => {
       setTimeout(resolve, 1000);
     });
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
-  it("ignores a sibling's failed catch-up once the own sync locks the name", async () => {
+  it("ignores a sibling's failed catch-up once the own sync locks the name", async (t) => {
     app = await createHotApp({
       code: `
         globalThis.getHash = () => __webpack_hash__;
@@ -432,8 +461,11 @@ describe("update processing (browser)", () => {
     });
 
     // The failed sibling check is discarded instead of reloading.
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
   it("logs a failed check without reloading when the update chunk is missing", async () => {
@@ -472,10 +504,13 @@ describe("update processing (browser)", () => {
 
     await console_.waitFor("Update check failed");
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
   });
 
-  it("logs the disabled HMR runtime once and never reloads", async () => {
+  it("logs the disabled HMR runtime once and never reloads", async (t) => {
     app = await createHotApp({
       code: 'document.getElementById("app").textContent = "v1";',
       hmrPlugin: false,
@@ -515,7 +550,10 @@ describe("update processing (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 });

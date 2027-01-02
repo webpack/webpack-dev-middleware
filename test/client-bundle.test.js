@@ -1,5 +1,7 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { describe, it } from "node:test";
 
 import * as acorn from "acorn";
 import { Volume, createFsFromVolume } from "memfs";
@@ -73,11 +75,11 @@ describe("the client in a bundle for every kind of target", () => {
     it(`needs nothing from node when built for ${title}`, async () => {
       const { errors, source } = await build(target);
 
-      expect(errors).toEqual([]);
+      assert.deepStrictEqual(errors, []);
       // What webpack emits for a node builtin it leaves to the environment: the
       // loader it builds for them, and the module standing in for each one.
-      expect(source).not.toMatch(/__WEBPACK_EXTERNAL_/);
-      expect(source).not.toMatch(/external "/);
+      assert.doesNotMatch(source, /__WEBPACK_EXTERNAL_/);
+      assert.doesNotMatch(source, /external "/);
     });
   }
 });
@@ -88,11 +90,11 @@ describe("the client in a bundle for every kind of target", () => {
 // fails the test whatever it is.
 describe("the published client in an ES5 bundle", () => {
   it("parses as ES5, logger and all", async () => {
-    expect(fs.existsSync(BUILT_CLIENT)).toBe(true);
+    assert.strictEqual(fs.existsSync(BUILT_CLIENT), true);
 
     const { errors, source } = await build(["web", "es5"], BUILT_CLIENT);
 
-    expect(errors).toEqual([]);
-    expect(() => acorn.parse(source, { ecmaVersion: 5 })).not.toThrow();
+    assert.deepStrictEqual(errors, []);
+    assert.doesNotThrow(() => acorn.parse(source, { ecmaVersion: 5 }));
   });
 });

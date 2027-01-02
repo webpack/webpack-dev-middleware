@@ -1,4 +1,9 @@
-export = i;
+declare const i_1: typeof i;
+export = i_1;
+declare namespace i_1 {
+  const _default: typeof i;
+  export default _default;
+}
 declare function i(
   o: any,
   {
@@ -11,6 +16,3 @@ declare function i(
     rootData?: any;
   },
 ): boolean;
-declare namespace i {
-  export { i as default };
-}

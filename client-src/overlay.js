@@ -8,9 +8,6 @@ import openEditorUrl from "./utils/open-editor-url.js";
 // without the overlay, for one that only formats.
 export { formatProblem, problemLine } from "./problem.js";
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 /** @type {Record<string, string>} */
 const characterReferences = {
   "<": "&lt;",
@@ -165,7 +162,7 @@ setColors(colors);
  * @property {Element | null} previousActiveElement what the page had focused before the overlay opened
  * @property {Record<string, { type: "errors" | "warnings", lines: string[] }>} problemsBySource each reporting source's problems
  * @property {{ type: "errors" | "warnings", lines: string[] } | null} currentProblems union of every source, as displayed
- * @property {{ createHTML: (value: string) => EXPECTED_ANY } | undefined} trustedTypesPolicy trusted types policy
+ * @property {{ createHTML: (value: string) => string } | undefined} trustedTypesPolicy trusted types policy
  * @property {boolean | ((error: Error) => boolean)} catchRuntimeError whether (or which) runtime errors are shown — shared, so the copy that attached the window listeners honors every copy's configuration
  */
 
@@ -201,7 +198,10 @@ const state = (() => {
     return createOverlayState();
   }
 
-  const holder = /** @type {EXPECTED_ANY} */ (window);
+  const holder =
+    /** @type {Window & { [OVERLAY_STATE_KEY]?: OverlayState & Record<string, unknown> }} */ (
+      window
+    );
 
   if (!holder[OVERLAY_STATE_KEY]) {
     holder[OVERLAY_STATE_KEY] = createOverlayState();
@@ -254,12 +254,13 @@ function setHTML(element, html) {
 }
 
 /**
- * @param {EXPECTED_ANY} element element
+ * @param {HTMLElement} element element
  * @param {Record<string, string | number>} style style map
  */
 function applyStyle(element, style) {
   for (const key of Object.keys(style)) {
-    element.style[key] = style[key];
+    /** @type {Record<string, string | number>} */
+    (/** @type {unknown} */ (element.style))[key] = style[key];
   }
 }
 
@@ -277,8 +278,9 @@ function normalizeInlineStyles(root) {
   for (let index = 0; index < elements.length; index++) {
     const element = elements[index];
 
-    /** @type {EXPECTED_ANY} */ (element).style.cssText =
-      element.getAttribute("style");
+    /** @type {HTMLElement} */ (element).style.cssText = /** @type {string} */ (
+      element.getAttribute("style")
+    );
   }
 }
 
@@ -637,7 +639,7 @@ function ensureOverlay() {
 
   // Dismiss the overlay when clicking the backdrop (but not the card itself).
   frameDocument.addEventListener("click", (event) => {
-    const target = /** @type {EXPECTED_ANY} */ (event.target);
+    const target = /** @type {Element | null} */ (event.target);
 
     // Elements re-rendered away mid-dispatch (e.g. the pagination buttons)
     // are no longer inside the card — do not treat them as backdrop clicks.
@@ -652,14 +654,16 @@ function ensureOverlay() {
 
   // Open the clicked file reference through the configured endpoint.
   frameDocument.addEventListener("click", (event) => {
-    const target = /** @type {EXPECTED_ANY} */ (event.target);
+    const target = /** @type {Element | null} */ (event.target);
     const opener =
       target && typeof target.closest === "function"
         ? target.closest("[data-open-file]")
         : null;
 
     if (opener && openEditorEndpoint && typeof fetch === "function") {
-      const reference = opener.getAttribute("data-open-file");
+      const reference = /** @type {string} */ (
+        opener.getAttribute("data-open-file")
+      );
 
       // Said rather than swallowed. Nothing visible happens when the endpoint
       // is not served, or has no editor to open, and a reader who clicked is
@@ -959,16 +963,18 @@ export function showProblems(type, problems, source = "") {
 }
 
 /**
- * @param {EXPECTED_ANY} error thrown value
+ * @param {unknown} error thrown value
  * @param {string} fallbackMessage fallback message
  */
 function handleRuntimeError(error, fallbackMessage) {
   // If the error stack indicates a React error boundary caught the error, do
   // not show the overlay (same heuristic as webpack-dev-server).
+  const thrown = /** @type {Error | null | undefined} */ (error);
+
   if (
-    error &&
-    error.stack &&
-    error.stack.indexOf("invokeGuardedCallbackDev") !== -1
+    thrown &&
+    thrown.stack &&
+    thrown.stack.indexOf("invokeGuardedCallbackDev") !== -1
   ) {
     return;
   }
@@ -979,7 +985,7 @@ function handleRuntimeError(error, fallbackMessage) {
   // deciding on a status code has nowhere else to read it from.
   const wrapped = !(error instanceof Error);
   const errorObject = wrapped
-    ? new Error(error || fallbackMessage)
+    ? new Error(/** @type {string} */ (error) || fallbackMessage)
     : /** @type {Error} */ (error);
 
   // Not the constructor's `cause` option: that is ES2022, and this file is

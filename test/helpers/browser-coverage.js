@@ -1,7 +1,7 @@
 // Coverage for the hot client is produced in the browser, not in this
 // process: the e2e bundle is instrumented by `babel-plugin-istanbul` (see
 // `hot-app.js`) and every page carries its counters on `window.__coverage__`.
-// They are harvested before the browser closes and written per worker, for
+// They are harvested before the browser closes and written per process, for
 // `merge-coverage.js` to turn into a report.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -16,7 +16,6 @@ const STASH_KEY = "__wdm_coverage_stash__";
 
 /* The two functions below are handed to puppeteer and run inside the page,
    where `sessionStorage` is the browser's, not node's experimental one. */
-/* eslint-disable n/no-unsupported-features/node-builtins */
 
 /**
  * Installed into every page (see `run-browser.js`): on the way out, append
@@ -48,7 +47,7 @@ const stashingScript = enabled
 /**
  * Read the live counters and anything a reload parked.
  * @param {string} key session storage key
- * @returns {EXPECTED_ANY[]} the live counters, then the parked ones
+ * @returns {Record<string, unknown>[]} the live counters, then the parked ones
  */
 const readScript = (key) => {
   let parked = [];
@@ -62,15 +61,10 @@ const readScript = (key) => {
   return [globalThis.__coverage__, parked];
 };
 
-/* eslint-enable n/no-unsupported-features/node-builtins */
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 let map;
 
 /**
- * Write what this worker collected. One file per process, so parallel workers
+ * Write what this worker collected. One file per process, so parallel test files
  * cannot overwrite each other.
  * @returns {void}
  */
@@ -82,17 +76,8 @@ function flush() {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
   const file = path.join(OUTPUT_DIR, `coverage-${process.pid}.json`);
-  // Jest resets the module registry between test files, so `map` starts empty
-  // for each of them while this file stays. Fold into what is already there
-  // rather than replacing an earlier suite's counters with this one's.
-  const merged = libCoverage.createCoverageMap({});
 
-  if (fs.existsSync(file)) {
-    merged.merge(JSON.parse(fs.readFileSync(file, "utf8")));
-  }
-
-  merged.merge(map);
-  fs.writeFileSync(file, JSON.stringify(merged.toJSON()));
+  fs.writeFileSync(file, JSON.stringify(map.toJSON()));
 }
 
 /**
@@ -134,8 +119,7 @@ async function harvest(browser) {
     }),
   );
 
-  // Written after every harvest rather than on exit: a jest worker is torn
-  // down without running `process.on("exit")` handlers.
+  // Written after every harvest, so a run that is stopped keeps what it has.
   flush();
 }
 

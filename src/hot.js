@@ -2,14 +2,15 @@
 // `ClientStreamFactory`; an `@import` would leave these out of it.
 /* eslint-disable webpack/prefer-import-tag */
 /** @typedef {import("webpack").Compiler} Compiler */
+/** @typedef {import("webpack").Compilation} Compilation */
 /** @typedef {import("webpack").MultiCompiler} MultiCompiler */
 /** @typedef {ReturnType<Compiler["getInfrastructureLogger"]>} Logger */
 /** @typedef {import("webpack").Stats} Stats */
 /** @typedef {import("webpack").MultiStats} MultiStats */
 /** @typedef {import("webpack").StatsCompilation} StatsCompilation */
 /** @typedef {import("webpack").StatsError} StatsError */
-/** @typedef {import("./index.js").IncomingMessage} IncomingMessage */
-/** @typedef {import("./index.js").ServerResponse} ServerResponse */
+/** @typedef {import("./middleware.js").IncomingMessage} IncomingMessage */
+/** @typedef {import("./middleware.js").ServerResponse} ServerResponse */
 /** @typedef {import("node:http").Server} HttpServer */
 /** @typedef {import("node:stream").Duplex} Duplex */
 
@@ -34,6 +35,12 @@
  */
 
 /**
+ * Options handed on as they are. Not a `Record<string, …>`, which takes no value
+ * typed by an interface, such as the `ServerOptions` of `ws`.
+ * @typedef {Record<never, unknown>} PassedOptions
+ */
+
+/**
  * Everything the browser runtime reads, as it is set in node. One for one with
  * what the entry query carries, so every option has both spellings: set it
  * here and the injected entry carries it, or write it on the query of a client
@@ -47,7 +54,7 @@
  * @property {("sse" | "ws" | string)=} transport which transport the runtime speaks, `hot.transport` by default; any other string is a module exporting a client class of your own, used in place of the built-in one
  * @property {(string | PathSpec)=} url where the runtime connects, `hot.path` by default: a path, an absolute url for an endpoint on another origin, or the parts that differ with the rest resolved in the page
  * @property {string=} name limit the runtime to one compilation's builds, the compilation's own name by default
- * @property {(boolean | Record<string, EXPECTED_ANY>)=} overlay show build problems and uncaught runtime errors in an overlay
+ * @property {(boolean | PassedOptions)=} overlay show build problems and uncaught runtime errors in an overlay
  * @property {(boolean | "circular" | "linear")=} progress show an indicator while a rebuild is in progress
  * @property {boolean=} lazyCompilation show which modules a build compiles because the page started using them, under lazy compilation
  * @property {boolean=} copied load the page again when a file copied to the output is new or its source changed
@@ -66,10 +73,10 @@
 
 /**
  * @typedef {object} HotOptions
- * @property {("sse" | "ws" | ClientStreamFactory<EXPECTED_ANY>)=} transport how events reach the clients, Server-Sent Events by default
+ * @property {("sse" | "ws" | ClientStreamFactory<unknown>)=} transport how events reach the clients, Server-Sent Events by default
  * @property {string=} path the path the endpoint is served at
  * @property {number=} heartbeat heartbeat interval in milliseconds
- * @property {Record<string, EXPECTED_ANY>=} ws options for the `ws` server behind the `"ws"` transport — compression, payload limits, `verifyClient`, or a `port` or a `server` of its own to listen on; `path`, `noServer` and `clientTracking` are the middleware's
+ * @property {PassedOptions=} ws options for the `ws` server behind the `"ws"` transport — compression, payload limits, `verifyClient`, or a `port` or a `server` of its own to listen on; `path`, `noServer` and `clientTracking` are the middleware's
  * @property {StatsOptions=} statsOptions deprecated, removed in the next major release — webpack stats options used when serializing compilation results
  * @property {boolean=} progress publish compilation progress events to the clients
  * @property {CorsOption=} cors which origins may reach the endpoint from a page on another one; the local ones by default
@@ -122,11 +129,8 @@
  * `message`, and a `subscribe` handler of theirs is what reads it. Typing it
  * shut would make the published-payload shape this middleware's to approve,
  * which is the opposite of what this is for.
- * @typedef {{ action: string } & Record<string, EXPECTED_ANY>} CustomPayload
+ * @typedef {{ action: string } | ({ action: string } & Record<string, unknown>)} CustomPayload
  */
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 /**
  * The WebSocket members a client is published to through. Structural rather than
@@ -150,13 +154,13 @@
  * your own, which is what `TClient` is for: a transport built by a `transport`
  * function names the type of the clients it hands to `onConnect` and takes back
  * in `publishTo`.
- * @template {EXPECTED_ANY} [TClient=StreamClient]
+ * @template [TClient=StreamClient]
  * @typedef {object} ClientStream
  * @property {((req: IncomingMessage, res: ServerResponse) => void)=} handler answer a request on the endpoint's path; without one a request there is answered `426 Upgrade Required`
  * @property {(() => boolean)=} hasClients true when at least one client is connected; without one a payload is built even if nobody is listening
- * @property {(fn: (client: TClient, req: IncomingMessage) => void) => void} onConnect called with each client once it has joined, and the request it joined with
+ * @property {{ method(fn: (client: TClient, req: IncomingMessage) => void): void }["method"]} onConnect called with each client once it has joined, and the request it joined with
  * @property {(payload: Payload | CustomPayload) => void} publish publish a payload to every client
- * @property {(client: TClient, payload: Payload | CustomPayload) => void} publishTo publish a payload to a single client
+ * @property {{ method(client: TClient, payload: Payload | CustomPayload): void }["method"]} publishTo publish a payload to a single client
  * @property {() => void} close end every client and stop the heartbeat
  * @property {((server: HttpServer) => void)=} attach answer upgrades on this server
  * @property {(() => void)=} detach stop answering upgrades
@@ -166,7 +170,7 @@
 /**
  * Builds a transport of your own. The same calls `createHot` makes of the
  * built-in two are made of whatever this returns.
- * @template {EXPECTED_ANY} [TClient=StreamClient]
+ * @template [TClient=StreamClient]
  * @callback ClientStreamFactory
  * @param {{ path: string, heartbeat: number, cors: CorsOption | undefined, token: string | false }} options the endpoint's path and heartbeat interval, the origins it is meant to allow, and the token it should require
  * @param {Logger} logger logger
@@ -193,23 +197,13 @@ const HOT_DEFAULT_HEARTBEAT = 10 * 1000;
 const HOT_DEFAULT_TRANSPORT = "sse";
 const PLUGIN_NAME = "DevMiddleware";
 
-/**
- * Load the module for the transport that was chosen, and only that one.
- *
- * Neither is reached until a `createHot` call picks it: a project on the
- * default Server-Sent Events never parses the WebSocket server or `ws`, one on
- * a WebSocket never parses the event stream, and a transport of its own parses
- * neither. Spelled out per name rather than built from a variable so the path
- * stays statically analysable — a bundler has to be able to see both.
- * @param {"EventSourceServer" | "WebSocketServer"} name which server
- * @returns {EXPECTED_ANY} its factory
- */
-function requireServer(name) {
-  // eslint-disable-next-line unicorn/prefer-minimal-ternary -- two literal `require` calls, as said above
-  return name === "WebSocketServer"
-    ? require("./servers/WebSocketServer.js")
-    : require("./servers/EventSourceServer.js");
-}
+// Neither server is loaded until a `createHot` call picks it: a project on the
+// default Server-Sent Events never parses the WebSocket server or `ws`, one on
+// a WebSocket never parses the event stream, and a transport of its own parses
+// neither.
+const requireEventSourceServer = () =>
+  require("./servers/EventSourceServer.js");
+const requireWebSocketServer = () => require("./servers/WebSocketServer.js");
 
 // What a transport has to do for itself. Missing one of these would throw from
 // wherever the stream is first published to, which is a long way from the
@@ -251,8 +245,8 @@ const upgradeRequired = (req, res) => {
 };
 
 /**
- * @param {ClientStream<EXPECTED_ANY>} stream what a `transport` function returned
- * @returns {ClientStream<EXPECTED_ANY>} the same stream
+ * @param {ClientStream<unknown>} stream what a `transport` function returned
+ * @returns {ClientStream<unknown>} the same stream
  */
 function checkClientStream(stream) {
   const missing =
@@ -437,7 +431,7 @@ function bundlePayload(stats, action) {
  * source file is among those that started it. Judged by what the developer
  * changed, not by what the build wrote: a plugin may write a copied file anew
  * on every build, a timestamp in it, and the page is not stale for that.
- * @param {EXPECTED_ANY} compilation compilation
+ * @param {Compilation} compilation compilation
  * @param {Set<string> | undefined} previous the names the bundle's last build copied, undefined on its first
  * @returns {{ changed: string[], copied: Set<string> }} the names that changed, and those this build copied
  */
@@ -484,7 +478,7 @@ function changedCopiedFiles(compilation, previous) {
  * that was never emitted.
  * @param {(StatsCompilation | Payload)[]} bundles bundles from the current build, as stats or as payloads
  * @param {(StatsCompilation | Payload)[] | null} previousBundles bundles from the previous build (null on the first build, which publishes everything as `built`)
- * @param {EventStream} eventStream event stream
+ * @param {ClientStream<unknown>} eventStream event stream
  */
 function publishBundles(bundles, previousBundles, eventStream) {
   // Grouped once up front so pairing stays linear with many child compilers.
@@ -541,15 +535,15 @@ function publishBundles(bundles, previousBundles, eventStream) {
 /**
  * @typedef {object} HotInstance
  * @property {string} path path the endpoint is served at
- * @property {("sse" | "ws" | ClientStreamFactory<EXPECTED_ANY>)} transport how events reach the clients
+ * @property {("sse" | "ws" | ClientStreamFactory<unknown>)} transport how events reach the clients
  * @property {string | false} token the secret the injected client is given, or false when there is none
  * @property {boolean} tokenRequired whether the endpoint refuses a client without the token; false when there is none, or `hot.token.required` is `false`
  * @property {(server: HttpServer) => void} attach answer WebSocket upgrades on this server, a no-op for Server-Sent Events
  * @property {(req: IncomingMessage, socket: Duplex, head: Buffer) => boolean} handleUpgrade answer one WebSocket upgrade, for a caller that owns the server's `upgrade` event and wants to decide each one; returns false when the request is not the endpoint's, or the transport does not answer upgrades
- * @property {(fn: (client: EXPECTED_ANY, req: IncomingMessage) => void) => void} onConnect called with each client once it has joined, and the request it joined with, before anything is published to it
+ * @property {<Client = StreamClient>(fn: (client: Client, req: IncomingMessage) => void) => void} onConnect called with each client once it has joined, and the request it joined with, before anything is published to it
  * @property {(req: IncomingMessage, res: ServerResponse) => void} handle answer a request on the endpoint's path
- * @property {(payload: Payload | CustomPayload, client?: EXPECTED_ANY) => void} publish publish a payload to every client or, given one, to that client alone, for answering a single connection
- * @property {(client: EXPECTED_ANY, payload: Payload | CustomPayload) => void} publishTo deprecated, use `publish(payload, client)` — publish a payload to one client
+ * @property {(payload: Payload | CustomPayload, client?: unknown) => void} publish publish a payload to every client or, given one, to that client alone, for answering a single connection
+ * @property {(client: unknown, payload: Payload | CustomPayload) => void} publishTo deprecated, use `publish(payload, client)` — publish a payload to one client
  * @property {() => void} close end every client and detach the heartbeat
  */
 
@@ -593,7 +587,7 @@ function createHot(compiler, userOptions, statsOption) {
     );
   }
 
-  /** @type {ClientStream<EXPECTED_ANY>} */
+  /** @type {ClientStream<unknown>} */
   let eventStream;
   /** @type {string} */
   let transportName;
@@ -604,13 +598,13 @@ function createHot(compiler, userOptions, statsOption) {
     );
     transportName = "a custom transport";
   } else if (transport === "ws") {
-    eventStream = requireServer("WebSocketServer")(
+    eventStream = requireWebSocketServer().createWebSocketStream(
       { heartbeat, path, cors, token: requiredToken, ws: options.ws },
       logger,
     );
     transportName = "a WebSocket";
   } else {
-    eventStream = requireServer("EventSourceServer")(
+    eventStream = requireEventSourceServer().createEventStream(
       heartbeat,
       logger,
       cors,
@@ -629,7 +623,7 @@ function createHot(compiler, userOptions, statsOption) {
   // format a build's problems again, nor to hold on to its stats.
   /** @type {Payload[] | null} */
   let latestBundles = null;
-  /** @type {WeakSet<EXPECTED_ANY>} compilations already looked at: a multi-compiler hands back the last stats of a child that did not rebuild */
+  /** @type {WeakSet<Compilation>} compilations already looked at: a multi-compiler hands back the last stats of a child that did not rebuild */
   const seenCompilations = new WeakSet();
   /** @type {Map<string, Set<string>>} the names each bundle's last build copied */
   const lastCopied = new Map();
@@ -641,7 +635,7 @@ function createHot(compiler, userOptions, statsOption) {
 
   // A transport takes one connect callback, so the subscribers are kept here
   // instead.
-  /** @type {((client: EXPECTED_ANY, req: IncomingMessage) => void)[]} */
+  /** @type {((client: unknown, req: IncomingMessage) => void)[]} */
   const connectListeners = [];
 
   eventStream.onConnect((client, req) => {
@@ -806,7 +800,9 @@ function createHot(compiler, userOptions, statsOption) {
       eventStream.attach(server);
     },
     onConnect(fn) {
-      connectListeners.push(fn);
+      connectListeners.push(
+        /** @type {(client: unknown, req: IncomingMessage) => void} */ (fn),
+      );
     },
     handleUpgrade(req, socket, head) {
       if (closed || !eventStream.handleUpgrade) {
@@ -836,7 +832,7 @@ function createHot(compiler, userOptions, statsOption) {
     },
     /**
      * @param {Payload | CustomPayload} payload the payload
-     * @param {EXPECTED_ANY=} client one client, to publish to it alone
+     * @param {unknown=} client one client, to publish to it alone
      */
     publish(payload, client) {
       if (closed) return;
@@ -877,7 +873,7 @@ function createHot(compiler, userOptions, statsOption) {
       // https://github.com/webpack/tapable/issues/32#issuecomment-350644466
       closed = true;
       eventStream.close();
-      eventStream = /** @type {ClientStream<EXPECTED_ANY>} */ (
+      eventStream = /** @type {ClientStream<unknown>} */ (
         /** @type {unknown} */ (null)
       );
     },
@@ -886,11 +882,6 @@ function createHot(compiler, userOptions, statsOption) {
   return api;
 }
 
-module.exports = createHot;
-module.exports.HOT_DEFAULT_HEARTBEAT = HOT_DEFAULT_HEARTBEAT;
-module.exports.HOT_DEFAULT_PATH = HOT_DEFAULT_PATH;
-module.exports.HOT_DEFAULT_TRANSPORT = HOT_DEFAULT_TRANSPORT;
-module.exports.checkClientStream = checkClientStream;
 /**
  * Kept as an export, loaded on the first call rather than with this module.
  * @param {number} heartbeat heartbeat interval in milliseconds
@@ -899,8 +890,14 @@ module.exports.checkClientStream = checkClientStream;
  * @param {(string | false)=} token the token the endpoint requires, or false for none
  * @returns {EventStream} event stream
  */
-module.exports.createEventStream = (heartbeat, logger, cors, token) =>
-  requireServer("EventSourceServer")(heartbeat, logger, cors, token);
+const createEventStream = (heartbeat, logger, cors, token) =>
+  requireEventSourceServer().createEventStream(heartbeat, logger, cors, token);
+
+module.exports.HOT_DEFAULT_HEARTBEAT = HOT_DEFAULT_HEARTBEAT;
+module.exports.HOT_DEFAULT_PATH = HOT_DEFAULT_PATH;
+module.exports.HOT_DEFAULT_TRANSPORT = HOT_DEFAULT_TRANSPORT;
+module.exports.checkClientStream = checkClientStream;
+module.exports.createEventStream = createEventStream;
 module.exports.createHot = createHot;
 module.exports.formatErrors = formatErrors;
 module.exports.publishBundles = publishBundles;

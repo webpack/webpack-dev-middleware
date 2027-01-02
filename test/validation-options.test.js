@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import path from "node:path";
+import { describe, it } from "node:test";
 
 import { Volume, createFsFromVolume } from "memfs";
 
@@ -7,7 +9,8 @@ import middleware from "../src";
 import getCompiler from "./helpers/getCompiler";
 
 // Suppress unnecessary stats output
-jest.spyOn(globalThis.console, "log").mockImplementation();
+// Not a mock, which would keep every call, and the compiler of its stack
+globalThis.console.log = () => {};
 
 const configuredFs = createFsFromVolume(new Volume());
 
@@ -156,11 +159,8 @@ describe("validation", () => {
     },
   };
 
-  // eslint-disable-next-line jsdoc/reject-any-type
-  /** @typedef {any} EXPECTED_ANY */
-
   /**
-   * @param {EXPECTED_ANY} value value
+   * @param {Record<string, unknown>} value value
    * @returns {string} stringified value
    */
   function stringifyValue(value) {
@@ -176,13 +176,13 @@ describe("validation", () => {
 
   /**
    * @param {string} key key
-   * @param {EXPECTED_ANY} value value
+   * @param {Record<string, unknown>} value value
    * @param {"success" | "failure"} type type
    */
   function createTestCase(key, value, type) {
     it(`should ${
       type === "success" ? "successfully validate" : "throw an error on"
-    } the "${key}" option with "${stringifyValue(value)}" value`, (done) => {
+    } the "${key}" option with "${stringifyValue(value)}" value`, (t, done) => {
       const compiler = getCompiler();
 
       let webpackDevMiddleware;
@@ -198,11 +198,9 @@ describe("validation", () => {
         error = err;
       } finally {
         if (type === "success") {
-          expect(error).toBeUndefined();
+          assert.strictEqual(error, undefined);
         } else if (type === "failure") {
-          expect(() => {
-            throw error;
-          }).toThrowErrorMatchingSnapshot();
+          t.assert.snapshot(error.message);
         }
 
         if (webpackDevMiddleware) {

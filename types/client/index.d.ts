@@ -1,57 +1,4 @@
-/**
- * @param {Record<string, string>} overrides overrides
- */
-export function setOptionsAndConnect(overrides: Record<string, string>): void;
-/**
- * Close the SSE connection for the current path and stop reconnecting. A
- * later `setOptionsAndConnect` call opens a fresh connection.
- */
-export function disconnect(): void;
-/**
- * Hand the messages from the server to a handler of your own: those whose
- * `action` this client does not act on itself, or with `{ all: true }` every
- * one of them.
- * @param {(obj: HMRPayload) => void} handler called with each message
- * @param {{ all?: boolean }=} options `all` for every message, not only those this client does not act on
- */
-export function subscribe(
-  handler: (obj: HMRPayload) => void,
-  options?:
-    | {
-        all?: boolean;
-      }
-    | undefined,
-): void;
-/**
- * @deprecated Use `subscribe(handler, { all: true })` instead.
- * @param {(obj: HMRPayload) => void} handler called for every incoming HMR message
- */
-export function subscribeAll(handler: (obj: HMRPayload) => void): void;
-/**
- * @param {EXPECTED_ANY} customOverlay replacement for the default error overlay
- */
-export function useCustomOverlay(customOverlay: EXPECTED_ANY): void;
-export type MessageListener = (event: { data: string }) => void;
-export type EXPECTED_ANY = any;
-export type HMRPayload = {
-  name?: string;
-  errors: string[];
-  warnings: string[];
-  hash: string;
-  time?: number;
-  action?: string;
-  file?: string;
-  percent?: number;
-  message?: string;
-  modules?: string[];
-  changedFiles?: string[];
-};
 export type LogLevel = import("./utils/log.js").LogLevel;
-/**
- * Superset of webpack-dev-server's `client.overlay` object; `styles`,
- * `ansiColors`, `openEditorEndpoint` and `paginate` are webpack-dev-middleware
- * extensions.
- */
 export type OverlayOptions = {
   /**
    * show build errors in the overlay
@@ -90,17 +37,6 @@ export type OverlayOptions = {
    */
   id?: string | undefined;
 };
-/**
- * What a build does to the page. One option rather than three booleans,
- * because only four of their eight combinations differed: `liveReload` was
- * read only when Hot Module Replacement was off, and `reload` only when it
- * was on.
- *
- * - `"hmr"` — apply the update; reload if it cannot be applied
- * - `"hmr-only"` — apply the update; say so and stop if it cannot be applied
- * - `"reload"` — no Hot Module Replacement, reload on a build that changed something
- * - `"nothing"` — leave the page alone until it is reloaded by hand
- */
 export type ApplyMode = "hmr" | "hmr-only" | "reload" | "nothing";
 export type ConnectOptions = {
   /**
@@ -166,3 +102,62 @@ export type ClientOptions = {
    */
   copied: boolean;
 };
+export type MessageListener = (event: { data: string }) => void;
+export type CustomOverlay = {
+  /**
+   * show the problems of a build
+   */
+  showProblems: (type: "errors" | "warnings", lines: string[]) => void;
+  /**
+   * hide the ones of a source, those of a build for an empty one
+   */
+  clear: (source?: string) => void;
+};
+export type HMRPayload = {
+  name?: string;
+  errors: string[];
+  warnings: string[];
+  hash: string;
+  time?: number;
+  action?: string;
+  file?: string;
+  percent?: number;
+  message?: string;
+  modules?: string[];
+  changedFiles?: string[];
+};
+/**
+ * @param {Record<string, string>} overrides overrides
+ */
+export declare function setOptionsAndConnect(
+  overrides: Record<string, string>,
+): void;
+/**
+ * Close the SSE connection for the current path and stop reconnecting. A
+ * later `setOptionsAndConnect` call opens a fresh connection.
+ */
+export declare function disconnect(): void;
+/**
+ * Hand the messages from the server to a handler of your own: those whose
+ * `action` this client does not act on itself, or with `{ all: true }` every
+ * one of them.
+ * @param {(obj: HMRPayload) => void} handler called with each message
+ * @param {{ all?: boolean }=} options `all` for every message, not only those this client does not act on
+ */
+export declare function subscribe(
+  handler: (obj: HMRPayload) => void,
+  options?:
+    | {
+        all?: boolean;
+      }
+    | undefined,
+): void;
+/**
+ * @deprecated Use `subscribe(handler, { all: true })` instead.
+ * @param {(obj: HMRPayload) => void} handler called for every incoming HMR message
+ */
+export declare function subscribeAll(handler: (obj: HMRPayload) => void): void;
+/**
+ * @param {CustomOverlay} customOverlay replacement for the default error overlay
+ */
+export declare function useCustomOverlay(customOverlay: CustomOverlay): void;

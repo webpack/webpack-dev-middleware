@@ -1,19 +1,18 @@
+import assert from "node:assert/strict";
 import path from "node:path";
+import { describe, it, mock } from "node:test";
 
 import { Volume, createFsFromVolume } from "memfs";
 
 import { getFilenameFromUrl } from "../src/middleware";
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 const OUTPUT = path.resolve("/out");
 
 /**
  * A compilation as `getFilenameFromUrl` reads it, over an in-memory output.
  * @param {Record<string, string>} files files in the output, by relative path
- * @param {Record<string, EXPECTED_ANY>=} overrides what differs
- * @returns {EXPECTED_ANY} compilation
+ * @param {Record<string, unknown>=} overrides what differs
+ * @returns {import("webpack").Compilation} compilation
  */
 function createCompilation(files, overrides = {}) {
   const fs = createFsFromVolume(new Volume());
@@ -30,7 +29,7 @@ function createCompilation(files, overrides = {}) {
   return {
     options: { output: { publicPath: "/" } },
     outputOptions: { path: OUTPUT },
-    getPath: jest.fn((/** @type {string} */ value) => value),
+    getPath: mock.fn((/** @type {string} */ value) => value),
     assetsInfo: new Map(),
     compiler: { outputFileSystem: fs },
     ...overrides,
@@ -38,9 +37,9 @@ function createCompilation(files, overrides = {}) {
 }
 
 /**
- * @param {EXPECTED_ANY} compilation compilation
- * @param {Record<string, EXPECTED_ANY>=} options middleware options
- * @returns {EXPECTED_ANY} context
+ * @param {import("webpack").Compilation} compilation compilation
+ * @param {Record<string, unknown>=} options middleware options
+ * @returns {Record<string, unknown>} context
  */
 function createContext(compilation, options = {}) {
   return { options, stats: { compilation } };
@@ -54,11 +53,11 @@ describe("getFilenameFromUrl", () => {
     for (let i = 0; i < 3; i++) {
       const found = await getFilenameFromUrl(context, "/main.js");
 
-      expect(found && found.filename).toBe(path.join(OUTPUT, "main.js"));
+      assert.strictEqual(found && found.filename, path.join(OUTPUT, "main.js"));
     }
 
     // One for the public path, one for the output path.
-    expect(compilation.getPath).toHaveBeenCalledTimes(2);
+    assert.strictEqual(compilation.getPath.mock.callCount(), 2);
   });
 
   it("templates them again for the next compilation", async () => {
@@ -68,29 +67,31 @@ describe("getFilenameFromUrl", () => {
     await getFilenameFromUrl(createContext(first), "/main.js");
     await getFilenameFromUrl(createContext(second), "/main.js");
 
-    expect(first.getPath).toHaveBeenCalledTimes(2);
-    expect(second.getPath).toHaveBeenCalledTimes(2);
+    assert.strictEqual(first.getPath.mock.callCount(), 2);
+    assert.strictEqual(second.getPath.mock.callCount(), 2);
   });
 
   it("skips a compilation whose paths cannot be templated", async () => {
     const compilation = createCompilation(
       { "main.js": "main" },
       {
-        getPath: jest.fn(() => {
+        getPath: mock.fn(() => {
           throw new Error("no such template");
         }),
       },
     );
     const context = createContext(compilation);
 
-    await expect(
-      getFilenameFromUrl(context, "/main.js"),
-    ).resolves.toBeUndefined();
-    await expect(
-      getFilenameFromUrl(context, "/main.js"),
-    ).resolves.toBeUndefined();
+    assert.strictEqual(
+      await getFilenameFromUrl(context, "/main.js"),
+      undefined,
+    );
+    assert.strictEqual(
+      await getFilenameFromUrl(context, "/main.js"),
+      undefined,
+    );
     // The failure is remembered as well.
-    expect(compilation.getPath).toHaveBeenCalledTimes(1);
+    assert.strictEqual(compilation.getPath.mock.callCount(), 1);
   });
 
   it("serves a directory's index, looking into an index that is a directory", async () => {
@@ -100,13 +101,16 @@ describe("getFilenameFromUrl", () => {
     });
     const context = createContext(compilation);
 
-    expect((await getFilenameFromUrl(context, "/docs/"))?.filename).toBe(
+    assert.strictEqual(
+      (await getFilenameFromUrl(context, "/docs/"))?.filename,
       path.join(OUTPUT, "docs/index.html"),
     );
-    expect((await getFilenameFromUrl(context, "/docs"))?.filename).toBe(
+    assert.strictEqual(
+      (await getFilenameFromUrl(context, "/docs"))?.filename,
       path.join(OUTPUT, "docs/index.html"),
     );
-    expect((await getFilenameFromUrl(context, "/nested/"))?.filename).toBe(
+    assert.strictEqual(
+      (await getFilenameFromUrl(context, "/nested/"))?.filename,
       path.join(OUTPUT, "nested/index.html/index.html"),
     );
   });
@@ -117,10 +121,8 @@ describe("getFilenameFromUrl", () => {
       { index: false },
     );
 
-    await expect(
-      getFilenameFromUrl(context, "/docs/"),
-    ).resolves.toBeUndefined();
-    await expect(getFilenameFromUrl(context, "/docs")).resolves.toBeUndefined();
+    assert.strictEqual(await getFilenameFromUrl(context, "/docs/"), undefined);
+    assert.strictEqual(await getFilenameFromUrl(context, "/docs"), undefined);
   });
 
   it("serves the index `index` names", async () => {
@@ -129,7 +131,8 @@ describe("getFilenameFromUrl", () => {
       { index: "start.html" },
     );
 
-    expect((await getFilenameFromUrl(context, "/docs/"))?.filename).toBe(
+    assert.strictEqual(
+      (await getFilenameFromUrl(context, "/docs/"))?.filename,
       path.join(OUTPUT, "docs/start.html"),
     );
   });
@@ -144,12 +147,14 @@ describe("getFilenameFromUrl", () => {
 
     const context = createContext(compilation);
 
-    expect(
+    assert.strictEqual(
       (await getFilenameFromUrl(context, "/main.js"))?.extra.immutable,
-    ).toBe(true);
-    expect(
+      true,
+    );
+    assert.strictEqual(
       (await getFilenameFromUrl(context, "/other.js"))?.extra.immutable,
-    ).toBeUndefined();
+      undefined,
+    );
   });
 
   it("calls an asset mutable when there is no asset info", async () => {
@@ -157,17 +162,18 @@ describe("getFilenameFromUrl", () => {
       createCompilation({ "main.js": "main" }, { assetsInfo: undefined }),
     );
 
-    expect(
+    assert.strictEqual(
       (await getFilenameFromUrl(context, "/main.js"))?.extra.immutable,
-    ).toBe(false);
+      false,
+    );
   });
 
   it("refuses a null byte", async () => {
     const context = createContext(createCompilation({ "main.js": "main" }));
 
-    await expect(getFilenameFromUrl(context, "/main%00.js")).rejects.toThrow(
-      "Bad Request",
-    );
+    await assert.rejects(getFilenameFromUrl(context, "/main%00.js"), {
+      message: "Bad Request",
+    });
   });
 
   it("passes on an error reading the output other than a missing file", async () => {
@@ -183,8 +189,9 @@ describe("getFilenameFromUrl", () => {
       ) => callback(error),
     };
 
-    await expect(
+    await assert.rejects(
       getFilenameFromUrl(createContext(compilation), "/main.js"),
-    ).rejects.toBe(error);
+      (thrown) => thrown === error,
+    );
   });
 });

@@ -1,8 +1,5 @@
 /* global WorkerGlobalScope */
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 /**
  * Whether there is a page to talk to at all. A worker has none — and
  * `WorkerGlobalScope` is not declared where there is no worker, hence the
@@ -24,7 +21,7 @@ function canPost() {
  * webpack-dev-server's client has always posted, because the consumers of
  * these messages are the same ones.
  * @param {string} type message type, without the `webpack` prefix
- * @param {EXPECTED_ANY=} data payload
+ * @param {unknown=} data payload
  */
 export default function sendMessage(type, data) {
   if (!canPost()) {
@@ -37,7 +34,7 @@ export default function sendMessage(type, data) {
 /**
  * Post a message exactly as given, for the one webpack-dev-server sends as a
  * bare string rather than in the `{ type, data }` shape.
- * @param {EXPECTED_ANY} message the message to post
+ * @param {unknown} message the message to post
  */
 sendMessage.raw = (message) => {
   if (!canPost()) {

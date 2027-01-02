@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import path from "node:path";
+import { afterEach, describe, it } from "node:test";
 
 import collectConsole from "../helpers/console-collector";
 import {
@@ -11,8 +13,6 @@ import {
 } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 /**
  * An app that records everything the client posts to the page, so the test can
@@ -83,14 +83,13 @@ describe("messages posted to the page (browser)", () => {
     // A rebuild starting, then the successful result, then the hash the
     // update is being applied from — the names and the order plugins have
     // always consumed.
-    expect(types).toContain("webpackInvalid");
-    expect(types).toContain("webpackOk");
-    expect(types.some((type) => /^webpackHotUpdate[\da-f]+$/.test(type))).toBe(
+    assert.ok(types.includes("webpackInvalid"));
+    assert.ok(types.includes("webpackOk"));
+    assert.strictEqual(
+      types.some((type) => /^webpackHotUpdate[\da-f]+$/.test(type)),
       true,
     );
-    expect(types.indexOf("webpackInvalid")).toBeLessThan(
-      types.indexOf("webpackOk"),
-    );
+    assert.ok(types.indexOf("webpackInvalid") < types.indexOf("webpackOk"));
   });
 
   it("carries the problems a build reported", async () => {
@@ -112,8 +111,8 @@ describe("messages posted to the page (browser)", () => {
       return message ? message.data : null;
     });
 
-    expect(Array.isArray(errors)).toBe(true);
-    expect(errors.join("\n")).toContain("Module parse failed");
+    assert.strictEqual(Array.isArray(errors), true);
+    assert.ok(errors.join("\n").includes("Module parse failed"));
   });
 
   // A server applying a policy of its own — webpack-dev-server's
@@ -136,8 +135,8 @@ describe("messages posted to the page (browser)", () => {
 
     await console_.waitFor("Invalid Host/Origin header");
 
-    expect(console_.messages.join("\n")).toContain(
-      "Invalid Host/Origin header",
+    assert.ok(
+      console_.messages.join("\n").includes("Invalid Host/Origin header"),
     );
 
     // Posted to the page as well, so tooling watching the stream sees it too —
@@ -156,7 +155,7 @@ describe("messages posted to the page (browser)", () => {
       ),
     );
 
-    expect(postedError.data).toBe("Invalid Host/Origin header");
+    assert.strictEqual(postedError.data, "Invalid Host/Origin header");
   });
 
   // A server that refuses a client without saying why still gets it told: the
@@ -188,7 +187,7 @@ describe("messages posted to the page (browser)", () => {
       ),
     );
 
-    expect(postedError.data).toBe("The server refused the connection.");
+    assert.strictEqual(postedError.data, "The server refused the connection.");
   });
 
   // A package embedding this runtime is the one the developer installed and
@@ -209,8 +208,8 @@ describe("messages posted to the page (browser)", () => {
 
     const said = console_.messages.join("\n");
 
-    expect(said).toContain("[my-dev-server]");
-    expect(said).not.toContain("[webpack-dev-middleware]");
+    assert.ok(said.includes("[my-dev-server]"));
+    assert.ok(!said.includes("[webpack-dev-middleware]"));
   });
 
   // Whitespace before the json, which a query can carry and a check on the
@@ -228,7 +227,7 @@ describe("messages posted to the page (browser)", () => {
     await waitForAppText(page, "v1");
     await console_.waitFor("connected");
 
-    expect(console_.messages.join("\n")).toContain("[padded-server]");
+    assert.ok(console_.messages.join("\n").includes("[padded-server]"));
   });
 
   // Both cases above use `"info"`, the default — so neither would notice the
@@ -253,9 +252,9 @@ describe("messages posted to the page (browser)", () => {
 
     const said = console_.messages.join("\n");
 
-    expect(said).toContain("[quiet-server]");
+    assert.ok(said.includes("[quiet-server]"));
     // Logged at info, so `"warn"` has to have come from inside the object.
-    expect(said).not.toContain("connected");
+    assert.ok(!said.includes("connected"));
   });
 
   it("says when the connection went away, once per outage", async () => {
@@ -297,7 +296,7 @@ describe("messages posted to the page (browser)", () => {
       (type) => type === "webpackClose",
     );
 
-    expect(closes).toHaveLength(1);
+    assert.strictEqual(closes.length, 1);
 
     await hotApp.startHttp();
   });
@@ -343,14 +342,15 @@ describe("a module standing in for the client (browser)", () => {
     // path written on the stand-in was the one used.
     await console_.waitFor("connected");
 
-    expect(console_.messages.join("\n")).toContain("connected");
+    assert.ok(console_.messages.join("\n").includes("connected"));
     // Left for one load only: a client loaded after it must not be configured
     // by a stand-in that was never meant for it.
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         () => globalThis.__webpack_dev_middleware_client_query__,
       ),
-    ).toBeUndefined();
+      undefined,
+    );
   });
 });
 
@@ -395,7 +395,10 @@ describe("runtime error filtering (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.$("#webpack-dev-middleware-hot-overlay")).toBeNull();
+    assert.strictEqual(
+      await page.$("#webpack-dev-middleware-hot-overlay"),
+      null,
+    );
 
     // The one it accepts, read from the same place.
     await page.evaluate(() => globalThis.rejectWith({ status: 503 }));

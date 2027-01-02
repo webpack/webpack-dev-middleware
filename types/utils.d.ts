@@ -1,7 +1,150 @@
+export { CORS_LOCAL_ORIGINS };
+export { HOT_DEFAULT_TOKEN };
+export { applyCors };
+export { buildsJavaScript };
+export { clientQuery };
+export { createMimeTypes };
+export { createMultipartByteranges };
+export { createReadStreamOrReadFile };
+export { destroyStream };
+export { escapeHtml };
+export { etag };
+export { filterSource };
+export { finish };
+export { getHeadersSent };
+export { getOutgoing };
+export { getRequestHeader };
+export { getRequestMethod };
+export { getRequestURL };
+export { getResponseHeader };
+export { getResponseHeaders };
+export { getStatusCode };
+export { getValueContentRangeHeader };
+export { initState };
+export { injectHotClient };
+export { isConnectionClosed };
+export { isSameOrigin };
+export { isTokenValid };
+export { isUpgradeAllowed };
+export { isWebTarget };
+export { matchOrigin };
+export { memorize };
+export { mimeScore };
+export { nodeReadableToWebStream };
+export { parseHttpDate };
+export { parseRange };
+export { parseTokenList };
+export { pathMatch };
+export { pipe };
+export { removeResponseHeader };
+export { resolveCors };
+export { resolveToken };
+export { send };
+export { setResponseHeader };
+export { setState };
+export { setStatusCode };
+import type {
+  IncomingMessage,
+  ServerResponse,
+  OutputFileSystem,
+  Logger,
+} from "./middleware.js";
+/**
+ * @param {string} string raw HTML
+ * @returns {string} escaped HTML
+ */
+declare function escapeHtml(string: string): string;
+import type { Stats, ReadStream } from "fs";
+/** @import { Stats, ReadStream } from "fs" */
+/**
+ * Parse an HTTP Date into a number.
+ * @param {string} date date
+ * @returns {number} timestamp
+ */
+declare function parseHttpDate(date: string): number;
 export type Range = {
   start: number;
   end: number;
 };
+/**
+ * Parse a `Range` header against a representation of `size` bytes.
+ *
+ * Follows `range-parser` v1: `-2` when the header is malformed, `-1` when no
+ * range in it can be satisfied, otherwise the satisfiable ranges, with
+ * last-byte positions past the end clamped to it.
+ *
+ * With `combine`, overlapping and adjacent ranges are merged and the merged
+ * ranges kept in the order they were asked for: each takes the place of the
+ * first requested range it holds.
+ * @param {number} size size of the representation
+ * @param {string} str value of the `Range` header
+ * @param {{ combine?: boolean }=} options options
+ * @returns {-1 | -2 | Range[]} ranges, or an error code
+ */
+declare function parseRange(
+  size: number,
+  str: string,
+  options?:
+    | {
+        combine?: boolean;
+      }
+    | undefined,
+): -1 | -2 | Range[];
+/**
+ * @param {"bytes"} type type
+ * @param {number} size size
+ * @param {Range=} range range
+ * @returns {string} value of content range header
+ */
+declare function getValueContentRangeHeader(
+  type: "bytes",
+  size: number,
+  range?: Range | undefined,
+): string;
+/**
+ * Create a simple ETag.
+ * @param {Buffer | ReadStream | Stats} entity entity
+ * @returns {Promise<{ hash: string }>} etag
+ */
+declare function etag(entity: Buffer | ReadStream | Stats): Promise<{
+  hash: string;
+}>;
+/**
+ * @template {[string, ...unknown[]]} Args
+ * @template T
+ * @param {(...args: Args) => T} fn memorized function
+ * @param {({ cache?: Map<string, { data: T }>, maxSize?: number } | undefined)=} cache cache
+ * @param {((value: T) => T)=} callback callback
+ * @returns {(...args: Args) => T} new function
+ * @throws {TypeError} when `maxSize` is not a positive integer
+ */
+declare function memorize<Args extends [string, ...unknown[]], T>(
+  fn: (...args: Args) => T,
+  {
+    cache,
+    maxSize,
+  }?:
+    | (
+        | {
+            cache?: Map<
+              string,
+              {
+                data: T;
+              }
+            >;
+            maxSize?: number;
+          }
+        | undefined
+      )
+    | undefined,
+  callback?: ((value: T) => T) | undefined,
+): (...args: Args) => T;
+/**
+ * Parse a HTTP token list.
+ * @param {string} str str
+ * @returns {string[]} tokens
+ */
+declare function parseTokenList(str: string): string[];
 export type ExpectedIncomingMessage = {
   /**
    * get header extra method
@@ -69,219 +212,16 @@ export type ExpectedServerResponse = {
   /**
    * stream
    */
-  stream?: ((data: EXPECTED_ANY) => void) | undefined;
+  stream?: ((data: ReadStream) => void) | undefined;
   /**
    * get outgoing
    */
-  getOutgoing?: (() => EXPECTED_ANY) | undefined;
+  getOutgoing?: (() => ServerResponse | undefined) | undefined;
   /**
    * set state
    */
-  setState?: ((name: string, value: EXPECTED_ANY) => void) | undefined;
+  setState?: ((name: string, value: unknown) => void) | undefined;
 };
-/**
- * The resolved answer to "may this origin read the stream": no origin may, any
- * origin may, or ask this.
- */
-export type CorsGrant = false | "*" | ((origin: string) => boolean);
-export type MimeTypes = {
-  /**
-   * the media type an extension, a `.extension`, or a path resolves to
-   */
-  lookup: (file: string) => string | false;
-  /**
-   * the charset a media type is served as
-   */
-  charset: (type: string) => string | false;
-  /**
-   * a `Content-Type` value for a media type or an extension
-   */
-  contentType: (str: string) => string | false;
-};
-/**
- * `webpack.dependencies.WorkerAndWorkletPlugin`, which webpack releases from
- * before its `additionalEntries` hook do not export.
- */
-export type WorkerAndWorkletPlugin = {
-  /**
-   * hooks of the compilation
-   */
-  getCompilationHooks: (compilation: import("webpack").Compilation) => {
-    additionalEntries: {
-      tap: (name: string, fn: (requests: string[]) => string[]) => void;
-    };
-  };
-};
-export type FunctionReturning<T> = (...args: EXPECTED_ANY) => T;
-export type MimeDbEntry = {
-  source?: string;
-  charset?: string;
-  compressible?: boolean;
-  extensions?: readonly string[];
-};
-/** @import { CorsOption, CorsOrigin, HotOptions, HotClientOptions } from "./hot.js" */
-export const CORS_LOCAL_ORIGINS: RegExp;
-export const HOT_DEFAULT_TOKEN: false;
-/**
- * Add the cross-origin grant the `cors` option asks for, if any.
- *
- * Without a grant the browser will not hand a cross-origin `EventSource`
- * response to the page, which is what keeps a build's errors — module paths and
- * the source frames webpack puts in a parse error — from being readable by any
- * site the developer happens to have open. Nothing is rejected: the request is
- * answered either way, and the browser decides what to do with it.
- *
- * No same-origin case to handle here, unlike an upgrade: a browser sends no
- * `Origin` at all for a same-origin `EventSource`, and would not consult these
- * headers if it did.
- * @param {CorsGrant} grant the resolved grant
- * @param {IncomingMessage} req the request joining the stream
- * @param {Record<string, string>} headers the response headers, added to in place
- */
-export function applyCors(
-  grant: CorsGrant,
-  req: IncomingMessage,
-  headers: Record<string, string>,
-): void;
-/**
- * Whether a module builds JavaScript. A shared or remote module names its own
- * source types, yet builds JavaScript; one whose types follow the modules that
- * import it, as a stylesheet's do, may hold stale ones when a rebuild keeps it.
- * @param {EXPECTED_ANY} module module
- * @param {EXPECTED_ANY} moduleGraph the compilation's module graph
- * @returns {boolean} true unless it surely builds none
- */
-export function buildsJavaScript(
-  module: EXPECTED_ANY,
-  moduleGraph: EXPECTED_ANY,
-): boolean;
-/**
- * The browser options, as the client reads them from its resource query.
- * @param {EXPECTED_ANY} client the `hot.client` option
- * @param {string=} resolvedPath the path the endpoint is served at
- * @returns {Record<string, string>} query parameters
- */
-export function clientQuery(
-  client: EXPECTED_ANY,
-  resolvedPath?: string | undefined,
-): Record<string, string>;
-/**
- * @typedef {object} MimeTypes
- * @property {(file: string) => string | false} lookup the media type an extension, a `.extension`, or a path resolves to
- * @property {(type: string) => string | false} charset the charset a media type is served as
- * @property {(str: string) => string | false} contentType a `Content-Type` value for a media type or an extension
- */
-/**
- * The lookup an instance uses, with the `mimeTypes` option over the top of the
- * known extensions rather than written into them.
- * @param {Record<string, string>=} extra extension to media type, from the `mimeTypes` option
- * @returns {MimeTypes} the lookup
- */
-export function createMimeTypes(
-  extra?: Record<string, string> | undefined,
-): MimeTypes;
-/**
- * The body of a `206` answer to a request for more than one range: a
- * `multipart/byteranges` message, each part the bytes of one range under its
- * own `Content-Type` and `Content-Range` (RFC 9110, section 14.6).
- *
- * Streamed one range after another when the file system can stream, so a
- * request for a few slices of a large asset reads only those; a buffer when it
- * cannot.
- * @param {string} filename filename
- * @param {OutputFileSystem} outputFileSystem output file system
- * @param {Range[]} ranges the ranges, in the order asked for
- * @param {number} size the size of the whole file
- * @param {string | undefined} contentType the file's own `Content-Type`
- * @returns {{ bufferOrStream: (Buffer | import("stream").Readable), byteLength: number, boundary: string }} the body, its length and the boundary between its parts
- */
-export function createMultipartByteranges(
-  filename: string,
-  outputFileSystem: OutputFileSystem,
-  ranges: Range[],
-  size: number,
-  contentType: string | undefined,
-): {
-  bufferOrStream: Buffer | import("stream").Readable;
-  byteLength: number;
-  boundary: string;
-};
-/**
- * @param {string} filename filename
- * @param {OutputFileSystem} outputFileSystem output file system
- * @param {number} start start
- * @param {number} end end, inclusive
- * @param {number=} length how many bytes that is, which `start` and `end` cannot say for an empty file: both are `0` for it, as for a one-byte file or the range `0-0`
- * @returns {{ bufferOrStream: (Buffer | import("fs").ReadStream), byteLength: number }} result with buffer or stream and byte length
- */
-export function createReadStreamOrReadFile(
-  filename: string,
-  outputFileSystem: OutputFileSystem,
-  start: number,
-  end: number,
-  length?: number | undefined,
-): {
-  bufferOrStream: Buffer | import("fs").ReadStream;
-  byteLength: number;
-};
-/**
- * @param {import("fs").ReadStream} stream stream
- * @param {boolean} suppress do need suppress?
- * @returns {void}
- */
-export function destroyStream(
-  stream: import("fs").ReadStream,
-  suppress: boolean,
-): void;
-/**
- * @param {string} string raw HTML
- * @returns {string} escaped HTML
- */
-export function escapeHtml(string: string): string;
-/**
- * Create a simple ETag.
- * @param {Buffer | ReadStream | Stats} entity entity
- * @returns {Promise<{ hash: string }>} etag
- */
-export function etag(entity: Buffer | ReadStream | Stats): Promise<{
-  hash: string;
-}>;
-/**
- * A filter as source the client can rebuild from.
- *
- * An arrow function and a `function` both stringify to something that can be
- * assigned; a method shorthand — `overlay: { errors(message) {} }` — does not,
- * and would have gone over as `errors(message) {}` for the client to choke on.
- * Making it a function expression is the whole of the difference.
- * @param {string} option which filter it is, for the error
- * @param {EXPECTED_ANY} filter the function given
- * @returns {string} source the client can assign
- */
-export function filterSource(option: string, filter: EXPECTED_ANY): string;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @param {(string | Buffer)=} data data
- */
-export function finish<
-  Response extends ServerResponse & ExpectedServerResponse,
->(res: Response, data?: (string | Buffer) | undefined): void;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @returns {boolean} true when headers were sent, otherwise false
- */
-export function getHeadersSent<
-  Response extends ServerResponse & ExpectedServerResponse,
->(res: Response): boolean;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @returns {Response} res res
- */
-export function getOutgoing<
-  Response extends ServerResponse & ExpectedServerResponse,
->(res: Response): Response;
 /**
  * @typedef {object} ExpectedIncomingMessage
  * @property {((name: string) => string | string[] | undefined)=} getHeader get header extra method
@@ -301,9 +241,9 @@ export function getOutgoing<
  * @property {((data?: string | Buffer) => void)=} finish finish
  * @property {(() => string[])=} getResponseHeaders get response header
  * @property {(() => boolean)=} getHeadersSent get headers sent
- * @property {((data: EXPECTED_ANY) => void)=} stream stream
- * @property {(() => EXPECTED_ANY)=} getOutgoing get outgoing
- * @property {((name: string, value: EXPECTED_ANY) => void)=} setState set state
+ * @property {((data: ReadStream) => void)=} stream stream
+ * @property {(() => ServerResponse | undefined)=} getOutgoing get outgoing
+ * @property {((name: string, value: unknown) => void)=} setState set state
  */
 /**
  * @template {IncomingMessage & ExpectedIncomingMessage} Request
@@ -311,7 +251,7 @@ export function getOutgoing<
  * @param {string} name name
  * @returns {string | string[] | undefined} request header
  */
-export function getRequestHeader<
+declare function getRequestHeader<
   Request extends IncomingMessage & ExpectedIncomingMessage,
 >(req: Request, name: string): string | string[] | undefined;
 /**
@@ -319,7 +259,7 @@ export function getRequestHeader<
  * @param {Request} req req
  * @returns {string | undefined} request method
  */
-export function getRequestMethod<
+declare function getRequestMethod<
   Request extends IncomingMessage & ExpectedIncomingMessage,
 >(req: Request): string | undefined;
 /**
@@ -327,78 +267,153 @@ export function getRequestMethod<
  * @param {Request} req req
  * @returns {string | undefined} request URL
  */
-export function getRequestURL<
+declare function getRequestURL<
   Request extends IncomingMessage & ExpectedIncomingMessage,
 >(req: Request): string | undefined;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ * @param {number} code code
+ * @returns {void}
+ */
+declare function setStatusCode<
+  Response extends ServerResponse & ExpectedServerResponse,
+>(res: Response, code: number): void;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ * @returns {number} status code
+ */
+declare function getStatusCode<
+  Response extends ServerResponse & ExpectedServerResponse,
+>(res: Response): number;
 /**
  * @template {ServerResponse & ExpectedServerResponse} Response
  * @param {Response} res res
  * @param {string} name name
  * @returns {string | string[] | undefined | number} header
  */
-export function getResponseHeader<
+declare function getResponseHeader<
   Response extends ServerResponse & ExpectedServerResponse,
 >(res: Response, name: string): string | string[] | undefined | number;
 /**
  * @template {ServerResponse & ExpectedServerResponse} Response
  * @param {Response} res res
+ * @param {string} name name
+ * @param {number | string | Readonly<string[]>} value value
+ * @returns {Response} response
+ */
+declare function setResponseHeader<
+  Response extends ServerResponse & ExpectedServerResponse,
+>(
+  res: Response,
+  name: string,
+  value: number | string | Readonly<string[]>,
+): Response;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ * @param {string} name name
+ * @returns {void}
+ */
+declare function removeResponseHeader<
+  Response extends ServerResponse & ExpectedServerResponse,
+>(res: Response, name: string): void;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
  * @returns {string[]} header names
  */
-export function getResponseHeaders<
+declare function getResponseHeaders<
   Response extends ServerResponse & ExpectedServerResponse,
 >(res: Response): string[];
 /**
  * @template {ServerResponse & ExpectedServerResponse} Response
  * @param {Response} res res
- * @returns {number} status code
+ * @returns {boolean} true when headers were sent, otherwise false
  */
-export function getStatusCode<
+declare function getHeadersSent<
   Response extends ServerResponse & ExpectedServerResponse,
->(res: Response): number;
-/**
- * @param {"bytes"} type type
- * @param {number} size size
- * @param {Range=} range range
- * @returns {string} value of content range header
- */
-export function getValueContentRangeHeader(
-  type: "bytes",
-  size: number,
-  range?: Range | undefined,
-): string;
+>(res: Response): boolean;
 /**
  * @template {ServerResponse & ExpectedServerResponse} Response
  * @param {Response} res res
+ * @param {import("fs").ReadStream} bufferOrStream buffer or stream
  */
-export function initState<
+declare function pipe<Response extends ServerResponse & ExpectedServerResponse>(
+  res: Response,
+  bufferOrStream: import("fs").ReadStream,
+): void;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ * @param {string | Buffer} bufferOrString buffer or string
+ * @returns {void}
+ */
+declare function send<Response extends ServerResponse & ExpectedServerResponse>(
+  res: Response,
+  bufferOrString: string | Buffer,
+): void;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ * @param {(string | Buffer)=} data data
+ */
+declare function finish<
   Response extends ServerResponse & ExpectedServerResponse,
->(res: Response): void;
+>(res: Response, data?: (string | Buffer) | undefined): void;
 /**
- * Put the hot runtime into the compilation, so enabling `hot` is the whole of
- * what a developer has to do: no entry to add, no `HotModuleReplacementPlugin`
- * to remember, no configuration to change.
+ * @param {string} filename filename
+ * @param {OutputFileSystem} outputFileSystem output file system
+ * @param {number} start start
+ * @param {number} end end, inclusive
+ * @param {number=} length how many bytes that is, which `start` and `end` cannot say for an empty file: both are `0` for it, as for a one-byte file or the range `0-0`
+ * @returns {{ bufferOrStream: (Buffer | import("fs").ReadStream), byteLength: number }} result with buffer or stream and byte length
+ */
+declare function createReadStreamOrReadFile(
+  filename: string,
+  outputFileSystem: OutputFileSystem,
+  start: number,
+  end: number,
+  length?: number | undefined,
+): {
+  bufferOrStream: Buffer | import("fs").ReadStream;
+  byteLength: number;
+};
+/**
+ * The body of a `206` answer to a request for more than one range: a
+ * `multipart/byteranges` message, each part the bytes of one range under its
+ * own `Content-Type` and `Content-Range` (RFC 9110, section 14.6).
  *
- * The client is given the endpoint, the transport and the browser options
- * through its resource query, so it agrees with the server by construction
- * rather than by the developer keeping two settings in step.
+ * Streamed one range after another when the file system can stream, so a
+ * request for a few slices of a large asset reads only those; a buffer when it
+ * cannot.
+ * @param {string} filename filename
+ * @param {OutputFileSystem} outputFileSystem output file system
+ * @param {Range[]} ranges the ranges, in the order asked for
+ * @param {number} size the size of the whole file
+ * @param {string | undefined} contentType the file's own `Content-Type`
+ * @returns {{ bufferOrStream: (Buffer | import("stream").Readable), byteLength: number, boundary: string }} the body, its length and the boundary between its parts
  */
+declare function createMultipartByteranges(
+  filename: string,
+  outputFileSystem: OutputFileSystem,
+  ranges: Range[],
+  size: number,
+  contentType: string | undefined,
+): {
+  bufferOrStream: Buffer | import("stream").Readable;
+  byteLength: number;
+  boundary: string;
+};
 /**
- * @param {Compiler[]} compilers compilers to modify
- * @param {{ path: string, transport: NonNullable<HotOptions["transport"]>, inject?: HotOptions["inject"], entries?: HotOptions["entries"], client?: HotClientOptions, token?: string | false, tokenRequired?: boolean }} options resolved hot options
- * @param {Logger} logger logger
+ * @param {import("fs").ReadStream} stream stream
+ * @param {boolean} suppress do need suppress?
+ * @returns {void}
  */
-export function injectHotClient(
-  compilers: Compiler[],
-  options: {
-    path: string;
-    transport: NonNullable<HotOptions["transport"]>;
-    inject?: HotOptions["inject"];
-    entries?: HotOptions["entries"];
-    client?: HotClientOptions;
-    token?: string | false;
-    tokenRequired?: boolean;
-  },
-  logger: Logger,
+declare function destroyStream(
+  stream: import("fs").ReadStream,
+  suppress: boolean,
 ): void;
 /**
  * Has this request's or response's connection closed, so nothing written to
@@ -406,10 +421,71 @@ export function injectHotClient(
  * @param {{ destroyed?: boolean, stream?: unknown }} message the request or the response
  * @returns {boolean} true when it has closed
  */
-export function isConnectionClosed(message: {
+declare function isConnectionClosed(message: {
   destroyed?: boolean;
   stream?: unknown;
 }): boolean;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ * @returns {Response} res res
+ */
+declare function getOutgoing<
+  Response extends ServerResponse & ExpectedServerResponse,
+>(res: Response): Response;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ */
+declare function initState<
+  Response extends ServerResponse & ExpectedServerResponse,
+>(res: Response): void;
+/**
+ * @template {ServerResponse & ExpectedServerResponse} Response
+ * @param {Response} res res
+ * @param {string} name name
+ * @param {unknown} value state
+ * @returns {void}
+ */
+declare function setState<
+  Response extends ServerResponse & ExpectedServerResponse,
+>(res: Response, name: string, value: unknown): void;
+/**
+ * @param {import("fs").ReadStream} stream node readable stream
+ * @returns {ReadableStream<Uint8Array>} web readable stream
+ */
+declare function nodeReadableToWebStream(
+  stream: import("fs").ReadStream,
+): ReadableStream<Uint8Array>;
+import type {
+  CorsOption,
+  CorsOrigin,
+  HotOptions,
+  HotClientOptions,
+} from "./hot.js";
+/** @import { CorsOption, CorsOrigin, HotOptions, HotClientOptions } from "./hot.js" */
+declare const CORS_LOCAL_ORIGINS: RegExp;
+declare const HOT_DEFAULT_TOKEN = false;
+export type CorsGrant = false | "*" | ((origin: string) => boolean);
+/**
+ * The resolved answer to "may this origin read the stream": no origin may, any
+ * origin may, or ask this.
+ * @typedef {false | "*" | ((origin: string) => boolean)} CorsGrant
+ */
+/**
+ * Does one origin match what the `cors` option allows?
+ * @param {string} origin the origin the request carried
+ * @param {CorsOrigin} allowed what the option allows
+ * @returns {boolean} true when the origin is allowed
+ */
+declare function matchOrigin(origin: string, allowed: CorsOrigin): boolean;
+/**
+ * Read the `cors` option once, so each request costs a call rather than a walk
+ * back through every form the option can take.
+ * @param {CorsOption} cors the option, as it was given, or the transport's default when it was not
+ * @returns {CorsGrant} the resolved answer
+ */
+declare function resolveCors(cors: CorsOption): CorsGrant;
 /**
  * Is this request's origin the one it was sent to?
  *
@@ -421,22 +497,28 @@ export function isConnectionClosed(message: {
  * @param {string} origin the `Origin` it carried
  * @returns {boolean} true when the two are the same origin
  */
-export function isSameOrigin(req: IncomingMessage, origin: string): boolean;
+declare function isSameOrigin(req: IncomingMessage, origin: string): boolean;
 /**
- * Does the request carry the token the endpoint requires?
+ * Add the cross-origin grant the `cors` option asks for, if any.
  *
- * Compared in constant time. The comparison is not a plausible oracle — a
- * token lives for one run of one dev server — but a length-dependent early
- * return would be the kind of thing a reader has to reason about, and
- * `timingSafeEqual` costs nothing here.
- * @param {string | false} expected the resolved token, or false when none is required
- * @param {IncomingMessage} req the request
- * @returns {boolean} true when the request may proceed
+ * Without a grant the browser will not hand a cross-origin `EventSource`
+ * response to the page, which is what keeps a build's errors — module paths and
+ * the source frames webpack puts in a parse error — from being readable by any
+ * site the developer happens to have open. Nothing is rejected: the request is
+ * answered either way, and the browser decides what to do with it.
+ *
+ * No same-origin case to handle here, unlike an upgrade: a browser sends no
+ * `Origin` at all for a same-origin `EventSource`, and would not consult these
+ * headers if it did.
+ * @param {CorsGrant} grant the resolved grant
+ * @param {IncomingMessage} req the request joining the stream
+ * @param {Record<string, string>} headers the response headers, added to in place
  */
-export function isTokenValid(
-  expected: string | false,
+declare function applyCors(
+  grant: CorsGrant,
   req: IncomingMessage,
-): boolean;
+  headers: Record<string, string>,
+): void;
 /**
  * May this WebSocket handshake go ahead?
  *
@@ -456,10 +538,106 @@ export function isTokenValid(
  * @param {IncomingMessage} req the request being upgraded
  * @returns {boolean} true when the upgrade may proceed
  */
-export function isUpgradeAllowed(
+declare function isUpgradeAllowed(
   grant: CorsGrant,
   req: IncomingMessage,
 ): boolean;
+/**
+ * The token the endpoint will require, if any.
+ * @param {boolean | string | undefined} option the `hot.token` option
+ * @returns {string | false} the token, or false when the endpoint requires none
+ */
+declare function resolveToken(
+  option: boolean | string | undefined,
+): string | false;
+/**
+ * Does a url's pathname match an expected path exactly?
+ *
+ * Pathname only: the hot endpoint is reached with a query on it — the client's
+ * options, and the token — and with a fragment from a page that has one.
+ * @param {string | undefined} url url
+ * @param {string} expected expected pathname
+ * @returns {boolean} true when the url pathname matches the expected path
+ */
+declare function pathMatch(url: string | undefined, expected: string): boolean;
+/**
+ * Does the request carry the token the endpoint requires?
+ *
+ * Compared in constant time. The comparison is not a plausible oracle — a
+ * token lives for one run of one dev server — but a length-dependent early
+ * return would be the kind of thing a reader has to reason about, and
+ * `timingSafeEqual` costs nothing here.
+ * @param {string | false} expected the resolved token, or false when none is required
+ * @param {IncomingMessage} req the request
+ * @returns {boolean} true when the request may proceed
+ */
+declare function isTokenValid(
+  expected: string | false,
+  req: IncomingMessage,
+): boolean;
+export type MimeDbEntry = {
+  source?: string;
+  charset?: string;
+  compressible?: boolean;
+  extensions?: readonly string[];
+};
+/**
+ * How official a media type is. The higher the score the more it is preferred
+ * where two types claim the same extension.
+ * @param {string} mimeType the media type
+ * @param {string=} source where `mime-db` got it from
+ * @returns {number} the score
+ */
+declare function mimeScore(
+  mimeType: string,
+  source?: string | undefined,
+): number;
+export type MimeTypes = {
+  /**
+   * the media type an extension, a `.extension`, or a path resolves to
+   */
+  lookup: (file: string) => string | false;
+  /**
+   * the charset a media type is served as
+   */
+  charset: (type: string) => string | false;
+  /**
+   * a `Content-Type` value for a media type or an extension
+   */
+  contentType: (str: string) => string | false;
+};
+/**
+ * @typedef {object} MimeTypes
+ * @property {(file: string) => string | false} lookup the media type an extension, a `.extension`, or a path resolves to
+ * @property {(type: string) => string | false} charset the charset a media type is served as
+ * @property {(str: string) => string | false} contentType a `Content-Type` value for a media type or an extension
+ */
+/**
+ * The lookup an instance uses, with the `mimeTypes` option over the top of the
+ * known extensions rather than written into them.
+ * @param {Record<string, string>=} extra extension to media type, from the `mimeTypes` option
+ * @returns {MimeTypes} the lookup
+ */
+declare function createMimeTypes(
+  extra?: Record<string, string> | undefined,
+): MimeTypes;
+import type { Compiler, Module, ModuleGraph } from "webpack";
+export type EntryData = NonNullable<
+  ReturnType<import("webpack").Compilation["entries"]["get"]>
+>;
+export type DependencyConstructor = Parameters<
+  import("webpack").Compilation["dependencyFactories"]["get"]
+>[0];
+export type WorkerAndWorkletPlugin = {
+  /**
+   * hooks of the compilation
+   */
+  getCompilationHooks: (compilation: import("webpack").Compilation) => {
+    additionalEntries: {
+      tap: (name: string, fn: (requests: string[]) => string[]) => void;
+    };
+  };
+};
 /**
  * Whether a compiler produces something a browser will run, which is the whole
  * of what decides where the client goes.
@@ -473,198 +651,70 @@ export function isUpgradeAllowed(
  * @param {Compiler} compiler compiler
  * @returns {boolean} true when the client belongs in this compilation
  */
-export function isWebTarget(compiler: Compiler): boolean;
+declare function isWebTarget(compiler: Compiler): boolean;
 /**
- * The resolved answer to "may this origin read the stream": no origin may, any
- * origin may, or ask this.
- * @typedef {false | "*" | ((origin: string) => boolean)} CorsGrant
+ * Whether a module builds JavaScript. A shared or remote module names its own
+ * source types, yet builds JavaScript; one whose types follow the modules that
+ * import it, as a stylesheet's do, may hold stale ones when a rebuild keeps it.
+ * @param {Module} module module
+ * @param {ModuleGraph} moduleGraph the compilation's module graph
+ * @returns {boolean} true unless it surely builds none
  */
+declare function buildsJavaScript(
+  module: Module,
+  moduleGraph: ModuleGraph,
+): boolean;
 /**
- * Does one origin match what the `cors` option allows?
- * @param {string} origin the origin the request carried
- * @param {CorsOrigin} allowed what the option allows
- * @returns {boolean} true when the origin is allowed
- */
-export function matchOrigin(origin: string, allowed: CorsOrigin): boolean;
-/**
- * @template T
- * @param {FunctionReturning<T>} fn memorized function
- * @param {({ cache?: Map<string, { data: T }>, maxSize?: number } | undefined)=} cache cache
- * @param {((value: T) => T)=} callback callback
- * @returns {FunctionReturning<T>} new function
- * @throws {TypeError} when `maxSize` is not a positive integer
- */
-export function memorize<T>(
-  fn: FunctionReturning<T>,
-  {
-    cache,
-    maxSize,
-  }?:
-    | (
-        | {
-            cache?: Map<
-              string,
-              {
-                data: T;
-              }
-            >;
-            maxSize?: number;
-          }
-        | undefined
-      )
-    | undefined,
-  callback?: ((value: T) => T) | undefined,
-): FunctionReturning<T>;
-/**
- * How official a media type is. The higher the score the more it is preferred
- * where two types claim the same extension.
- * @param {string} mimeType the media type
- * @param {string=} source where `mime-db` got it from
- * @returns {number} the score
- */
-export function mimeScore(
-  mimeType: string,
-  source?: string | undefined,
-): number;
-/**
- * @param {import("fs").ReadStream} stream node readable stream
- * @returns {ReadableStream<Uint8Array>} web readable stream
- */
-export function nodeReadableToWebStream(
-  stream: import("fs").ReadStream,
-): ReadableStream<Uint8Array>;
-/** @import { Stats, ReadStream } from "fs" */
-/**
- * Parse an HTTP Date into a number.
- * @param {string} date date
- * @returns {number} timestamp
- */
-export function parseHttpDate(date: string): number;
-/**
- * Parse a `Range` header against a representation of `size` bytes.
+ * A filter as source the client can rebuild from.
  *
- * Follows `range-parser` v1: `-2` when the header is malformed, `-1` when no
- * range in it can be satisfied, otherwise the satisfiable ranges, with
- * last-byte positions past the end clamped to it.
+ * An arrow function and a `function` both stringify to something that can be
+ * assigned; a method shorthand — `overlay: { errors(message) {} }` — does not,
+ * and would have gone over as `errors(message) {}` for the client to choke on.
+ * Making it a function expression is the whole of the difference.
+ * @param {string} option which filter it is, for the error
+ * @param {{ toString: () => string }} filter the function given
+ * @returns {string} source the client can assign
+ */
+declare function filterSource(
+  option: string,
+  filter: {
+    toString: () => string;
+  },
+): string;
+/**
+ * The browser options, as the client reads them from its resource query.
+ * @param {HotClientOptions | undefined} client the `hot.client` option
+ * @param {string=} resolvedPath the path the endpoint is served at
+ * @returns {Record<string, string>} query parameters
+ */
+declare function clientQuery(
+  client: HotClientOptions | undefined,
+  resolvedPath?: string | undefined,
+): Record<string, string>;
+/**
+ * Put the hot runtime into the compilation, so enabling `hot` is the whole of
+ * what a developer has to do: no entry to add, no `HotModuleReplacementPlugin`
+ * to remember, no configuration to change.
  *
- * With `combine`, overlapping and adjacent ranges are merged and the merged
- * ranges kept in the order they were asked for: each takes the place of the
- * first requested range it holds.
- * @param {number} size size of the representation
- * @param {string} str value of the `Range` header
- * @param {{ combine?: boolean }=} options options
- * @returns {-1 | -2 | Range[]} ranges, or an error code
+ * The client is given the endpoint, the transport and the browser options
+ * through its resource query, so it agrees with the server by construction
+ * rather than by the developer keeping two settings in step.
  */
-export function parseRange(
-  size: number,
-  str: string,
-  options?:
-    | {
-        combine?: boolean;
-      }
-    | undefined,
-): -1 | -2 | Range[];
 /**
- * Parse a HTTP token list.
- * @param {string} str str
- * @returns {string[]} tokens
+ * @param {Compiler[]} compilers compilers to modify
+ * @param {{ path: string, transport: NonNullable<HotOptions["transport"]>, inject?: HotOptions["inject"], entries?: HotOptions["entries"], client?: HotClientOptions, token?: string | false, tokenRequired?: boolean }} options resolved hot options
+ * @param {Logger} logger logger
  */
-export function parseTokenList(str: string): string[];
-/**
- * Does a url's pathname match an expected path exactly?
- *
- * Pathname only: the hot endpoint is reached with a query on it — the client's
- * options, and the token — and with a fragment from a page that has one.
- * @param {string | undefined} url url
- * @param {string} expected expected pathname
- * @returns {boolean} true when the url pathname matches the expected path
- */
-export function pathMatch(url: string | undefined, expected: string): boolean;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @param {import("fs").ReadStream} bufferOrStream buffer or stream
- */
-export function pipe<Response extends ServerResponse & ExpectedServerResponse>(
-  res: Response,
-  bufferOrStream: import("fs").ReadStream,
+declare function injectHotClient(
+  compilers: Compiler[],
+  options: {
+    path: string;
+    transport: NonNullable<HotOptions["transport"]>;
+    inject?: HotOptions["inject"];
+    entries?: HotOptions["entries"];
+    client?: HotClientOptions;
+    token?: string | false;
+    tokenRequired?: boolean;
+  },
+  logger: Logger,
 ): void;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @param {string} name name
- * @returns {void}
- */
-export function removeResponseHeader<
-  Response extends ServerResponse & ExpectedServerResponse,
->(res: Response, name: string): void;
-/**
- * Read the `cors` option once, so each request costs a call rather than a walk
- * back through every form the option can take.
- * @param {CorsOption} cors the option, as it was given, or the transport's default when it was not
- * @returns {CorsGrant} the resolved answer
- */
-export function resolveCors(cors: CorsOption): CorsGrant;
-/**
- * The token the endpoint will require, if any.
- * @param {boolean | string | undefined} option the `hot.token` option
- * @returns {string | false} the token, or false when the endpoint requires none
- */
-export function resolveToken(
-  option: boolean | string | undefined,
-): string | false;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @param {string | Buffer} bufferOrString buffer or string
- * @returns {void}
- */
-export function send<Response extends ServerResponse & ExpectedServerResponse>(
-  res: Response,
-  bufferOrString: string | Buffer,
-): void;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @param {string} name name
- * @param {number | string | Readonly<string[]>} value value
- * @returns {Response} response
- */
-export function setResponseHeader<
-  Response extends ServerResponse & ExpectedServerResponse,
->(
-  res: Response,
-  name: string,
-  value: number | string | Readonly<string[]>,
-): Response;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @param {string} name name
- * @param {EXPECTED_ANY} value state
- * @returns {void}
- */
-export function setState<
-  Response extends ServerResponse & ExpectedServerResponse,
->(res: Response, name: string, value: EXPECTED_ANY): void;
-/**
- * @template {ServerResponse & ExpectedServerResponse} Response
- * @param {Response} res res
- * @param {number} code code
- * @returns {void}
- */
-export function setStatusCode<
-  Response extends ServerResponse & ExpectedServerResponse,
->(res: Response, code: number): void;
-import type { EXPECTED_ANY } from "./index.js";
-import type { IncomingMessage } from "./index.js";
-import type { OutputFileSystem } from "./index.js";
-import type { ReadStream } from "fs";
-import type { Stats } from "fs";
-import type { ServerResponse } from "./index.js";
-import type { Compiler } from "webpack";
-import type { HotOptions } from "./hot.js";
-import type { HotClientOptions } from "./hot.js";
-import type { Logger } from "./index.js";
-import type { CorsOrigin } from "./hot.js";
-import type { CorsOption } from "./hot.js";

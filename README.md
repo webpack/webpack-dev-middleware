@@ -61,6 +61,15 @@ app.listen(3000, () => console.log("Example app listening on port 3000!"));
 
 See [below](#other-servers) for an example of use with fastify.
 
+In TypeScript, the types of the options and of the instance come from `webpack-dev-middleware/types/middleware`, those of [`hot`](#hot) from `webpack-dev-middleware/types/hot`:
+
+```ts
+import {
+  type API,
+  type Options,
+} from "webpack-dev-middleware/types/middleware";
+```
+
 ## Options
 
 |                      Name                       |           Type            |                    Default                    | Description                                                                                                          |

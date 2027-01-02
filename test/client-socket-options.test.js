@@ -1,5 +1,7 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { describe, it } from "node:test";
 
 import socketOptions from "../client-src/utils/socket-options";
 
@@ -30,36 +32,40 @@ describe("what each transport makes of reconnect and timeout", () => {
     it("keeps trying for as long as the page is open, by default", () => {
       // A dev server is expected to come back, and a tab left open across a
       // restart has to find it again.
-      expect(socketOptions({ connect: { timeout: 20_000 } }).retries).toBe(
+      assert.strictEqual(
+        socketOptions({ connect: { timeout: 20_000 } }).retries,
         Infinity,
       );
     });
 
     it("honours a bounded number of attempts when one was asked for", () => {
       // This is the half that did nothing before.
-      expect(
+      assert.strictEqual(
         socketOptions({ connect: { retries: 3, timeout: 20_000 } }).retries,
-      ).toBe(3);
+        3,
+      );
     });
 
     it("takes `retries: 0` as none rather than as unset", () => {
-      expect(
+      assert.strictEqual(
         socketOptions({ connect: { retries: 0, timeout: 20_000 } }).retries,
-      ).toBe(0);
+        0,
+      );
     });
 
     it("retries at the interval its watchdog already waits", () => {
       const { retryDelay } = socketOptions({ connect: { timeout: 5000 } });
 
-      expect(/** @type {() => number} */ (retryDelay)()).toBe(5000);
+      assert.strictEqual(retryDelay(), 5000);
     });
 
     it("gives the client the silence it should tolerate", () => {
-      expect(
+      assert.deepStrictEqual(
         socketOptions({ connect: { timeout: 5000 } }).clientOptions,
-      ).toStrictEqual({
-        timeout: 5000,
-      });
+        {
+          timeout: 5000,
+        },
+      );
     });
   });
 
@@ -67,18 +73,21 @@ describe("what each transport makes of reconnect and timeout", () => {
   // `createSocket`'s, reached by handing it nothing — so the figure in the
   // docs is only right as long as both stay where they are.
   it("leaves each transport on the default the docs quote", () => {
-    expect(socketOptions({ timeout: 20_000 }).retries).toBe(Infinity);
-    expect(
+    assert.strictEqual(socketOptions({ timeout: 20_000 }).retries, Infinity);
+    assert.strictEqual(
       socketOptions({ transport: "ws", timeout: 20_000 }).retries,
-    ).toBeUndefined();
-    expect(createSocketDefaultRetries()).toBe(10);
+      undefined,
+    );
+    assert.strictEqual(createSocketDefaultRetries(), 10);
   });
 
   describe("the shapes `connect` takes", () => {
     it("uses the defaults when it is `true`", () => {
-      expect(socketOptions({ connect: true })).toStrictEqual({
+      const { retryDelay, ...options } = socketOptions({ connect: true });
+
+      assert.strictEqual(typeof retryDelay, "function");
+      assert.deepStrictEqual(options, {
         retries: Infinity,
-        retryDelay: expect.any(Function),
         clientOptions: { timeout: 20_000 },
       });
     });
@@ -86,7 +95,7 @@ describe("what each transport makes of reconnect and timeout", () => {
     it("uses them when it is `false` as well", () => {
       // `false` says not to connect on load, which the entry decides; if
       // something connects later it should still hold the line the same way.
-      expect(socketOptions({ connect: false }).retries).toBe(Infinity);
+      assert.strictEqual(socketOptions({ connect: false }).retries, Infinity);
     });
 
     it("fills in the half that was left out", () => {
@@ -94,28 +103,30 @@ describe("what each transport makes of reconnect and timeout", () => {
         connect: { retries: 2 },
       });
 
-      expect(retries).toBe(2);
-      expect(/** @type {() => number} */ (retryDelay)()).toBe(20_000);
+      assert.strictEqual(retries, 2);
+      assert.strictEqual(retryDelay(), 20_000);
     });
   });
 
   describe("a WebSocket", () => {
     it("takes the number of attempts as given", () => {
-      expect(
+      assert.strictEqual(
         socketOptions({
           transport: "ws",
           connect: { retries: 3, timeout: 20_000 },
         }).retries,
-      ).toBe(3);
+        3,
+      );
     });
 
     it("backs off rather than retrying on a fixed interval", () => {
       // A socket that dropped because the server is restarting should not be
       // asked again every `timeout` milliseconds.
-      expect(
+      assert.strictEqual(
         socketOptions({ transport: "ws", connect: { timeout: 20_000 } })
           .retryDelay,
-      ).toBeUndefined();
+        undefined,
+      );
     });
 
     it("is handed no silence watchdog, having no way to run one", () => {
@@ -123,10 +134,11 @@ describe("what each transport makes of reconnect and timeout", () => {
       // its network stack and never shows to JavaScript — so a watchdog would
       // fire on a healthy idle connection. The server terminates half-open
       // sockets instead.
-      expect(
+      assert.strictEqual(
         socketOptions({ transport: "ws", connect: { timeout: 20_000 } })
           .clientOptions,
-      ).toBeUndefined();
+        undefined,
+      );
     });
   });
 });

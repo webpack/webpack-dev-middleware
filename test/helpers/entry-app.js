@@ -14,8 +14,8 @@ const middleware = require("../../src");
  * are the ones the build emits, served from `/`, and `scriptsOf` ones written
  * by hand, as html-webpack-plugin writes them: each loads an entry point's
  * files, those of the entry points it depends on first.
- * @param {{ files: Record<string, string>, config: EXPECTED_ANY, scriptsOf?: string[] }} options source files, the webpack configuration to build them with, and the entry points to write a page for
- * @returns {Promise<EXPECTED_ANY>} handles for the running app
+ * @param {{ files: Record<string, string>, config: Record<string, unknown>, scriptsOf?: string[] }} options source files, the webpack configuration to build them with, and the entry points to write a page for
+ * @returns {Promise<Record<string, unknown>>} handles for the running app
  */
 async function createEntryApp({ files, config, scriptsOf = [] }) {
   const dir = fs.mkdtempSync(
@@ -40,7 +40,7 @@ async function createEntryApp({ files, config, scriptsOf = [] }) {
     output: { path: path.join(dir, "dist"), publicPath: "/", ...config.output },
   });
 
-  /** @type {((stats: EXPECTED_ANY) => void)[]} */
+  /** @type {((stats: import("webpack").Stats) => void)[]} */
   const buildWaiters = [];
 
   compiler.hooks.done.tap("wdm-e2e", (stats) => {
@@ -53,8 +53,8 @@ async function createEntryApp({ files, config, scriptsOf = [] }) {
   const app = express();
 
   /**
-   * @param {EXPECTED_ANY} entrypoint entry point
-   * @param {Set<EXPECTED_ANY>} seen entry points already listed
+   * @param {Record<string, unknown>} entrypoint entry point
+   * @param {Set<Record<string, unknown>>} seen entry points already listed
    * @returns {string[]} its files, after those of the ones it depends on
    */
   const filesOf = (entrypoint, seen = new Set()) => {
@@ -94,7 +94,7 @@ async function createEntryApp({ files, config, scriptsOf = [] }) {
 
   app.use(instance);
 
-  /** @type {EXPECTED_ANY} */
+  /** @type {Record<string, unknown>} */
   let server;
 
   try {
@@ -141,7 +141,7 @@ async function createEntryApp({ files, config, scriptsOf = [] }) {
     },
 
     /**
-     * @returns {Promise<EXPECTED_ANY>} resolves with the stats of the next completed build
+     * @returns {Promise<import("webpack").Stats>} resolves with the stats of the next completed build
      */
     nextBuild() {
       return new Promise((resolve) => {
@@ -164,8 +164,5 @@ async function createEntryApp({ files, config, scriptsOf = [] }) {
     },
   };
 }
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 module.exports = createEntryApp;

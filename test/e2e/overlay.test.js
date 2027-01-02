@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole, { normalizeConsole } from "../helpers/console-collector";
 import {
   CARD_ID,
@@ -17,8 +20,6 @@ import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
 
 const CLIENT_ENTRY = require.resolve("../../client-src/index.js");
-
-jest.setTimeout(400000);
 
 describe("error overlay (browser)", () => {
   let hotApp;
@@ -48,12 +49,13 @@ describe("error overlay (browser)", () => {
     // for the client to report the failure keeps this off a bare timeout.
     await console_.waitFor("has 1 errors");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id) === null,
         OVERLAY_ID,
       ),
-    ).toBe(true);
+      true,
+    );
   });
 
   it("treats an unparsable overlay value as enabled", async () => {
@@ -70,8 +72,10 @@ describe("error overlay (browser)", () => {
     hotApp.edit("this is not valid javascript {{{");
     const frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Module parse failed",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Module parse failed",
+      ),
     );
   });
 
@@ -85,34 +89,37 @@ describe("error overlay (browser)", () => {
     const frame = await waitForOverlay(page);
     const text = await frame.evaluate(() => document.body.textContent);
 
-    expect(text).toContain("Module parse failed");
+    assert.ok(text.includes("Module parse failed"));
 
     // The badge and the highlighted file path, as rendered.
-    expect(
+    assert.deepStrictEqual(
       await frame.evaluate(() => {
         const badge = document.querySelector("span");
         return { text: badge.textContent, color: badge.style.backgroundColor };
       }),
-    ).toEqual({ text: "ERROR", color: "rgb(255, 51, 72)" });
-    expect(
+      { text: "ERROR", color: "rgb(255, 51, 72)" },
+    );
+    assert.strictEqual(
       await frame.evaluate(
         () =>
           [...document.querySelectorAll("span")].find(
             (span) => span.textContent === "./app.js",
           )?.style.color,
       ),
-    ).toBe("rgb(141, 214, 249)");
+      "rgb(141, 214, 249)",
+    );
     // The offending code-frame line is highlighted.
-    expect(
+    assert.strictEqual(
       await frame.evaluate(() =>
         [...document.querySelectorAll("span")].some(
           (span) => span.style.color === "rgb(255, 107, 107)",
         ),
       ),
-    ).toBe(true);
+      true,
+    );
 
     // webpack's own "See https://…" is linkified into a safe new-tab link.
-    expect(
+    assert.deepStrictEqual(
       await frame.evaluate(() => {
         const link = document.querySelector("a");
         return (
@@ -123,11 +130,12 @@ describe("error overlay (browser)", () => {
           }
         );
       }),
-    ).toEqual({
-      href: "https://webpack.js.org/concepts#loaders",
-      target: "_blank",
-      rel: "noopener noreferrer",
-    });
+      {
+        href: "https://webpack.js.org/concepts#loaders",
+        target: "_blank",
+        rel: "noopener noreferrer",
+      },
+    );
 
     hotApp.edit(acceptedApp("fixed"));
     await waitForNoOverlay(page);
@@ -138,7 +146,7 @@ describe("error overlay (browser)", () => {
       () => document.getElementById("app")?.textContent === "fixed",
       { timeout: 30000 },
     );
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("re-mounts the overlay after something wiped it from the DOM", async () => {
@@ -164,7 +172,7 @@ describe("error overlay (browser)", () => {
     await frame.waitForFunction(() =>
       document.body.textContent.includes("Module parse failed"),
     );
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("dismisses the overlay when pressing Escape on the host page", async () => {
@@ -177,14 +185,16 @@ describe("error overlay (browser)", () => {
     const frame = await waitForOverlay(page);
 
     // The card advertises exactly what this test is about to do.
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Click outside, press Esc, or fix the code to dismiss.",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Click outside, press Esc, or fix the code to dismiss.",
+      ),
     );
 
     await page.keyboard.press("Escape");
     await waitForNoOverlay(page);
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("takes focus when it opens and hands it back when it closes", async () => {
@@ -208,29 +218,29 @@ describe("error overlay (browser)", () => {
 
     // Focus reaches into the frame, so Escape and the arrow keys work without
     // clicking first, and a screen reader lands on the problem.
-    expect(
+    assert.strictEqual(
       await frame.evaluate(() =>
         document.activeElement
           ? document.activeElement.getAttribute("aria-label")
           : null,
       ),
-    ).toBe("Close");
+      "Close",
+    );
 
     // The frame is announced by name rather than by its `about:blank` url.
-    expect(
-      await page.$eval(`#${OVERLAY_ID}`, (element) => element.title),
-    ).toBeTruthy();
+    assert.ok(await page.$eval(`#${OVERLAY_ID}`, (element) => element.title));
 
     await page.keyboard.press("Escape");
     await waitForNoOverlay(page);
 
     // Focus goes back where it was, rather than being lost with the removed
     // frame and sending the next Tab to the top of the document.
-    expect(
+    assert.strictEqual(
       await page.evaluate(() =>
         document.activeElement ? document.activeElement.id : null,
       ),
-    ).toBe("focus-me");
+      "focus-me",
+    );
   });
 
   it("hands focus back to a control inside a shadow root", async () => {
@@ -260,7 +270,7 @@ describe("error overlay (browser)", () => {
     // `document.activeElement` names the host rather than the control, and a
     // host that does not delegate focus cannot be focused at all — so without
     // descending into the root first, focus is simply dropped here.
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => {
         const active = document.activeElement;
         const inner =
@@ -268,7 +278,8 @@ describe("error overlay (browser)", () => {
 
         return inner ? inner.id : null;
       }),
-    ).toBe("in-shadow");
+      "in-shadow",
+    );
   });
 
   it("dismisses on backdrop and close-button clicks, but not inside the card", async () => {
@@ -282,7 +293,7 @@ describe("error overlay (browser)", () => {
 
     // Clicking inside the card keeps the overlay open…
     await clickInFrame(page, frame, `#${CARD_ID}`);
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
 
     // …clicking the backdrop (top-left corner, away from the centered card)
     // dismisses it.
@@ -296,7 +307,7 @@ describe("error overlay (browser)", () => {
     await clickInFrame(page, frame, '[aria-label="Close"]');
     await waitForNoOverlay(page);
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("ignores an error event carrying neither an error nor a message", async () => {
@@ -315,12 +326,13 @@ describe("error overlay (browser)", () => {
 
     // Checked before the real error: a blank overlay created here would be
     // reused by it, and the assertion below would pass either way.
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id) === null,
         OVERLAY_ID,
       ),
-    ).toBe(true);
+      true,
+    );
 
     // A real error still gets through, which also proves the listener is live
     // rather than the empty event having torn it down.
@@ -330,8 +342,10 @@ describe("error overlay (browser)", () => {
 
     const frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "a real one",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "a real one",
+      ),
     );
   });
 
@@ -357,19 +371,21 @@ describe("error overlay (browser)", () => {
     const frame = await waitForOverlay(page);
     const text = await frame.evaluate(() => document.body.textContent);
 
-    expect(text).toContain("runtime boom");
+    assert.ok(text.includes("runtime boom"));
     // Linkified with the sentence-ending dot kept out of the href.
-    expect(
+    assert.strictEqual(
       await frame.evaluate(() =>
         document.querySelector("a")?.getAttribute("href"),
       ),
-    ).toBe("https://example.com/a");
-    expect(text).toContain("https://example.com/a.");
-    expect(
+      "https://example.com/a",
+    );
+    assert.ok(text.includes("https://example.com/a."));
+    assert.strictEqual(
       await frame.evaluate(() => document.querySelector("img") !== null),
-    ).toBe(false);
+      false,
+    );
     // The onerror payload would run in the iframe's realm — check it there.
-    expect(await frame.evaluate(() => globalThis.__xss)).toBeUndefined();
+    assert.strictEqual(await frame.evaluate(() => globalThis.__xss), undefined);
   });
 
   it("ignores errors already caught by a React error boundary", async () => {
@@ -401,13 +417,15 @@ describe("error overlay (browser)", () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 500);
     });
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
 
     // The listeners are live: a plain error still lands in the overlay.
     await page.evaluate(() => globalThis.boom("unhandled"));
     const frame = await waitForOverlay(page);
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "unhandled",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "unhandled",
+      ),
     );
   });
 
@@ -450,8 +468,8 @@ describe("error overlay (browser)", () => {
 
     const text = await frame.evaluate(() => document.body.textContent);
 
-    expect(text).not.toContain("boom-before");
-    expect(text).not.toContain("1 / 2");
+    assert.ok(!text.includes("boom-before"));
+    assert.ok(!text.includes("1 / 2"));
   });
 
   it("shows build warnings (dev-server parity)", async () => {
@@ -468,18 +486,19 @@ describe("error overlay (browser)", () => {
     const frame = await waitForOverlay(page);
     const text = await frame.evaluate(() => document.body.textContent);
 
-    expect(text).toContain("WARNING");
-    expect(text).toContain("Critical dependency");
-    expect(
+    assert.ok(text.includes("WARNING"));
+    assert.ok(text.includes("Critical dependency"));
+    assert.strictEqual(
       await frame.evaluate(
         () => document.querySelector("span").style.backgroundColor,
       ),
-    ).toBe("rgb(255, 211, 14)");
+      "rgb(255, 211, 14)",
+    );
 
     // A build without the warning clears the overlay again.
     hotApp.edit(acceptedApp("fixed"));
     await waitForNoOverlay(page);
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("escalates a warning overlay to an error overlay", async () => {
@@ -502,8 +521,8 @@ describe("error overlay (browser)", () => {
         document.body.textContent.includes("Module parse failed") &&
         !document.body.textContent.includes("Critical dependency"),
     );
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "ERROR",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes("ERROR"),
     );
   });
 
@@ -536,7 +555,7 @@ describe("error overlay (browser)", () => {
       excludes: ["Module parse failed"],
     });
 
-    expect(text).toContain("WARNING");
+    assert.ok(text.includes("WARNING"));
   });
 
   it('overlay={"runtimeErrors":false} leaves runtime errors uncaught', async () => {
@@ -556,10 +575,10 @@ describe("error overlay (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
-  it('overlay={"warnings":false} suppresses warnings (dev-server shape)', async () => {
+  it('overlay={"warnings":false} suppresses warnings (dev-server shape)', async (t) => {
     hotApp = await createHotApp({
       query: '?overlay={"warnings":false}',
       code: warningApp("v1"),
@@ -571,11 +590,11 @@ describe("error overlay (browser)", () => {
     // The warning still reaches the console — just not the DOM.
     await console_.waitFor("Critical dependency");
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
-  it("keeps warnings out of the payload when the stats option does", async () => {
+  it("keeps warnings out of the payload when the stats option does", async (t) => {
     hotApp = await createHotApp({
       // One setting governs what a build reports in the terminal and in the
       // browser; `hot.statsOptions` is deprecated and must not be used here.
@@ -593,9 +612,9 @@ describe("error overlay (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
     // Just the connect — the warning never entered the payload.
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
   it("applies a warnings filter function from the query (dev-server parity)", async () => {
@@ -633,11 +652,11 @@ describe("error overlay (browser)", () => {
     const frame = await waitForOverlay(page);
     const text = await frame.evaluate(() => document.body.textContent);
 
-    expect(text).toContain("./a.js");
-    expect(text).not.toContain("./b.js");
+    assert.ok(text.includes("./a.js"));
+    assert.ok(!text.includes("./b.js"));
   });
 
-  it("paginates multiple problems with a counter", async () => {
+  it("paginates multiple problems with a counter", async (t) => {
     hotApp = await createHotApp({
       // try/catch: the emitted modules re-throw their parse error at require
       // time, and an uncaught throw would add a third, runtime-error problem.
@@ -668,7 +687,7 @@ describe("error overlay (browser)", () => {
     // Both errors also reach the console, joined into a single error call —
     // snapshotted once the second one's code frame is in.
     await console_.waitFor("broken b {{{");
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
 
     // One problem at a time, with a counter.
     await frame.waitForFunction(() =>
@@ -693,8 +712,8 @@ describe("error overlay (browser)", () => {
     // Clamped at the last page.
     await frame.click('[aria-label="Next problem"]');
     await page.keyboard.press("ArrowRight");
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "2 / 2",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes("2 / 2"),
     );
   });
 
@@ -736,13 +755,14 @@ describe("error overlay (browser)", () => {
     // was clicked. Handing focus to its replacement is what keeps a keyboard
     // user on the navigation rather than dropping them at the top of the card
     // after the first press.
-    expect(
+    assert.strictEqual(
       await frame.evaluate(() =>
         document.activeElement
           ? document.activeElement.getAttribute("aria-label")
           : null,
       ),
-    ).toBe("Next problem");
+      "Next problem",
+    );
   });
 
   it("shows the full problem list when paginate=false", async () => {
@@ -777,8 +797,10 @@ describe("error overlay (browser)", () => {
     );
 
     // Both problems at once, no pager.
-    expect(await frame.evaluate(() => document.body.textContent)).not.toContain(
-      "1 / 2",
+    assert.ok(
+      !(await frame.evaluate(() => document.body.textContent)).includes(
+        "1 / 2",
+      ),
     );
   });
 
@@ -811,8 +833,8 @@ describe("error overlay (browser)", () => {
     await frame.waitForFunction(() =>
       document.body.textContent.includes("boom-one"),
     );
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "1 / 2",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes("1 / 2"),
     );
   });
 
@@ -839,8 +861,10 @@ describe("error overlay (browser)", () => {
 
     const frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "rejected-boom",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "rejected-boom",
+      ),
     );
   });
 
@@ -879,12 +903,13 @@ describe("error overlay (browser)", () => {
       { timeout: 30000 },
     );
 
-    expect(
+    assert.strictEqual(
       await chip.evaluate((element) => element.getAttribute("title")),
-    ).toBe("Could not open ./app.js:1:7 in your editor");
+      "Could not open ./app.js:1:7 in your editor",
+    );
     // The reason and which endpoint was asked, so it can be checked.
-    expect(console_.messages.join("\n")).toContain("answered 500");
-    expect(console_.messages.join("\n")).toContain("/__open-editor");
+    assert.ok(console_.messages.join("\n").includes("answered 500"));
+    assert.ok(console_.messages.join("\n").includes("/__open-editor"));
   });
 
   it("opens the clicked file reference through the configured endpoint", async () => {
@@ -913,7 +938,8 @@ describe("error overlay (browser)", () => {
 
     // The chip carries webpack's real file:line:column reference, and
     // clicking it reaches the server-side route.
-    expect(await chip.evaluate((el) => el.getAttribute("data-open-file"))).toBe(
+    assert.strictEqual(
+      await chip.evaluate((el) => el.getAttribute("data-open-file")),
       "./app.js:1:7",
     );
 
@@ -925,7 +951,7 @@ describe("error overlay (browser)", () => {
       });
     }
 
-    expect(opened).toEqual(["./app.js:1:7"]);
+    assert.deepStrictEqual(opened, ["./app.js:1:7"]);
   });
 
   // So the server can tell the overlay's request from one another page made.
@@ -963,8 +989,8 @@ describe("error overlay (browser)", () => {
       });
     }
 
-    expect(typeof hotApp.instance.token).toBe("string");
-    expect(tokens).toEqual([hotApp.instance.token]);
+    assert.strictEqual(typeof hotApp.instance.token, "string");
+    assert.deepStrictEqual(tokens, [hotApp.instance.token]);
   });
 
   it("does not mark file chips when no endpoint is configured", async () => {
@@ -976,7 +1002,7 @@ describe("error overlay (browser)", () => {
     hotApp.edit("broken without editor {{{");
     const frame = await waitForOverlay(page);
 
-    expect(await frame.$("[data-open-file]")).toBeNull();
+    assert.strictEqual(await frame.$("[data-open-file]"), null);
   });
 
   it("applies custom card styles and ansi colors from the query", async () => {
@@ -994,7 +1020,7 @@ describe("error overlay (browser)", () => {
 
     // The remapped red drives the problem color; the style override lands
     // on the card.
-    expect(
+    assert.deepStrictEqual(
       await frame.evaluate((id) => {
         const card = document.getElementById(id);
         return {
@@ -1003,11 +1029,12 @@ describe("error overlay (browser)", () => {
           badge: card.querySelector("span").style.backgroundColor,
         };
       }, CARD_ID),
-    ).toEqual({
-      maxWidth: "500px",
-      border: "rgb(0, 255, 0)",
-      badge: "rgb(0, 255, 0)",
-    });
+      {
+        maxWidth: "500px",
+        border: "rgb(0, 255, 0)",
+        badge: "rgb(0, 255, 0)",
+      },
+    );
   });
 
   it("renders under an enforced Trusted Types CSP with the configured policy", async () => {
@@ -1036,8 +1063,10 @@ describe("error overlay (browser)", () => {
     await frame.waitForFunction(() =>
       document.body.textContent.includes("Module parse failed"),
     );
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "broken by csp",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "broken by csp",
+      ),
     );
   });
 
@@ -1083,10 +1112,10 @@ describe("error overlay (browser)", () => {
       };
     });
 
-    expect(styled.total).toBeGreaterThan(0);
-    expect(styled.applied).toBe(styled.total);
-    expect(styled.card).toBe("rgb(16, 22, 25)");
-    expect(pageErrors).toStrictEqual([]);
+    assert.ok(styled.total > 0);
+    assert.strictEqual(styled.applied, styled.total);
+    assert.strictEqual(styled.card, "rgb(16, 22, 25)");
+    assert.deepStrictEqual(pageErrors, []);
   });
 
   it("does not appear when overlay=false", async () => {
@@ -1103,7 +1132,7 @@ describe("error overlay (browser)", () => {
     // The problem still reaches the console — just not the DOM.
     await console_.waitFor("Module parse failed");
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 });
 
@@ -1130,8 +1159,10 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
     hotApp.edit("keep-me is not valid javascript {{{");
     const frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "keep-me",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "keep-me",
+      ),
     );
   });
 
@@ -1150,7 +1181,7 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
     // The build problem still reaches the console — just not the DOM.
     await console_.waitFor("Module parse failed");
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("shows an error raised by the very first build", async () => {
@@ -1162,8 +1193,10 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
     await page.goto(hotApp.url);
     const frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Module parse failed",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Module parse failed",
+      ),
     );
   });
 
@@ -1177,8 +1210,10 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
     hotApp.edit("first breakage {{{");
     let frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "first breakage",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "first breakage",
+      ),
     );
 
     // A second, different failure must replace the first rather than leaving
@@ -1189,8 +1224,10 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
       document.body.textContent.includes("second breakage"),
     );
 
-    expect(await frame.evaluate(() => document.body.textContent)).not.toContain(
-      "first breakage",
+    assert.ok(
+      !(await frame.evaluate(() => document.body.textContent)).includes(
+        "first breakage",
+      ),
     );
   });
 
@@ -1213,7 +1250,7 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
     await page.keyboard.press("Escape");
     await waitForNoOverlay(page);
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("escapes markup in a build error instead of rendering it", async () => {
@@ -1227,10 +1264,11 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
     hotApp.edit("const bad = \"<img src=x onerror='globalThis.xss=1'>\" {{{");
     const frame = await waitForOverlay(page);
 
-    expect(
+    assert.strictEqual(
       await frame.evaluate(() => document.querySelectorAll("img").length),
-    ).toBe(0);
-    expect(await page.evaluate(() => globalThis.xss)).toBeUndefined();
+      0,
+    );
+    assert.strictEqual(await page.evaluate(() => globalThis.xss), undefined);
   });
 
   it("keeps a runtime error the filter accepts and drops the one it rejects", async () => {
@@ -1261,15 +1299,17 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
 
     // Accepted, so the filter is doing the deciding rather than suppressing
     // everything — which a filter that failed to decode would also look like.
     await page.evaluate(() => globalThis.boom("kept boom"));
     const frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "kept boom",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "kept boom",
+      ),
     );
   });
 
@@ -1296,8 +1336,10 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
 
     const frame = await waitForOverlay(page);
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Injected error",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Injected error",
+      ),
     );
 
     // The sync must not take the overlay down with it: a build that succeeded
@@ -1308,9 +1350,11 @@ describe("error overlay parity with webpack-dev-server (browser)", () => {
       { timeout: 30000 },
     );
 
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Injected error",
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Injected error",
+      ),
     );
   });
 });
@@ -1376,17 +1420,20 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
     // One iframe: the second copy adopted it instead of stacking another,
     // and both sources are paginated together in the union.
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.querySelectorAll("iframe").length),
-    ).toBe(1);
+      1,
+    );
 
     const frame = await overlayFrame();
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "boom from copy A",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "boom from copy A",
+      ),
     );
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "1 / 2",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes("1 / 2"),
     );
 
     await frame.click('[aria-label="Next problem"]');
@@ -1397,9 +1444,10 @@ describe("overlay shared state across bundled copies (browser)", () => {
     // The state is shared both ways: dismissing from the first copy removes
     // the overlay the second copy rendered into.
     await page.evaluate(() => globalThis.overlayA.clear());
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.querySelectorAll("iframe").length),
-    ).toBe(0);
+      0,
+    );
   });
 
   it("prefers one copy's errors over another copy's warnings", async () => {
@@ -1419,30 +1467,36 @@ describe("overlay shared state across bundled copies (browser)", () => {
     const errorRed = "rgb(255, 51, 72)";
     const warningYellow = "rgb(255, 211, 14)";
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "boom from copy A",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "boom from copy A",
+      ),
     );
-    expect(await frame.evaluate(() => document.body.textContent)).not.toContain(
-      "careful from copy B",
+    assert.ok(
+      !(await frame.evaluate(() => document.body.textContent)).includes(
+        "careful from copy B",
+      ),
     );
-    expect(
+    assert.strictEqual(
       await frame.evaluate(
         (id) => document.getElementById(id).style.borderTopColor,
         CARD_ID,
       ),
-    ).toBe(errorRed);
+      errorRed,
+    );
 
     // Once the erroring source recovers, the warnings surface.
     await page.evaluate(() => globalThis.overlayA.clear(""));
     await frame.waitForFunction(() =>
       document.body.textContent.includes("careful from copy B"),
     );
-    expect(
+    assert.strictEqual(
       await frame.evaluate(
         (id) => document.getElementById(id).style.borderTopColor,
         CARD_ID,
       ),
-    ).toBe(warningYellow);
+      warningYellow,
+    );
   });
 
   it("does not re-render when a copy clears a source that reported nothing", async () => {
@@ -1463,15 +1517,16 @@ describe("overlay shared state across bundled copies (browser)", () => {
     await page.evaluate(() => globalThis.overlayB.clear("never-reported"));
 
     // Same DOM nodes — the card the other copy is showing was not rebuilt.
-    expect(
+    assert.strictEqual(
       await frame.evaluate(
         (id) =>
           globalThis.__cardChild ===
           document.getElementById(id).firstElementChild,
         CARD_ID,
       ),
-    ).toBe(true);
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
+      true,
+    );
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("names the overlay element what the embedder asked for", async () => {
@@ -1499,7 +1554,7 @@ describe("overlay shared state across bundled copies (browser)", () => {
       };
     });
 
-    expect(ids).toEqual({ host: true, card: true, default: false });
+    assert.deepStrictEqual(ids, { host: true, card: true, default: false });
   });
 
   it("honors the runtime filter configured by a later copy", async () => {
@@ -1525,7 +1580,7 @@ describe("overlay shared state across bundled copies (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("resets the page for a new problem set and keeps it for a re-publish", async () => {
@@ -1549,8 +1604,10 @@ describe("overlay shared state across bundled copies (browser)", () => {
     await frame.waitForFunction(() =>
       document.body.textContent.includes("2 / 2"),
     );
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "second boom",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "second boom",
+      ),
     );
 
     // …while a different set starts back at the first page.
@@ -1564,8 +1621,10 @@ describe("overlay shared state across bundled copies (browser)", () => {
     await frame.waitForFunction(() =>
       document.body.textContent.includes("1 / 3"),
     );
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "new first",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "new first",
+      ),
     );
   });
 
@@ -1584,9 +1643,10 @@ describe("overlay shared state across bundled copies (browser)", () => {
       globalThis.overlayA.showProblems("errors", ["boom"], "newer");
     });
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.querySelectorAll("iframe").length),
-    ).toBe(1);
+      1,
+    );
   });
 
   it("restyles a card that is already open", async () => {
@@ -1608,12 +1668,13 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
     const frame = await overlayFrame();
 
-    expect(
+    assert.strictEqual(
       await frame.evaluate(
         (id) => document.getElementById(id).style.background,
         CARD_ID,
       ),
-    ).toBe("rgb(1, 2, 3)");
+      "rgb(1, 2, 3)",
+    );
   });
 
   it("renders an empty problem without markup", async () => {
@@ -1628,8 +1689,8 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
     const frame = await overlayFrame();
 
-    expect(await frame.evaluate(() => document.body.innerHTML)).toContain(
-      "ERROR",
+    assert.ok(
+      (await frame.evaluate(() => document.body.innerHTML)).includes("ERROR"),
     );
   });
 
@@ -1648,7 +1709,7 @@ describe("overlay shared state across bundled copies (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("takes an empty list as the source having nothing left", async () => {
@@ -1665,7 +1726,7 @@ describe("overlay shared state across bundled copies (browser)", () => {
     });
     await waitForNoOverlay(page);
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("leaves no empty overlay behind when the last real source clears", async () => {
@@ -1688,10 +1749,10 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
     // Before, `b`'s empty slot kept the union alive: the card stayed on the
     // page showing only its dismiss hint, on page `-1`.
-    expect(state.attached).toBe(false);
-    expect(state.currentProblems).toBeNull();
-    expect(state.pageIndex).toBe(0);
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(state.attached, false);
+    assert.strictEqual(state.currentProblems, null);
+    assert.strictEqual(state.pageIndex, 0);
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   it("takes one of webpack's problems as it comes", async () => {
@@ -1719,11 +1780,11 @@ describe("overlay shared state across bundled copies (browser)", () => {
     const frame = await overlayFrame();
     const text = await frame.evaluate(() => document.body.textContent);
 
-    expect(text).toContain("./src/app.js");
-    expect(text).toContain("babel-loader!./src/app.js");
-    expect(text).toContain("3:11");
-    expect(text).toContain("Unexpected token");
-    expect(text).toContain("at parse (babel)");
+    assert.ok(text.includes("./src/app.js"));
+    assert.ok(text.includes("babel-loader!./src/app.js"));
+    assert.ok(text.includes("3:11"));
+    assert.ok(text.includes("Unexpected token"));
+    assert.ok(text.includes("at parse (babel)"));
   });
 
   it("mixes problems and plain messages in one set", async () => {
@@ -1740,8 +1801,8 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
     const frame = await overlayFrame();
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "1 / 2",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes("1 / 2"),
     );
   });
 
@@ -1776,7 +1837,7 @@ describe("overlay shared state across bundled copies (browser)", () => {
       ),
     );
 
-    expect(opened).toStrictEqual([
+    assert.deepStrictEqual(opened, [
       "/home/me/src/app.js:3:1",
       "C:\\work\\src\\app.js:4:2",
       "file:///home/me/src/other.js:5:3",
@@ -1824,7 +1885,7 @@ describe("overlay shared state across bundled copies (browser)", () => {
     // replacement used to end in a newline, which was invisible while only
     // webpack's own end-of-line header matched and broke every frame once
     // more than that did.
-    expect(lines).toStrictEqual([
+    assert.deepStrictEqual(lines, [
       "    at one (/home/me/src/app.js:3:1)",
       "    at two (/home/me/src/b.js:4:2) and then some",
     ]);
@@ -1847,16 +1908,18 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
     // The `/docs/app.js` of a url is part of the url, which `linkify` makes
     // clickable — offering to open it in an editor would be nonsense.
-    expect(
+    assert.strictEqual(
       await frame.evaluate(
         () => document.querySelectorAll("[data-open-file]").length,
       ),
-    ).toBe(0);
-    expect(
+      0,
+    );
+    assert.strictEqual(
       await frame.evaluate(() =>
         document.querySelector("a").getAttribute("href"),
       ),
-    ).toBe("https://example.test/docs/app.js");
+      "https://example.test/docs/app.js",
+    );
   });
 
   it("offers nothing for a frame no editor can open", async () => {
@@ -1884,13 +1947,14 @@ describe("overlay shared state across bundled copies (browser)", () => {
     // it reaches here as an absolute path, which a reference now matches — so
     // without the line being skipped it would be offered for opening and the
     // endpoint asked for something it cannot do.
-    expect(
+    assert.deepStrictEqual(
       await frame.evaluate(() =>
         [...document.querySelectorAll("[data-open-file]")].map((el) =>
           el.getAttribute("data-open-file"),
         ),
       ),
-    ).toStrictEqual(["./src/app.js:1:1"]);
+      ["./src/app.js:1:1"],
+    );
   });
 
   it("dismisses on Escape pressed inside the overlay frame", async () => {
@@ -1910,6 +1974,6 @@ describe("overlay shared state across bundled copies (browser)", () => {
 
     await waitForNoOverlay(page);
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 });

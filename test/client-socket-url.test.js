@@ -1,13 +1,13 @@
-import resolveSocketUrl, { formatUrl } from "../client-src/utils/socket-url.js";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_OBJECT */
+import resolveSocketUrl, { formatUrl } from "../client-src/utils/socket-url.js";
 
 const DEFAULT_PATHNAME = "/ws";
 
 /**
  * Resolve a spec as a page at `location` would.
- * @param {EXPECTED_OBJECT} spec the parts that were given
+ * @param {Record<string, unknown>} spec the parts that were given
  * @param {string} location where the page is
  * @param {("sse" | "ws")=} transport which transport the url is for
  * @returns {string} the url the runtime would connect to
@@ -15,9 +15,9 @@ const DEFAULT_PATHNAME = "/ws";
 function at(spec, location, transport = "ws") {
   const previous = globalThis.self;
 
-  globalThis.self = /** @type {EXPECTED_OBJECT} */ ({
+  globalThis.self = {
     location: new URL(location),
-  });
+  };
 
   try {
     return resolveSocketUrl(spec, DEFAULT_PATHNAME, transport);
@@ -122,17 +122,22 @@ describe("resolving where the runtime connects", () => {
 
   for (const [spec, location, expected] of cases) {
     it(`${JSON.stringify(spec)} at ${location} connects to ${expected}`, () => {
-      expect(at(spec, location)).toBe(expected);
+      assert.strictEqual(at(spec, location), expected);
     });
   }
 
   it("falls back to the endpoint's own path when the spec names none", () => {
-    expect(at({ hostname: "example.com" }, "http://example.com")).toBe(
+    assert.strictEqual(
+      at({ hostname: "example.com" }, "http://example.com"),
       "ws://example.com/ws",
     );
-    expect(
-      resolveSocketUrl({ hostname: "example.com" }, "/__webpack_hmr", "ws"),
-    ).toContain("/__webpack_hmr");
+    assert.ok(
+      resolveSocketUrl(
+        { hostname: "example.com" },
+        "/__webpack_hmr",
+        "ws",
+      ).includes("/__webpack_hmr"),
+    );
   });
 
   // The separator between a username and a password is not part of either, so
@@ -140,21 +145,23 @@ describe("resolving where the runtime connects", () => {
   // finds the username's own colon first when it has one, and the credentials
   // then split in the wrong place — `a:b` / `pw` arriving as `a` / `b:pw`.
   it("keeps a colon inside a username out of the separator", () => {
-    expect(
+    assert.strictEqual(
       at(
         { hostname: "h.test", username: "a:b", password: "pw" },
         "http://p.test",
       ),
-    ).toBe("ws://a%3Ab:pw@h.test/ws");
+      "ws://a%3Ab:pw@h.test/ws",
+    );
   });
 
   it("encodes a colon inside a password too", () => {
-    expect(
+    assert.strictEqual(
       at(
         { hostname: "h.test", username: "u", password: "p:q" },
         "http://p.test",
       ),
-    ).toBe("ws://u:p%3Aq@h.test/ws");
+      "ws://u:p%3Aq@h.test/ws",
+    );
   });
 
   // A scheme is written both with and without its colon, and the option takes
@@ -177,7 +184,7 @@ describe("resolving where the runtime connects", () => {
 
     for (const [spec, transport, expected] of cases) {
       it(`${spec.protocol} over ${transport} connects to ${expected}`, () => {
-        expect(at(spec, "https://page.test", transport)).toBe(expected);
+        assert.strictEqual(at(spec, "https://page.test", transport), expected);
       });
     }
   });
@@ -186,7 +193,8 @@ describe("resolving where the runtime connects", () => {
   // carry, and sending `:secret@` would put the password in the url with
   // nothing to authenticate as.
   it("drops a password that has no username with it", () => {
-    expect(at({ password: "secret" }, "http://example.com")).toBe(
+    assert.strictEqual(
+      at({ password: "secret" }, "http://example.com"),
       "ws://example.com/ws",
     );
   });
@@ -195,16 +203,17 @@ describe("resolving where the runtime connects", () => {
     const previous = globalThis.self;
 
     // A worker built without one, and whatever else runs this without a page.
-    globalThis.self = /** @type {EXPECTED_OBJECT} */ (undefined);
+    globalThis.self = undefined;
 
     try {
-      expect(
+      assert.strictEqual(
         resolveSocketUrl(
           { hostname: "example.com", port: 8080 },
           DEFAULT_PATHNAME,
           "ws",
         ),
-      ).toBe("ws://example.com:8080/ws");
+        "ws://example.com:8080/ws",
+      );
     } finally {
       globalThis.self = previous;
     }
@@ -213,32 +222,37 @@ describe("resolving where the runtime connects", () => {
 
 describe("assembling a url from its parts", () => {
   it("adds the colon a protocol was given without", () => {
-    expect(formatUrl({ protocol: "ws", hostname: "a.test" })).toBe(
+    assert.strictEqual(
+      formatUrl({ protocol: "ws", hostname: "a.test" }),
       "ws://a.test",
     );
   });
 
   it("gives a path the leading slash it was given without", () => {
-    expect(
+    assert.strictEqual(
       formatUrl({ protocol: "ws:", hostname: "a.test", pathname: "ws" }),
-    ).toBe("ws://a.test/ws");
+      "ws://a.test/ws",
+    );
   });
 
   // `?` and `#` end a path as far as a browser is concerned, so a path that
   // contains one has to say it meant the character.
   it("encodes a query or fragment character inside the path", () => {
-    expect(
+    assert.strictEqual(
       formatUrl({ protocol: "ws:", hostname: "a.test", pathname: "/a?b#c" }),
-    ).toBe("ws://a.test/a%3Fb%23c");
+      "ws://a.test/a%3Fb%23c",
+    );
   });
 
   it("brackets a raw IPv6 host and nothing else", () => {
-    expect(formatUrl({ protocol: "ws:", hostname: "::1", port: "8080" })).toBe(
+    assert.strictEqual(
+      formatUrl({ protocol: "ws:", hostname: "::1", port: "8080" }),
       "ws://[::1]:8080",
     );
-    expect(
+    assert.strictEqual(
       formatUrl({ protocol: "ws:", hostname: "127.0.0.1", port: "8080" }),
-    ).toBe("ws://127.0.0.1:8080");
+      "ws://127.0.0.1:8080",
+    );
   });
 });
 
@@ -310,7 +324,7 @@ describe("the scheme each transport connects over", () => {
 
   for (const [spec, location, transport, expected] of cases) {
     it(`${JSON.stringify(spec)} at ${location} over ${transport} connects to ${expected}`, () => {
-      expect(at(spec, location, transport)).toBe(expected);
+      assert.strictEqual(at(spec, location, transport), expected);
     });
   }
 
@@ -319,12 +333,13 @@ describe("the scheme each transport connects over", () => {
   it("treats anything but `ws` as the default transport", () => {
     const previous = globalThis.self;
 
-    globalThis.self = /** @type {EXPECTED_OBJECT} */ ({
+    globalThis.self = {
       location: new URL("http://a.test"),
-    });
+    };
 
     try {
-      expect(resolveSocketUrl({ hostname: "a.test" }, DEFAULT_PATHNAME)).toBe(
+      assert.strictEqual(
+        resolveSocketUrl({ hostname: "a.test" }, DEFAULT_PATHNAME),
         "http://a.test/ws",
       );
     } finally {

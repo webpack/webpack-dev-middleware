@@ -7,9 +7,8 @@ const path = require("node:path");
 const { ReadableStream } = require("node:stream/web");
 const memfs = require("memfs");
 
-const { createHot } = require("./hot");
-const { HOT_DEFAULT_PATH } = require("./hot");
-const middleware = require("./middleware");
+const { HOT_DEFAULT_PATH, createHot } = require("./hot");
+const { getFilenameFromUrl, ready, wrapper } = require("./middleware");
 const {
   createMimeTypes,
   injectHotClient,
@@ -18,245 +17,8 @@ const {
 
 const noop = () => {};
 
-// Published as part of `types/`, which an `@import` would leave out.
-/* eslint-disable webpack/prefer-import-tag */
-/** @typedef {import("schema-utils/declarations/validate").Schema} Schema */
-/** @typedef {import("webpack").Compiler} Compiler */
-/** @typedef {import("webpack").MultiCompiler} MultiCompiler */
-/** @typedef {import("webpack").Compilation} Compilation */
-/** @typedef {import("webpack").Configuration} Configuration */
-/** @typedef {import("webpack").Stats} Stats */
-/** @typedef {import("webpack").MultiStats} MultiStats */
-/** @typedef {import("fs").ReadStream} ReadStream */
-/** @typedef {import("stream").Readable} Readable */
-/** @typedef {import("./middleware").FilenameWithExtra} FilenameWithExtra */
-/** @typedef {import("./hot").HotOptions} HotOptions */
-/** @typedef {import("./hot").HotInstance} HotInstance */
-/** @typedef {import("./utils").MimeTypes} MimeTypes */
-/* eslint-enable webpack/prefer-import-tag */
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-// eslint-disable-next-line jsdoc/reject-function-type
-/** @typedef {Function} EXPECTED_FUNCTION */
-
-/**
- * @typedef {object} ExtendedServerResponse
- * @property {{ webpack?: { devMiddleware?: Context<IncomingMessage, ServerResponse> } }=} locals locals
- */
-
-// Published as part of `types/`, which an `@import` would leave out.
-// eslint-disable-next-line webpack/prefer-import-tag
-/** @typedef {import("http").IncomingMessage} IncomingMessage */
-/** @typedef {import("http").ServerResponse & ExtendedServerResponse} ServerResponse */
-
-/**
- * @callback NextFunction
- * @param {EXPECTED_ANY=} err error
- * @returns {void}
- */
-
-/** @typedef {NonNullable<Configuration["watchOptions"]>} WatchOptions */
-/** @typedef {Compiler["watching"]} Watching */
-/** @typedef {ReturnType<MultiCompiler["watch"]>} MultiWatching */
-/** @typedef {import("webpack").OutputFileSystem & { createReadStream?: import("fs").createReadStream, statSync: import("fs").statSync, readFileSync: import("fs").readFileSync }} OutputFileSystem */
-/** @typedef {ReturnType<Compiler["getInfrastructureLogger"]>} Logger */
-
-/**
- * @callback Callback
- * @param {(Stats | MultiStats)=} stats
- */
-
-/**
- * @typedef {object} ResponseData
- * @property {Buffer | Readable} data data
- * @property {number} byteLength byte length
- */
-
-/**
- * @template {IncomingMessage} [RequestInternal=IncomingMessage]
- * @template {ServerResponse} [ResponseInternal=ServerResponse]
- * @callback ModifyResponseData
- * @param {RequestInternal} req req
- * @param {ResponseInternal} res res
- * @param {Buffer | Readable} data the body: a `Buffer`, a `ReadStream` of the file or of one range of it, or for more than one range a `Readable` of the `multipart/byteranges` body
- * @param {number} byteLength byte length
- * @returns {ResponseData}
- */
-
-/**
- * @template {IncomingMessage} [RequestInternal=IncomingMessage]
- * @template {ServerResponse} [ResponseInternal=ServerResponse]
- * @typedef {object} Context
- * @property {boolean} state state
- * @property {Stats | MultiStats | undefined} stats stats
- * @property {Callback[]} callbacks callbacks
- * @property {NormalizedOptions<RequestInternal, ResponseInternal>} options options, with `cache` and `mime` filled in
- * @property {Compiler | MultiCompiler} compiler compiler
- * @property {Watching | MultiWatching} watching watching
- * @property {Logger} logger logger
- * @property {OutputFileSystem} outputFileSystem output file system
- * @property {HotInstance=} hot hot module replacement instance
- * @property {MimeTypes} mimeTypes extension to media type, for this instance
- */
-
-/**
- * @template {IncomingMessage} [RequestInternal=IncomingMessage]
- * @template {ServerResponse} [ResponseInternal=ServerResponse]
- * @typedef {WithoutUndefined<Context<RequestInternal, ResponseInternal>, "watching">} FilledContext
- */
-
-/** @typedef {Record<string, string | number> | { key: string, value: number | string }[]} NormalizedHeaders */
-
-/**
- * @template {IncomingMessage} [RequestInternal=IncomingMessage]
- * @template {ServerResponse} [ResponseInternal=ServerResponse]
- * @typedef {NormalizedHeaders | ((req: RequestInternal, res: ResponseInternal, context: Context<RequestInternal, ResponseInternal>) => void | undefined | NormalizedHeaders) | undefined} Headers
- */
-
-/**
- * @typedef {object} CacheOptions
- * @property {("weak" | "strong")=} etag generate an `ETag` header, weak or strong
- * @property {boolean=} lastModified generate a `Last-Modified` header from the file system's value
- * @property {(boolean | number | string | { maxAge?: number, immutable?: boolean })=} control set a `Cache-Control` header
- * @property {boolean=} immutable send `Cache-Control: public, max-age=31536000, immutable` for an asset with a hash in its name
- */
-
-/**
- * The options as everything below the entry point sees them: the legacy flat
- * spellings have been folded in, so `cache` and `mime` are always objects.
- * @template {IncomingMessage} [RequestInternal = IncomingMessage]
- * @template {ServerResponse} [ResponseInternal = ServerResponse]
- * @typedef {Options<RequestInternal, ResponseInternal> & { cache: CacheOptions, mime: MimeOptions }} NormalizedOptions
- */
-
-/**
- * @typedef {object} MimeOptions
- * @property {{ [key: string]: string }=} types register custom media types or extension mappings
- * @property {string=} default the media type to fall back on when the content type cannot be determined
- */
-
-/**
- * @template {IncomingMessage} [RequestInternal = IncomingMessage]
- * @template {ServerResponse} [ResponseInternal = ServerResponse]
- * @typedef {object} Options
- * @property {CacheOptions=} cache how responses are cached
- * @property {MimeOptions=} mime how a file's media type is decided
- * @property {{ [key: string]: string }=} mimeTypes deprecated, use `mime.types`
- * @property {(string | undefined)=} mimeTypeDefault deprecated, use `mime.default`
- * @property {(boolean | ((targetPath: string) => boolean))=} writeToDisk write to disk
- * @property {string[]=} methods methods
- * @property {Headers<RequestInternal, ResponseInternal>=} headers headers
- * @property {NonNullable<Configuration["output"]>["publicPath"]=} publicPath public path
- * @property {Configuration["stats"]=} stats stats
- * @property {boolean=} serverSideRender is server side render
- * @property {OutputFileSystem=} outputFileSystem output file system
- * @property {(boolean | string)=} index index
- * @property {ModifyResponseData<RequestInternal, ResponseInternal>=} modifyResponseData modify response data
- * @property {("weak" | "strong")=} etag deprecated, use `cache.etag`
- * @property {boolean=} lastModified deprecated, use `cache.lastModified`
- * @property {(boolean | number | string | { maxAge?: number, immutable?: boolean })=} cacheControl deprecated, use `cache.control`
- * @property {boolean=} cacheImmutable deprecated, use `cache.immutable`
- * @property {boolean=} forwardError forward error to next middleware
- * @property {(boolean | HotOptions)=} hot enable hot module replacement
- */
-
-/**
- * @template {IncomingMessage} [RequestInternal=IncomingMessage]
- * @template {ServerResponse} [ResponseInternal=ServerResponse]
- * @callback Middleware
- * @param {RequestInternal} req request
- * @param {ResponseInternal} res response
- * @param {NextFunction} next next function
- * @returns {Promise<void>}
- */
-
-/**
- * @callback GetFilenameFromUrl
- * @param {string} url request URL
- * @returns {Promise<FilenameWithExtra | undefined>} a filename with additional information, or `undefined` if nothing is found
- */
-
-/**
- * @callback WaitUntilValid
- * @param {Callback} callback
- */
-
-/**
- * @callback Invalidate
- * @param {Callback} callback
- */
-
-/**
- * @callback Attach
- * @param {import("node:http").Server} server HTTP server the `hot.transport: "ws"` endpoint answers upgrades on
- */
-
-/**
- * @callback HandleUpgrade
- * @param {IncomingMessage} req the request being upgraded
- * @param {import("node:stream").Duplex} socket the request's socket
- * @param {Buffer} head the first packet of the upgraded stream
- * @returns {boolean} true when the endpoint answered the upgrade, false when the request was not its own — or `hot` is off, or the transport answers no upgrades
- */
-
-/**
- * @callback Publish
- * @param {import("./hot").Payload | import("./hot").CustomPayload} payload the payload to publish
- * @param {EXPECTED_ANY=} client a client `onConnect` handed over, to publish to it alone; every client when left out
- */
-
-/**
- * @deprecated Use `publish(payload, client)` instead.
- * @callback PublishTo
- * @param {EXPECTED_ANY} client a client `onConnect` handed over
- * @param {import("./hot").Payload | import("./hot").CustomPayload} payload the payload to publish to it
- */
-
-/**
- * @callback OnConnect
- * @param {(client: EXPECTED_ANY, req: IncomingMessage) => void} fn called with each client once it has joined, and the request it joined with, before anything is published to it
- */
-
-/**
- * @callback Close
- * @param {(err: Error | null | undefined) => void} callback
- */
-
-/**
- * @template {IncomingMessage} RequestInternal
- * @template {ServerResponse} ResponseInternal
- * @typedef {object} AdditionalMethods
- * @property {GetFilenameFromUrl} getFilenameFromUrl get filename from url
- * @property {WaitUntilValid} waitUntilValid wait until valid
- * @property {Invalidate} invalidate invalidate
- * @property {Attach} attach answer WebSocket upgrades on this server
- * @property {HandleUpgrade} handleUpgrade answer one WebSocket upgrade, for a server that owns its own `upgrade` event
- * @property {OnConnect} onConnect called with each client that joins, and the request it joined with
- * @property {Publish} publish put a payload of your own on the hot stream, for every client or, given one, for that client alone — a no-op when `hot` is off
- * @property {PublishTo} publishTo deprecated, use `publish(payload, client)` — put a payload on the hot stream for one client
- * @property {(string | false | undefined)=} token the secret the hot endpoint's client is given, for a client of your own to put on the url; false when there is none, undefined when `hot` is off
- * @property {Close} close close
- * @property {Context<RequestInternal, ResponseInternal>} context context
- */
-
-/**
- * @template {IncomingMessage} [RequestInternal=IncomingMessage]
- * @template {ServerResponse} [ResponseInternal=ServerResponse]
- * @typedef {Middleware<RequestInternal, ResponseInternal> & AdditionalMethods<RequestInternal, ResponseInternal>} API
- */
-
-/**
- * @template T
- * @template {keyof T} K
- * @typedef {Omit<T, K> & Partial<T>} WithOptional
- */
-
-/**
- * @template T
- * @template {keyof T} K
- * @typedef {T & { [P in K]: NonNullable<T[P]> }} WithoutUndefined
- */
+/** @import { Stats as FSStats } from "fs" */
+/** @import { API, CacheOptions, HonoContext, MimeOptions, WrappedMiddleware, Compilation, Compiler, Context, FilledContext, HapiOptions, HapiPlugin, IncomingMessage, Logger, MultiCompiler, MultiStats, MultiStatsOptions, NormalizedOptions, Options, OutputFileSystem, ReadStream, Schema, ServerResponse, Stats, StatsObjectOptions, StatsOptions, WithOptional } from "./middleware.js" */
 
 /**
  * @param {Compiler | MultiCompiler} compiler compiler
@@ -277,9 +39,9 @@ function isMultipleCompiler(compiler) {
  * @returns {void}
  */
 const internalValidate = (compiler, options) => {
-  const firstCompiler = /** @type {Compiler & { validate: EXPECTED_ANY }} */ (
-    isMultipleCompiler(compiler) ? compiler.compilers[0] : compiler
-  );
+  const firstCompiler = isMultipleCompiler(compiler)
+    ? compiler.compilers[0]
+    : compiler;
 
   // `compiler.hooks.validate` and `compiler.validate`'s lazy-schema and
   // precompiled-check parameters landed together in webpack 5.106, so the hook
@@ -347,7 +109,7 @@ const LEGACY_GROUPED = [
  * @returns {NormalizedOptions<RequestInternal, ResponseInternal>} the same options with `cache` and `mime` filled in
  */
 function normalizeOptions(options, logger) {
-  /** @type {EXPECTED_ANY} */
+  /** @type {CacheOptions} */
   const cache = {
     ...options.cache,
     // An object-form `control` is read on every response, so it is copied: a
@@ -359,9 +121,9 @@ function normalizeOptions(options, logger) {
         control: { ...options.cache.control },
       }),
   };
-  /** @type {EXPECTED_ANY} */
+  /** @type {MimeOptions} */
   const mime = { ...options.mime };
-  /** @type {EXPECTED_ANY} */
+  /** @type {Record<string, Record<string, unknown>>} */
   const groups = { cache, mime };
 
   for (const [legacy, group, key] of LEGACY_GROUPED) {
@@ -387,10 +149,6 @@ function normalizeOptions(options, logger) {
 
   return { ...options, cache, mime };
 }
-
-/** @typedef {Configuration["stats"]} StatsOptions */
-/** @typedef {{ children: Configuration["stats"][] }} MultiStatsOptions */
-/** @typedef {Exclude<Configuration["stats"], boolean | string | undefined>} StatsObjectOptions */
 
 /**
  * @param {StatsOptions} statsOptions stats options
@@ -542,7 +300,10 @@ const PLUGIN_NAME = "DevMiddleware";
 function isDiskFileSystem(fileSystem) {
   return (
     /** @type {unknown} */ (fileSystem) === fs ||
-    typeof (/** @type {EXPECTED_ANY} */ (fileSystem).gracefulify) === "function"
+    typeof (
+      /** @type {OutputFileSystem & { gracefulify?: unknown }} */ (fileSystem)
+        .gracefulify
+    ) === "function"
   );
 }
 
@@ -567,7 +328,6 @@ function isDiskFileSystem(fileSystem) {
  * @returns {OutputFileSystem} the file system writing to both
  */
 function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
-  /** @type {EXPECTED_ANY} */
   const served = outputFileSystem;
   /** @type {WeakMap<Compiler, Compilation>} */
   const compilations = new WeakMap();
@@ -653,19 +413,26 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
     });
 
   /**
+   * @param {unknown} fileSystem a file system
+   * @returns {Record<"writeFile" | "symlink" | "chmod" | "utimes", (...args: unknown[]) => void>} it, for calls with the arguments as webpack gave them
+   */
+  const withMethods = (fileSystem) =>
+    /** @type {Record<string, (...args: unknown[]) => void>} */ (fileSystem);
+
+  /**
    * A write on the served file system, repeated on disk for the paths
    * `writeToDisk` takes once it succeeded there.
    * @param {"writeFile" | "symlink" | "chmod" | "utimes"} name the method
    * @param {number} pathIndex which argument is the path written
-   * @returns {(...args: EXPECTED_ANY[]) => void} the method
+   * @returns {(...args: unknown[]) => void} the method
    */
   const mirror =
     (name, pathIndex) =>
     (...args) => {
-      const callback = args.pop();
-      const targetPath = args[pathIndex];
+      const callback = /** @type {(err?: Error | null) => void} */ (args.pop());
+      const targetPath = /** @type {string} */ (args[pathIndex]);
 
-      served[name](...args, (/** @type {Error | null=} */ err) => {
+      withMethods(served)[name](...args, (/** @type {Error | null=} */ err) => {
         if (err) {
           return callback(err);
         }
@@ -678,7 +445,7 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
 
         const dir = path.dirname(targetPath);
         const write = () =>
-          /** @type {EXPECTED_ANY} */ (fs)[name](
+          withMethods(fs)[name](
             ...args,
             (/** @type {Error | null} */ writeError) => {
               if (writeError) {
@@ -720,19 +487,24 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
    * @returns {(targetPath: string, callback: (err?: Error | null) => void) => void} the method
    */
   const removeFromBoth = (name) => (targetPath, callback) => {
-    const run = (/** @type {EXPECTED_ANY} */ fileSystem) =>
-      new Promise((resolve) => {
-        if (fileSystem[name]) {
-          fileSystem[name](
-            targetPath,
-            (/** @type {Error | null} */ err = null) => {
-              resolve(err);
-            },
-          );
-        } else {
-          resolve(undefined);
-        }
-      });
+    const run = (
+      /** @type {{ [method in "unlink" | "rmdir"]?: (targetPath: string, callback: (err: Error | null) => void) => void }} */ fileSystem,
+    ) =>
+      /** @type {Promise<Error | null | undefined>} */
+      (
+        new Promise((resolve) => {
+          if (fileSystem[name]) {
+            fileSystem[name](
+              targetPath,
+              (/** @type {Error | null} */ err = null) => {
+                resolve(err);
+              },
+            );
+          } else {
+            resolve(undefined);
+          }
+        })
+      );
 
     Promise.all([run(served), run(fs)]).then((errors) => {
       callback(errors.includes(null) ? null : errors.find(Boolean));
@@ -742,21 +514,22 @@ function createDiskWritingFileSystem(outputFileSystem, context, compilers) {
   // What is not here, such as `readFile`, `stat` and `mkdir`, reaches the
   // served file system alone; `lstat` and `readdir` see the disk too, which is
   // how `output.clean` finds what an earlier session left there.
-  /** @type {Record<string, EXPECTED_ANY>} */
+  /** @type {Record<string, unknown>} */
   const methods = {
     writeFile: mirror("writeFile", 0),
     unlink: removeFromBoth("unlink"),
     rmdir: removeFromBoth("rmdir"),
     lstat: (
       /** @type {string} */ targetPath,
-      /** @type {(err: Error | null, stats?: EXPECTED_ANY) => void} */ callback,
+      /** @type {(err: Error | null, stats?: FSStats) => void} */ callback,
     ) =>
+      /** @type {(path: string, callback: (err: NodeJS.ErrnoException | null, stats?: FSStats) => void) => void} */
       (served.lstat || served.stat).call(
         served,
         targetPath,
         (
           /** @type {NodeJS.ErrnoException | null} */ err,
-          /** @type {EXPECTED_ANY} */ stats,
+          /** @type {FSStats | undefined} */ stats,
         ) =>
           err && err.code === "ENOENT"
             ? fs.lstat(targetPath, (diskError, diskStats) => {
@@ -1080,11 +853,10 @@ function wdm(compiler, options = {}, isPlugin = false) {
 
   const instance =
     /** @type {API<RequestInternal, ResponseInternal>} */
-    (middleware(filledContext));
+    (wrapper(filledContext));
 
   // API
-  instance.getFilenameFromUrl = (url) =>
-    middleware.getFilenameFromUrl(filledContext, url);
+  instance.getFilenameFromUrl = (url) => getFilenameFromUrl(filledContext, url);
 
   // A WebSocket handshake is an upgrade the HTTP server answers, which the
   // middleware never sees, so the server is handed over rather than inferred.
@@ -1157,7 +929,7 @@ function wdm(compiler, options = {}, isPlugin = false) {
   instance.token = filledContext.hot ? filledContext.hot.token : undefined;
 
   instance.waitUntilValid = (callback = noop) => {
-    middleware.ready(filledContext, callback);
+    ready(filledContext, callback);
   };
 
   instance.invalidate = (callback = noop) => {
@@ -1194,7 +966,7 @@ function wdm(compiler, options = {}, isPlugin = false) {
       return;
     }
 
-    middleware.ready(filledContext, callback);
+    ready(filledContext, callback);
 
     for (const target of invalidating) {
       target.invalidate();
@@ -1226,23 +998,6 @@ function wdm(compiler, options = {}, isPlugin = false) {
 
   return instance;
 }
-
-/**
- * @template S
- * @template O
- * @typedef {object} HapiPluginBase
- * @property {(server: S, options: O) => void | Promise<void>} register register
- */
-
-/**
- * @template S
- * @template O
- * @typedef {HapiPluginBase<S, O> & { pkg: { name: string }, multiple: boolean }} HapiPlugin
- */
-
-/**
- * @typedef {Options & { compiler: Compiler | MultiCompiler }} HapiOptions
- */
 
 /**
  * @template HapiServer
@@ -1322,14 +1077,14 @@ function hapiWrapper(usePlugin = false) {
  * @param {Compiler | MultiCompiler} compiler compiler
  * @param {Options<RequestInternal, ResponseInternal>=} options options
  * @param {boolean=} usePlugin whether to use as webpack plugin
- * @returns {((ctx: EXPECTED_ANY, next: EXPECTED_FUNCTION) => Promise<void> | void) & { devMiddleware: API<RequestInternal, ResponseInternal> }} koa wrapper
+ * @returns {WrappedMiddleware<RequestInternal, ResponseInternal>} koa wrapper
  */
 function koaWrapper(compiler, options = {}, usePlugin = false) {
   const devMiddleware = wdm(compiler, options, usePlugin);
 
   /**
    * @param {{ req: RequestInternal, res: ResponseInternal & import("./utils").ExpectedServerResponse, status: number, body: string | Buffer | import("fs").ReadStream | { message: string }, state: object }} ctx context
-   * @param {EXPECTED_FUNCTION} next next
+   * @param {() => unknown} next next
    * @returns {Promise<void>}
    */
   async function webpackDevMiddleware(ctx, next) {
@@ -1417,7 +1172,7 @@ function koaWrapper(compiler, options = {}, usePlugin = false) {
 
           devMiddleware(req, res, (err) => {
             if (err) {
-              reject(err);
+              reject(/** @type {Error} */ (err));
               return;
             }
 
@@ -1454,7 +1209,9 @@ function koaWrapper(compiler, options = {}, usePlugin = false) {
 
   webpackDevMiddleware.devMiddleware = devMiddleware;
 
-  return webpackDevMiddleware;
+  return /** @type {WrappedMiddleware<RequestInternal, ResponseInternal>} */ (
+    webpackDevMiddleware
+  );
 }
 
 // Marks the `req.on` a `honoWrapper` installs, so another one on the same
@@ -1463,8 +1220,8 @@ const HONO_REQ_ON = Symbol("webpack-dev-middleware-hono-req-on");
 
 /**
  * The Node.js response under Hono, which there is not always one of.
- * @param {{ env?: EXPECTED_ANY }} context Hono context
- * @returns {EXPECTED_ANY} the response, or undefined
+ * @param {Pick<HonoContext, "env">} context Hono context
+ * @returns {ServerResponse | undefined} the response, or undefined
  */
 function getHonoOutgoing(context) {
   return context.env?.outgoing;
@@ -1476,15 +1233,15 @@ function getHonoOutgoing(context) {
  * @param {Compiler | MultiCompiler} compiler compiler
  * @param {Options<RequestInternal, ResponseInternal>=} options options
  * @param {boolean=} usePlugin true when need to use as a plugin, otherwise false
- * @returns {((ctx: EXPECTED_ANY, next: EXPECTED_FUNCTION) => Promise<void> | void) & { devMiddleware: API<RequestInternal, ResponseInternal> }} hono wrapper
+ * @returns {WrappedMiddleware<RequestInternal, ResponseInternal>} hono wrapper
  */
 function honoWrapper(compiler, options = {}, usePlugin = false) {
   const devMiddleware = wdm(compiler, options, usePlugin);
 
   /**
-   * @param {{ env: EXPECTED_ANY, body: EXPECTED_ANY, json: EXPECTED_ANY, status: EXPECTED_ANY, set: EXPECTED_ANY, req: RequestInternal & import("./utils").ExpectedIncomingMessage & { header: (name?: string) => EXPECTED_ANY }, res: ResponseInternal & import("./utils").ExpectedServerResponse & { headers: EXPECTED_ANY, status: EXPECTED_ANY } }} context context
-   * @param {EXPECTED_FUNCTION} next next function
-   * @returns {Promise<void>}
+   * @param {HonoContext<RequestInternal, ResponseInternal>} context context
+   * @param {() => unknown} next next function
+   * @returns {Promise<Response | void>} the response, or nothing when it went to the next middleware
    */
   async function webpackDevMiddleware(context, next) {
     const { req, res } = context;
@@ -1507,7 +1264,10 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     // Node.js's `req.headers`, which Hono's request does not have, for what
     // is handed the request as it is: an `onConnect` listener reading
     // `req.headers.origin` must see the request's headers, not throw on them.
-    if (typeof (/** @type {EXPECTED_ANY} */ (req).headers) === "undefined") {
+    if (
+      typeof (/** @type {{ headers?: unknown }} */ (req).headers) ===
+      "undefined"
+    ) {
       // Read anew on every access, so it never disagrees with
       // `req.getHeader()` after something changes the raw headers.
       Object.defineProperty(req, "headers", {
@@ -1553,15 +1313,15 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
      * @param {string} name header name
      * @returns {string | string[] | undefined} header
      */
-    res.getHeader = (name) => context.res.headers.get(name);
+    res.getHeader = (name) => context.res.headers.get(name) ?? undefined;
 
     /**
      * @param {string} name header name
      * @param {string | number | Readonly<string[]>} value value
-     * @returns {ResponseInternal & import("./utils").ExpectedServerResponse & { headers: EXPECTED_ANY, status: EXPECTED_ANY }} response
+     * @returns {HonoContext<RequestInternal, ResponseInternal>["res"]} response
      */
     res.setHeader = (name, value) => {
-      context.res.headers.append(name, value);
+      context.res.headers.append(name, String(value));
       return context.res;
     };
 
@@ -1578,7 +1338,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     res.getResponseHeaders = () => [...context.res.headers.keys()];
 
     /**
-     * @returns {ServerResponse} server response
+     * @returns {ServerResponse | undefined} server response
      */
     res.getOutgoing = () => getHonoOutgoing(context);
 
@@ -1613,7 +1373,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
     /**
      * @param {string} event event name
      * @param {() => void} handler handler
-     * @returns {EXPECTED_ANY} req
+     * @returns {RequestInternal} req
      */
     const reqOn = (event, handler) => {
       if (event === "close") {
@@ -1623,16 +1383,18 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
       return req;
     };
 
-    /** @type {EXPECTED_ANY} */
+    /** @type {{ [HONO_REQ_ON]?: boolean }} */
     (reqOn)[HONO_REQ_ON] = true;
 
     // Replaced when it is another wrapper's: one that ran earlier on the same
     // request and passed it on would otherwise keep `close` listeners in a
     // list only its own stream ever runs, so they would never be called.
-    const currentOn = /** @type {EXPECTED_ANY} */ (req).on;
+    const currentOn = /** @type {{ on?: { [HONO_REQ_ON]?: boolean } }} */ (
+      /** @type {unknown} */ (req)
+    ).on;
 
     if (typeof currentOn !== "function" || currentOn[HONO_REQ_ON]) {
-      /** @type {EXPECTED_ANY} */
+      /** @type {{ on: unknown }} */
       (req).on = reqOn;
     }
 
@@ -1643,7 +1405,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
          * @param {(reason?: Error) => void} reject reject
          */
         (resolve, reject) => {
-          /** @type {EXPECTED_ANY} */
+          /** @type {{ writeHead: unknown }} */
           (res).writeHead =
             /**
              * @param {number} statusCode status code
@@ -1673,7 +1435,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
               resolve();
             };
 
-          /** @type {EXPECTED_ANY} */
+          /** @type {{ write: unknown }} */
           (res).write =
             /**
              * @param {string | Buffer} chunk chunk to write
@@ -1693,7 +1455,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
               return true;
             };
 
-          /** @type {EXPECTED_ANY} */
+          /** @type {{ end: unknown }} */
           (res).end = () => {
             if (!sseController || sseClosed) return;
             sseClosed = true;
@@ -1787,7 +1549,7 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
 
           devMiddleware(req, res, (err) => {
             if (err) {
-              reject(err);
+              reject(/** @type {Error} */ (err));
               return;
             }
 
@@ -1818,11 +1580,23 @@ function honoWrapper(compiler, options = {}, usePlugin = false) {
 
   webpackDevMiddleware.devMiddleware = devMiddleware;
 
-  return webpackDevMiddleware;
+  return /** @type {WrappedMiddleware<RequestInternal, ResponseInternal>} */ (
+    webpackDevMiddleware
+  );
 }
 
+wdm.hapiWrapper = hapiWrapper;
+wdm.honoWrapper = honoWrapper;
+wdm.koaWrapper = koaWrapper;
+
 module.exports = wdm;
-// Set on `module.exports` itself, so the named imports from ES modules see them.
-module.exports.hapiWrapper = hapiWrapper;
-module.exports.honoWrapper = honoWrapper;
-module.exports.koaWrapper = koaWrapper;
+
+// Only for the named imports of ES modules: Node.js finds the names by looking
+// for `module.exports.<name> =` in the text of this file, and an assignment
+// here is an error for TypeScript 7.
+// eslint-disable-next-line no-void
+void [
+  module.exports.hapiWrapper === hapiWrapper,
+  module.exports.honoWrapper === honoWrapper,
+  module.exports.koaWrapper === koaWrapper,
+];

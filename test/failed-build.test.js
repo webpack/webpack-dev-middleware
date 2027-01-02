@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it, mock } from "node:test";
+
 import connect from "connect";
 import request from "supertest";
 import webpack from "webpack";
@@ -19,7 +22,7 @@ const failingPlugin = {
 describe("a build that fails outright", () => {
   let instance;
 
-  afterEach((done) => {
+  afterEach((t, done) => {
     if (instance) {
       instance.close(() => done());
       instance = undefined;
@@ -28,7 +31,7 @@ describe("a build that fails outright", () => {
     }
   });
 
-  it("calls 'waitUntilValid' callbacks instead of waiting forever", (done) => {
+  it("calls 'waitUntilValid' callbacks instead of waiting forever", (t, done) => {
     const compiler = webpack({
       ...webpackConfig,
       infrastructureLogging: { level: "none" },
@@ -37,7 +40,7 @@ describe("a build that fails outright", () => {
 
     instance = middleware(compiler);
     instance.waitUntilValid((stats) => {
-      expect(stats).toBeUndefined();
+      assert.strictEqual(stats, undefined);
       done();
     });
   });
@@ -57,10 +60,10 @@ describe("a build that fails outright", () => {
 
     const response = await request(app).get("/bundle.js");
 
-    expect(response.statusCode).toBe(404);
+    assert.strictEqual(response.statusCode, 404);
   });
 
-  it("calls the callbacks of a MultiCompiler's failed build", (done) => {
+  it("calls the callbacks of a MultiCompiler's failed build", (t, done) => {
     const compiler = webpack([
       {
         ...webpackConfig,
@@ -71,7 +74,7 @@ describe("a build that fails outright", () => {
 
     instance = middleware(compiler);
     instance.waitUntilValid((stats) => {
-      expect(stats).toBeUndefined();
+      assert.strictEqual(stats, undefined);
       done();
     });
   });
@@ -86,18 +89,18 @@ describe("a build that fails outright", () => {
     instance = middleware(compiler, { serverSideRender: true });
 
     const app = connect();
-    const render = jest.fn((req, res) => res.end("rendered"));
+    const render = mock.fn((req, res) => res.end("rendered"));
 
     app.use(instance);
     app.use(render);
 
     const response = await request(app).get("/");
 
-    expect(response.statusCode).toBe(500);
-    expect(render).not.toHaveBeenCalled();
+    assert.strictEqual(response.statusCode, 500);
+    assert.strictEqual(render.mock.callCount(), 0);
   });
 
-  it("keeps the stats of a build a later 'done' tap fails", (done) => {
+  it("keeps the stats of a build a later 'done' tap fails", (t, done) => {
     const compiler = webpack({
       ...webpackConfig,
       infrastructureLogging: { level: "none" },
@@ -108,7 +111,7 @@ describe("a build that fails outright", () => {
       throw new Error("A later 'done' tap failed");
     });
     instance.waitUntilValid((stats) => {
-      expect(stats).toBeDefined();
+      assert.notStrictEqual(stats, undefined);
       done();
     });
   });

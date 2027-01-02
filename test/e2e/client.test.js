@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole, { normalizeConsole } from "../helpers/console-collector";
 import {
   OVERLAY_ID,
@@ -14,8 +17,6 @@ import {
 } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser, { runPage } from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 const CLIENT_ENTRY = require.resolve("../../client-src/index.js");
 
@@ -61,7 +62,7 @@ describe("hot client (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("broadcasts one build to every connected page", async () => {
@@ -85,9 +86,10 @@ describe("hot client (browser)", () => {
     await waitForAppText(page, "v2");
     await waitForAppText(pageTwo, "v2");
 
-    expect(
+    assert.strictEqual(
       await pageTwo.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
+      "v2",
+    );
   });
 
   it("falls back to a full reload when the update is not accepted", async () => {
@@ -102,7 +104,7 @@ describe("hot client (browser)", () => {
 
     // The reload wipes the marker and the new code renders.
     await waitForAppText(page, "v2");
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   // Every boolean on the query turns off on `false` and is left alone by
@@ -125,10 +127,11 @@ describe("hot client (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
-    expect(console_.messages.join("\n")).toContain("connected");
+      "v2",
+    );
+    assert.ok(console_.messages.join("\n").includes("connected"));
   });
 
   it("does not connect when autoConnect is `false`", async () => {
@@ -142,7 +145,7 @@ describe("hot client (browser)", () => {
     await page.goto(app.url);
     await waitForAppText(page, "v1");
 
-    expect(console_.messages.join("\n")).not.toContain("connected");
+    assert.ok(!console_.messages.join("\n").includes("connected"));
   });
 
   it("warns instead of reloading when reload=false", async () => {
@@ -161,13 +164,14 @@ describe("hot client (browser)", () => {
     await console_.waitFor("couldn't be hot updated");
 
     // Old code keeps running and the page did not reload.
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+      "v1",
+    );
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
-  it("reconnects after a server restart and syncs up on missed builds", async () => {
+  it("reconnects after a server restart and syncs up on missed builds", async (t) => {
     app = await createHotApp({
       query: "?connect=%7B%22timeout%22%3A1000%7D",
       code: acceptedApp("v1"),
@@ -192,12 +196,12 @@ describe("hot client (browser)", () => {
     await app.startHttp();
 
     await waitForAppText(page, "v2");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
 
     // The whole story in one place: connect, silent gap while the server was
     // down, reconnect, and the catch-up sync applying the missed build.
     await console_.waitFor("App is up to date");
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
   // The counterpart of `connected`, and what webpack-dev-server's client has
@@ -225,9 +229,11 @@ describe("hot client (browser)", () => {
       setTimeout(resolve, 2500);
     });
 
-    expect(
-      console_.messages.filter((message) => message.includes("Disconnected!")),
-    ).toHaveLength(1);
+    assert.strictEqual(
+      console_.messages.filter((message) => message.includes("Disconnected!"))
+        .length,
+      1,
+    );
 
     await app.startHttp();
   });
@@ -253,7 +259,7 @@ describe("hot client (browser)", () => {
     await app.stopHttp();
     await waitForNoOverlay(page);
 
-    expect(await page.$(`#${OVERLAY_ID}`)).toBeNull();
+    assert.strictEqual(await page.$(`#${OVERLAY_ID}`), null);
 
     await app.startHttp();
 
@@ -263,8 +269,8 @@ describe("hot client (browser)", () => {
       includes: ["Module parse failed"],
     });
 
-    expect(text).toContain("Module parse failed");
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
+    assert.ok(text.includes("Module parse failed"));
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
   });
 
   // The other half of the same rule. A lost connection says nothing about an
@@ -292,12 +298,12 @@ describe("hot client (browser)", () => {
       setTimeout(resolve, 500);
     });
 
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
 
     await app.startHttp();
   });
 
-  it("watchdog-reconnects a silent connection and stays armed afterwards", async () => {
+  it("watchdog-reconnects a silent connection and stays armed afterwards", async (t) => {
     app = await createHotApp({
       query: "?connect=%7B%22timeout%22%3A1000%7D",
       code: acceptedApp("v1"),
@@ -326,15 +332,16 @@ describe("hot client (browser)", () => {
     // connects have two drops between them, which is five lines. The watchdog
     // keeps cycling, so only those are pinned — a fourth drop may already have
     // landed.
-    expect(normalizeConsole(console_.messages).slice(0, 5)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages).slice(0, 5));
 
     // The reconnected connection still delivers updates.
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
+      "v2",
+    );
   });
 
   // The same watchdog, with the object set on the middleware instead of
@@ -362,12 +369,13 @@ describe("hot client (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
+      "v2",
+    );
   });
 
-  it("reconnects manually with setOptionsAndConnect() after disconnect()", async () => {
+  it("reconnects manually with setOptionsAndConnect() after disconnect()", async (t) => {
     app = await createHotApp({
       code: `
         globalThis.hotClient = require(${JSON.stringify(CLIENT_ENTRY)});
@@ -396,7 +404,7 @@ describe("hot client (browser)", () => {
     await waitForAppText(page, "v2");
     await console_.waitFor("App is up to date");
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
   // `setOptionsAndConnect({ path })` shipped in 8.3.0, before the node option
@@ -427,9 +435,10 @@ describe("hot client (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
+      "v2",
+    );
   });
 
   // The query called the endpoint `path` in 8.3.0 and `url` since, as the
@@ -451,9 +460,10 @@ describe("hot client (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
+      "v2",
+    );
   });
 
   it("connects once for a path already subscribed to", async () => {
@@ -484,9 +494,11 @@ describe("hot client (browser)", () => {
     await waitForAppText(page, "v2");
     await console_.waitFor("App is up to date");
 
-    expect(
-      console_.messages.filter((text) => text.includes("App is up to date")),
-    ).toHaveLength(1);
+    assert.strictEqual(
+      console_.messages.filter((text) => text.includes("App is up to date"))
+        .length,
+      1,
+    );
   });
 
   it("hands problems to a custom overlay instead of its own", async () => {
@@ -521,25 +533,26 @@ describe("hot client (browser)", () => {
     await console_.waitFor("has 1 errors");
 
     // The client's own overlay stays out of the DOM: the host took over.
-    expect(
+    assert.strictEqual(
       await page.evaluate(
         (id) => document.getElementById(id) === null,
         OVERLAY_ID,
       ),
-    ).toBe(true);
+      true,
+    );
     // Specifically `showProblems` with the errors: a `clear` call would
     // satisfy a bare length check without the build error ever reaching the
     // host's overlay.
-    expect(
-      await page.evaluate(() =>
-        globalThis.customOverlayCalls.find(
-          ({ method }) => method === "showProblems",
-        ),
+    const shown = await page.evaluate(() =>
+      globalThis.customOverlayCalls.find(
+        ({ method }) => method === "showProblems",
       ),
-    ).toMatchObject({ type: "errors" });
+    );
+
+    assert.strictEqual(shown.type, "errors");
   });
 
-  it("rebuilds on instance.invalidate() and syncs connected pages as a no-op", async () => {
+  it("rebuilds on instance.invalidate() and syncs connected pages as a no-op", async (t) => {
     app = await createHotApp({ code: acceptedApp("v1") });
     ({ page, browser } = await runBrowser());
     const console_ = collectConsole(page);
@@ -564,12 +577,13 @@ describe("hot client (browser)", () => {
 
     // Two lines only: no file on the building event (nothing triggered it)
     // and a sync so uneventful it does not even log.
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+      "v1",
+    );
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("keeps the page alive after instance.close()", async () => {
@@ -596,10 +610,11 @@ describe("hot client (browser)", () => {
       setTimeout(resolve, 2500);
     });
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+      "v1",
+    );
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("applies updates that carry warnings", async () => {
@@ -614,7 +629,7 @@ describe("hot client (browser)", () => {
     app.edit(warningApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("builds the SSE url from the runtime public path, slashes intact", async () => {
@@ -669,11 +684,13 @@ describe("hot client (browser)", () => {
       });
     }
 
-    expect(requested).toContain("https://host//rewritten/__webpack_hmr");
-    expect(requested).toContain("https://localhost:3000/assets/__webpack_hmr");
+    assert.ok(requested.includes("https://host//rewritten/__webpack_hmr"));
+    assert.ok(
+      requested.includes("https://localhost:3000/assets/__webpack_hmr"),
+    );
   });
 
-  it("warns and stays connectionless without EventSource support", async () => {
+  it("warns and stays connectionless without EventSource support", async (t) => {
     app = await createHotApp({ code: acceptedApp("v1") });
     ({ page, browser } = await runBrowser());
     const console_ = collectConsole(page);
@@ -685,7 +702,7 @@ describe("hot client (browser)", () => {
     await waitForAppText(page, "v1");
     await console_.waitFor("requires EventSource");
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
   it("connects through a dynamic public path", async () => {
@@ -707,7 +724,7 @@ describe("hot client (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   // `dynamicPublicPath` prefixes a path with the bundle's public path, which
@@ -737,12 +754,13 @@ describe("hot client (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v2");
+      "v2",
+    );
   });
 
-  it("keeps heartbeats away from subscribers and the console", async () => {
+  it("keeps heartbeats away from subscribers and the console", async (t) => {
     app = await createHotApp({
       hot: { heartbeat: 100 },
       code: `
@@ -771,11 +789,13 @@ describe("hot client (browser)", () => {
 
     // ...and none of them reached the subscribers (only the catch-up sync
     // did) or the console.
-    expect(await page.evaluate(() => globalThis.__all)).toEqual(["sync"]);
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    assert.deepStrictEqual(await page.evaluate(() => globalThis.__all), [
+      "sync",
+    ]);
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
-  it("warns on malformed frames without breaking the page", async () => {
+  it("warns on malformed frames without breaking the page", async (t) => {
     app = await createHotApp({
       query: "?path=/__fake_hmr",
       code: acceptedApp("v1"),
@@ -795,10 +815,11 @@ describe("hot client (browser)", () => {
     await waitForAppText(page, "v1");
     await console_.waitFor("Invalid HMR message");
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
-    expect(
+    t.assert.snapshot(normalizeConsole(console_.messages));
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v1");
+      "v1",
+    );
   });
 
   it("routes server publish() payloads to subscribe handlers", async () => {
@@ -836,7 +857,8 @@ describe("hot client (browser)", () => {
       () => globalThis.__custom && globalThis.__custom.value === 42,
       { timeout: 30000 },
     );
-    expect(await page.evaluate(() => globalThis.__custom.action)).toBe(
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__custom.action),
       "my-event",
     );
 
@@ -844,8 +866,8 @@ describe("hot client (browser)", () => {
     // and the custom payload; the other saw only the custom one.
     const all = await page.evaluate(() => globalThis.__all);
 
-    expect(all).toContain("sync");
-    expect(all).toContain("my-event");
+    assert.ok(all.includes("sync"));
+    assert.ok(all.includes("my-event"));
   });
 
   it("disconnect() during the reconnect window cancels the pending reconnect", async () => {
@@ -881,9 +903,10 @@ describe("hot client (browser)", () => {
       setTimeout(resolve, 3000);
     });
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v1");
+      "v1",
+    );
   });
 
   it("disconnect() closes the connection and stops receiving updates", async () => {
@@ -915,8 +938,9 @@ describe("hot client (browser)", () => {
       setTimeout(resolve, 2000);
     });
 
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("app").textContent),
-    ).toBe("v1");
+      "v1",
+    );
   });
 });

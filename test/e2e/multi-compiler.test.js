@@ -1,9 +1,10 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole, { normalizeConsole } from "../helpers/console-collector";
 import { OVERLAY_ID, closeE2e, waitForText } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 /**
  * Each bundle renders into its own div so the page shows both compilations
@@ -58,10 +59,14 @@ describe("multi-compiler (browser)", () => {
     // The sibling bundle was left alone and nothing reloaded — the unchanged
     // bundle's event is a `sync` its own client applies as a no-op, and the
     // `?name=` filter keeps the widget's `built` away from the app's client.
-    expect(
+    assert.strictEqual(
       await page.evaluate(() => document.getElementById("out-app").textContent),
-    ).toBe("app-v1");
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+      "app-v1",
+    );
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
   });
 
   // A page is served one bundle at a time, so a sibling's build is one it has no
@@ -93,7 +98,10 @@ describe("multi-compiler (browser)", () => {
     // Loaded again, and showing what the bundle it was asked for says.
     await waitForText(page, "out-app", "app-v1");
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBeUndefined();
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      undefined,
+    );
   });
 
   it("leaves a page alone when a sibling's build failed, in reload mode", async () => {
@@ -121,14 +129,17 @@ describe("multi-compiler (browser)", () => {
 
     const stats = await failed;
 
-    expect(stats.hasErrors()).toBe(true);
+    assert.strictEqual(stats.hasErrors(), true);
 
     await app.settle();
 
-    expect(await page.evaluate(() => globalThis.__notReloaded)).toBe(true);
+    assert.strictEqual(
+      await page.evaluate(() => globalThis.__notReloaded),
+      true,
+    );
   });
 
-  it("logs per-bundle lifecycles and deduplicates warning re-logs on sibling builds", async () => {
+  it("logs per-bundle lifecycles and deduplicates warning re-logs on sibling builds", async (t) => {
     // Warnings do not block applies or force reloads; the fixed-position
     // `require(<expression>)` keeps the warning text identical across edits.
     const widgetWithWarning = (text) => `
@@ -182,7 +193,7 @@ describe("multi-compiler (browser)", () => {
     await waitForText(page, "out-widget", "widget-v2");
     await console_.waitForCount("App is up to date", 3);
 
-    expect(normalizeConsole(console_.messages)).toMatchSnapshot();
+    t.assert.snapshot(normalizeConsole(console_.messages));
   });
 
   it("shows the union of problems from every broken bundle", async () => {
@@ -224,8 +235,8 @@ describe("multi-compiler (browser)", () => {
     const secondPage = await frame.evaluate(() => document.body.textContent);
     const union = firstPage + secondPage;
 
-    expect(union).toContain("broken app {{{");
-    expect(union).toContain("broken widget {{{");
+    assert.ok(union.includes("broken app {{{"));
+    assert.ok(union.includes("broken widget {{{"));
   });
 
   it("keeps one bundle's overlay errors while a sibling rebuilds successfully", async () => {
@@ -246,8 +257,10 @@ describe("multi-compiler (browser)", () => {
     });
     const frame = await handle.contentFrame();
 
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Module parse failed",
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Module parse failed",
+      ),
     );
 
     // A sibling's successful rebuild applies its update but must not wipe the
@@ -255,9 +268,11 @@ describe("multi-compiler (browser)", () => {
     app.edit("app", bundleApp("app", "app-v2"));
     await waitForText(page, "out-app", "app-v2");
 
-    expect(await page.$(`#${OVERLAY_ID}`)).not.toBeNull();
-    expect(await frame.evaluate(() => document.body.textContent)).toContain(
-      "Module parse failed",
+    assert.notStrictEqual(await page.$(`#${OVERLAY_ID}`), null);
+    assert.ok(
+      (await frame.evaluate(() => document.body.textContent)).includes(
+        "Module parse failed",
+      ),
     );
 
     app.edit("widget", bundleApp("widget", "widget-v2"));

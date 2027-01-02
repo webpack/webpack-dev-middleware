@@ -60,9 +60,7 @@ export async function runPage(browser) {
 let puppeteerModule;
 
 /**
- * puppeteer is ESM-only since v25, and jest can only `require` such a module
- * on node.js 24.9+. Importing it dynamically keeps the suite runnable on every
- * version `engines` allows, rather than on the newest one alone.
+ * puppeteer is ESM-only, so it is imported dynamically.
  * @returns {Promise<typeof import("puppeteer")>} the puppeteer module
  */
 function loadPuppeteer() {

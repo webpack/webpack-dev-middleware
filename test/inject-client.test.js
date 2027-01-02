@@ -1,5 +1,7 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { afterEach, describe, it } from "node:test";
 
 import webpack from "webpack";
 
@@ -11,22 +13,19 @@ import {
   isWebTarget,
 } from "../src/utils";
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_OBJECT */
-
 /**
  * Run the step the middleware takes in each build, once `make` is done,
  * against a stand-in compilation that holds the entries the configuration
  * names — an `entry` function called as a build calls it — and report the
  * client entries it added. A build with real modules is in
  * `inject-client-build.test.js`.
- * @param {EXPECTED_OBJECT} compiler compiler
+ * @param {import("webpack").Compiler} compiler compiler
  * @param {{ rspack?: boolean }=} options `rspack` for a compilation as Rspack's, which has no dependency factories
  * @returns {Promise<{ name: string | undefined, request: string }[]>} the entries added, and to which entry point
  */
 async function addedEntries(compiler, { rspack = false } = {}) {
   const tap = compiler.hooks.finishMake.taps.find(
-    (/** @type {EXPECTED_OBJECT} */ item) =>
+    (/** @type {Record<string, unknown>} */ item) =>
       item.name === "webpack-dev-middleware",
   );
 
@@ -77,7 +76,7 @@ async function addedEntries(compiler, { rspack = false } = {}) {
 }
 
 /**
- * @param {EXPECTED_OBJECT} compiler compiler
+ * @param {import("webpack").Compiler} compiler compiler
  * @returns {boolean} whether HotModuleReplacementPlugin was applied
  */
 function hasHmrPlugin(compiler) {
@@ -87,8 +86,8 @@ function hasHmrPlugin(compiler) {
 }
 
 /**
- * @param {EXPECTED_OBJECT=} config extra webpack configuration
- * @returns {EXPECTED_OBJECT} a compiler that has not been run
+ * @param {import("webpack").Configuration=} config extra webpack configuration
+ * @returns {import("webpack").Compiler} a compiler that has not been run
  */
 function makeCompiler(config = {}) {
   const compiler = webpack({
@@ -141,7 +140,7 @@ describe("which targets get a client", () => {
     ['["electron-main", "node"]', ["electron-main", "node"]],
   ];
 
-  /** @type {EXPECTED_OBJECT[]} */
+  /** @type {Record<string, unknown>[]} */
   let compilers = [];
 
   afterEach(() => {
@@ -153,8 +152,8 @@ describe("which targets get a client", () => {
   });
 
   /**
-   * @param {EXPECTED_OBJECT} target webpack target
-   * @param {EXPECTED_OBJECT=} extra extra webpack configuration
+   * @param {Record<string, unknown>} target webpack target
+   * @param {import("webpack").Configuration=} extra extra webpack configuration
    * @returns {boolean} whether the client belongs in it
    */
   function verdict(target, extra = {}) {
@@ -169,33 +168,34 @@ describe("which targets get a client", () => {
 
   for (const [label, target] of WEB) {
     it(`gives one to ${label}`, () => {
-      expect(verdict(target)).toBe(true);
+      assert.strictEqual(verdict(target), true);
     });
   }
 
   for (const [label, target] of NOT_WEB) {
     it(`gives none to ${label}`, () => {
-      expect(verdict(target)).toBe(false);
+      assert.strictEqual(verdict(target), false);
     });
   }
 
   it("gives none to a target that names no platform", () => {
     // `target: false` is null everywhere, exactly like a universal target, so
     // it is told apart by the target itself rather than by the platform.
-    expect(
+    assert.strictEqual(
       verdict(false, {
         output: { chunkFormat: "array-push", chunkLoading: "jsonp" },
       }),
-    ).toBe(false);
+      false,
+    );
   });
 });
 
 describe("injectHotClient", () => {
-  /** @type {EXPECTED_OBJECT[]} */
+  /** @type {Record<string, unknown>[]} */
   let compilers = [];
   /** @type {string[]} */
   let warnings = [];
-  /** @type {EXPECTED_OBJECT} */
+  /** @type {Record<string, unknown>} */
   const logger = {
     warn: (message) => warnings.push(message),
     log: () => {},
@@ -211,8 +211,8 @@ describe("injectHotClient", () => {
   });
 
   /**
-   * @param {EXPECTED_OBJECT=} config extra webpack configuration
-   * @returns {EXPECTED_OBJECT} tracked compiler
+   * @param {import("webpack").Configuration=} config extra webpack configuration
+   * @returns {import("webpack").Compiler} tracked compiler
    */
   function compiler(config) {
     const created = makeCompiler(config);
@@ -231,8 +231,8 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(1);
-    expect(hasHmrPlugin(instance)).toBe(true);
+    assert.strictEqual((await addedEntries(instance)).length, 1);
+    assert.strictEqual(hasHmrPlugin(instance), true);
   });
 
   it("leaves a compilation that already has the client alone", async () => {
@@ -246,21 +246,24 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(0);
+    assert.strictEqual((await addedEntries(instance)).length, 0);
   });
 
   // webpack's `additionalEntries` hook, stood in for so the test runs on a
   // webpack release that does not have it yet.
   describe("a worker the page starts", () => {
     /**
-     * @param {EXPECTED_OBJECT} instance compiler
+     * @param {Record<string, unknown>} instance compiler
      * @returns {string[] | undefined} the requests the middleware gives each worker, if it tapped
      */
     function workerEntries(instance) {
       /** @type {((requests: string[]) => string[]) | undefined} */
       let tapped;
       const additionalEntries = {
-        tap(/** @type {string} */ _name, /** @type {EXPECTED_OBJECT} */ fn) {
+        tap(
+          /** @type {string} */ _name,
+          /** @type {Record<string, unknown>} */ fn,
+        ) {
           tapped = fn;
         },
       };
@@ -282,7 +285,7 @@ describe("injectHotClient", () => {
       );
 
       const tap = instance.hooks.thisCompilation.taps.find(
-        (/** @type {EXPECTED_OBJECT} */ item) =>
+        (/** @type {Record<string, unknown>} */ item) =>
           item.name === "webpack-dev-middleware",
       );
 
@@ -298,9 +301,9 @@ describe("injectHotClient", () => {
     it("gets the client the page gets", () => {
       const requests = workerEntries(compiler());
 
-      expect(requests).toHaveLength(1);
-      expect(requests[0]).toContain(path.join("client", "index.js"));
-      expect(requests[0]).toContain("transport=sse");
+      assert.strictEqual(requests.length, 1);
+      assert.ok(requests[0].includes(path.join("client", "index.js")));
+      assert.ok(requests[0].includes("transport=sse"));
     });
 
     it("gets the client when every page entry wires its own", async () => {
@@ -309,9 +312,9 @@ describe("injectHotClient", () => {
       });
       const requests = workerEntries(instance);
 
-      expect(await addedEntries(instance)).toHaveLength(0);
-      expect(requests).toHaveLength(1);
-      expect(requests[0]).toContain(path.join("client", "index.js"));
+      assert.strictEqual((await addedEntries(instance)).length, 0);
+      assert.strictEqual(requests.length, 1);
+      assert.ok(requests[0].includes(path.join("client", "index.js")));
     });
 
     it("is skipped where the compiler exposes no dependencies, as Rspack's", async () => {
@@ -319,18 +322,21 @@ describe("injectHotClient", () => {
 
       instance.webpack = { ...instance.webpack, dependencies: undefined };
 
-      expect(() =>
+      assert.doesNotThrow(() =>
         injectHotClient(
           [instance],
           { path: "/__webpack_hmr", transport: "sse" },
           logger,
         ),
-      ).not.toThrow();
-      expect(await addedEntries(instance)).toHaveLength(1);
+      );
+      assert.strictEqual((await addedEntries(instance)).length, 1);
     });
 
     it("gets nothing when the target is not the web", () => {
-      expect(workerEntries(compiler({ target: "node" }))).toBeUndefined();
+      assert.strictEqual(
+        workerEntries(compiler({ target: "node" })),
+        undefined,
+      );
     });
   });
 
@@ -342,7 +348,7 @@ describe("injectHotClient", () => {
       const query = clientQuery({ connect: { retries: Infinity } });
       const { retries } = JSON.parse(query.connect);
 
-      expect(retries).toBe(Number.MAX_SAFE_INTEGER);
+      assert.strictEqual(retries, Number.MAX_SAFE_INTEGER);
     });
 
     // A timeout is also the delay handed to `setTimeout`, which wraps above
@@ -352,13 +358,16 @@ describe("injectHotClient", () => {
       const query = clientQuery({ connect: { timeout: Infinity } });
       const { timeout } = JSON.parse(query.connect);
 
-      expect(timeout).toBeNull();
+      assert.strictEqual(timeout, null);
     });
 
     it("leaves a finite count as it was", () => {
       const query = clientQuery({ connect: { retries: 3, timeout: 1000 } });
 
-      expect(JSON.parse(query.connect)).toEqual({ retries: 3, timeout: 1000 });
+      assert.deepStrictEqual(JSON.parse(query.connect), {
+        retries: 3,
+        timeout: 1000,
+      });
     });
   });
 
@@ -387,9 +396,9 @@ describe("injectHotClient", () => {
           logger,
         );
 
-        expect(hasHmrPlugin(instance)).toBe(expected);
+        assert.strictEqual(hasHmrPlugin(instance), expected);
         // The client is added either way: reloading is something it does.
-        expect(await addedEntries(instance)).toHaveLength(1);
+        assert.strictEqual((await addedEntries(instance)).length, 1);
       });
     }
 
@@ -408,9 +417,9 @@ describe("injectHotClient", () => {
         logger,
       );
 
-      expect(hasHmrPlugin(instance)).toBe(true);
-      expect(warnings.join("\n")).not.toContain(
-        "applies HotModuleReplacementPlugin",
+      assert.strictEqual(hasHmrPlugin(instance), true);
+      assert.ok(
+        !warnings.join("\n").includes("applies HotModuleReplacementPlugin"),
       );
     });
   });
@@ -419,7 +428,7 @@ describe("injectHotClient", () => {
   // anything was injected for it. Nothing here should have to change.
   describe("upgrading a project that wired hot itself", () => {
     /**
-     * @returns {EXPECTED_OBJECT} the setup the README used to document
+     * @returns {Record<string, unknown>} the setup the README used to document
      */
     function documentedSetup() {
       return compiler({
@@ -440,12 +449,13 @@ describe("injectHotClient", () => {
         logger,
       );
 
-      expect(await addedEntries(instance)).toHaveLength(0);
-      expect(
+      assert.strictEqual((await addedEntries(instance)).length, 0);
+      assert.strictEqual(
         instance.hooks.compilation.taps.filter(
           (tap) => tap.name === "HotModuleReplacementPlugin",
-        ),
-      ).toHaveLength(pluginsBefore);
+        ).length,
+        pluginsBefore,
+      );
     });
 
     it("says the plugin is now redundant", () => {
@@ -455,8 +465,8 @@ describe("injectHotClient", () => {
         logger,
       );
 
-      expect(warnings.join("\n")).toContain(
-        "applies HotModuleReplacementPlugin",
+      assert.ok(
+        warnings.join("\n").includes("applies HotModuleReplacementPlugin"),
       );
     });
 
@@ -477,13 +487,15 @@ describe("injectHotClient", () => {
       );
       await addedEntries(instance);
 
-      expect(warnings.join("\n")).toContain(
-        "no client entry was added to hand one over",
+      assert.ok(
+        warnings
+          .join("\n")
+          .includes("no client entry was added to hand one over"),
       );
       // Not the token itself: a minted one is stale by the time anyone reads
       // the warning, and infrastructure warnings travel into CI output.
-      expect(warnings.join("\n")).not.toContain("a-token-nobody-gets");
-      expect(warnings.join("\n")).toContain("token=<the token>");
+      assert.ok(!warnings.join("\n").includes("a-token-nobody-gets"));
+      assert.ok(warnings.join("\n").includes("token=<the token>"));
     });
 
     // Nothing is refused for want of it, so there is nothing to warn about.
@@ -502,7 +514,7 @@ describe("injectHotClient", () => {
       );
       await addedEntries(instance);
 
-      expect(warnings.join("\n")).not.toContain("no client entry was added");
+      assert.ok(!warnings.join("\n").includes("no client entry was added"));
     });
 
     it("says nothing about a token when the client was injected", async () => {
@@ -515,7 +527,7 @@ describe("injectHotClient", () => {
       );
       await addedEntries(instance);
 
-      expect(warnings.join("\n")).not.toContain("no client entry was added");
+      assert.ok(!warnings.join("\n").includes("no client entry was added"));
     });
 
     it("adds the plugin to a project that only had the client entry", () => {
@@ -531,8 +543,8 @@ describe("injectHotClient", () => {
         logger,
       );
 
-      expect(hasHmrPlugin(instance)).toBe(true);
-      expect(warnings).toStrictEqual([]);
+      assert.strictEqual(hasHmrPlugin(instance), true);
+      assert.deepStrictEqual(warnings, []);
     });
   });
 
@@ -549,7 +561,7 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(1);
+    assert.strictEqual((await addedEntries(instance)).length, 1);
   });
 
   it("recognises the client carrying a query", async () => {
@@ -563,7 +575,7 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(0);
+    assert.strictEqual((await addedEntries(instance)).length, 0);
   });
 
   it("does not mistake the project's own client folder for this one", async () => {
@@ -578,7 +590,7 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(1);
+    assert.strictEqual((await addedEntries(instance)).length, 1);
   });
 
   it("recognises this package's client asked for by path", async () => {
@@ -592,7 +604,7 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(0);
+    assert.strictEqual((await addedEntries(instance)).length, 0);
   });
 
   it("gives a client to the entry points that lack one, and only those", async () => {
@@ -614,7 +626,7 @@ describe("injectHotClient", () => {
 
     // Two added, for `dashboard` and `admin` — not one global entry, which
     // would have given `landing` a second client.
-    expect(await addedEntries(instance)).toHaveLength(2);
+    assert.strictEqual((await addedEntries(instance)).length, 2);
   });
 
   it("adds one entry for them all when none has a client", async () => {
@@ -628,7 +640,7 @@ describe("injectHotClient", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(1);
+    assert.strictEqual((await addedEntries(instance)).length, 1);
   });
 
   describe("with a transport of your own", () => {
@@ -650,8 +662,8 @@ describe("injectHotClient", () => {
 
       // A client configured for Server-Sent Events would ask for a stream the
       // custom transport may not serve, and never connect.
-      expect(await addedEntries(instance)).toHaveLength(0);
-      expect(warnings.join("\n")).toContain("no client was added");
+      assert.strictEqual((await addedEntries(instance)).length, 0);
+      assert.ok(warnings.join("\n").includes("no client was added"));
     });
 
     it("still applies the plugin", () => {
@@ -665,7 +677,7 @@ describe("injectHotClient", () => {
 
       // Which transport carries the events has nothing to do with the runtime
       // that applies them.
-      expect(hasHmrPlugin(instance)).toBe(true);
+      assert.strictEqual(hasHmrPlugin(instance), true);
     });
 
     it("says so once, not once per compilation", async () => {
@@ -680,7 +692,7 @@ describe("injectHotClient", () => {
       await addedEntries(first);
       await addedEntries(second);
 
-      expect(warnings).toHaveLength(1);
+      assert.strictEqual(warnings.length, 1);
     });
 
     it("says nothing to someone who already wired their own client", () => {
@@ -698,7 +710,7 @@ describe("injectHotClient", () => {
         logger,
       );
 
-      expect(warnings).toStrictEqual([]);
+      assert.deepStrictEqual(warnings, []);
     });
   });
 });
@@ -727,7 +739,7 @@ describe("serializing an overlay filter", () => {
   }
 
   /**
-   * @param {EXPECTED_OBJECT} message a problem
+   * @param {Record<string, unknown>} message a problem
    * @returns {boolean} whether to show it
    */
   function classicFilter(message) {
@@ -743,15 +755,23 @@ describe("serializing an overlay filter", () => {
   };
 
   it("keeps an arrow function as it is", () => {
-    expect(filterSource("errors", arrowFilter)).toBe(arrowFilter.toString());
-    expect(theClientCanRebuild(filterSource("errors", arrowFilter))).toBe(true);
+    assert.strictEqual(
+      filterSource("errors", arrowFilter),
+      arrowFilter.toString(),
+    );
+    assert.strictEqual(
+      theClientCanRebuild(filterSource("errors", arrowFilter)),
+      true,
+    );
   });
 
   it("keeps a function as it is", () => {
-    expect(filterSource("warnings", classicFilter)).toBe(
+    assert.strictEqual(
+      filterSource("warnings", classicFilter),
       classicFilter.toString(),
     );
-    expect(theClientCanRebuild(filterSource("warnings", classicFilter))).toBe(
+    assert.strictEqual(
+      theClientCanRebuild(filterSource("warnings", classicFilter)),
       true,
     );
   });
@@ -760,8 +780,9 @@ describe("serializing an overlay filter", () => {
     // `overlay: { errors(message) { ... } }` stringifies to
     // `errors(message) { ... }`, which is not an expression — the client threw
     // on it before this.
-    expect(theClientCanRebuild(shorthandFilter.toString())).toBe(false);
-    expect(theClientCanRebuild(filterSource("errors", shorthandFilter))).toBe(
+    assert.strictEqual(theClientCanRebuild(shorthandFilter.toString()), false);
+    assert.strictEqual(
+      theClientCanRebuild(filterSource("errors", shorthandFilter)),
       true,
     );
   });
@@ -771,7 +792,8 @@ describe("serializing an overlay filter", () => {
     // the client rather than at the configuration.
     const unusable = { toString: () => "!!! not a function !!!" };
 
-    expect(() => filterSource("runtimeErrors", unusable)).toThrow(
+    assert.throws(
+      () => filterSource("runtimeErrors", unusable),
       /'hot.client.overlay.runtimeErrors'/,
     );
   });
@@ -782,24 +804,27 @@ describe("serializing an overlay filter", () => {
 // `overlay` as an object whose filters travel as source.
 describe("the browser options as a query", () => {
   it("passes a plain option through as text", () => {
-    expect(clientQuery({ logging: "warn", name: "admin" })).toStrictEqual({
+    assert.deepStrictEqual(clientQuery({ logging: "warn", name: "admin" }), {
       logging: "warn",
       name: "admin",
     });
   });
 
   it("leaves out what was not set", () => {
-    expect(clientQuery({ logging: undefined, connect: false })).toStrictEqual({
-      connect: "false",
-    });
+    assert.deepStrictEqual(
+      clientQuery({ logging: undefined, connect: false }),
+      {
+        connect: "false",
+      },
+    );
   });
 
   it("takes no options at all", () => {
-    expect(clientQuery()).toStrictEqual({});
+    assert.deepStrictEqual(clientQuery(), {});
   });
 
   it("keeps a boolean overlay a boolean", () => {
-    expect(clientQuery({ overlay: false })).toStrictEqual({
+    assert.deepStrictEqual(clientQuery({ overlay: false }), {
       overlay: "false",
     });
   });
@@ -815,8 +840,8 @@ describe("the browser options as a query", () => {
     const overlay = JSON.parse(query.overlay);
 
     // Flags and strings survive as themselves; only a filter is encoded.
-    expect(overlay.warnings).toBe(false);
-    expect(overlay.trustedTypesPolicyName).toBe("mine");
+    assert.strictEqual(overlay.warnings, false);
+    assert.strictEqual(overlay.trustedTypesPolicyName, "mine");
     // Rebuilt the way the client rebuilds it, then asked: the source's exact
     // spelling is the formatter's business, what it does is not.
     // eslint-disable-next-line no-new-func
@@ -825,8 +850,8 @@ describe("the browser options as a query", () => {
       `var callback = ${decodeURIComponent(overlay.errors)}\n return callback(message)`,
     );
 
-    expect(rebuilt({ text: "boom" })).toBe(true);
-    expect(rebuilt({ text: "" })).toBe(false);
+    assert.strictEqual(rebuilt({ text: "boom" }), true);
+    assert.strictEqual(rebuilt({ text: "" }), false);
   });
 
   // `connect` is the second option that may be an object, and its contents
@@ -834,33 +859,39 @@ describe("the browser options as a query", () => {
   // it `"[object Object]"`, which the client fails to parse and then reads as
   // the boolean `true`, dropping `retries` and `timeout` without a word.
   it("sends a connect object as json", () => {
-    expect(
+    assert.deepStrictEqual(
       clientQuery({ connect: { retries: 3, timeout: 5000 } }),
-    ).toStrictEqual({ connect: '{"retries":3,"timeout":5000}' });
+      { connect: '{"retries":3,"timeout":5000}' },
+    );
   });
 
   // A spec replaces the resolved path in the query outright, so the part it
   // leaves out has to be carried over. The client's own fallback is the same
   // path only until someone sets `hot.path`, and then quietly is not.
   it("carries the resolved path into a spec that names no pathname", () => {
-    expect(clientQuery({ url: { port: 8080 } }, "/custom-hmr")).toStrictEqual({
-      url: '{"port":8080,"pathname":"/custom-hmr"}',
-    });
+    assert.deepStrictEqual(
+      clientQuery({ url: { port: 8080 } }, "/custom-hmr"),
+      {
+        url: '{"port":8080,"pathname":"/custom-hmr"}',
+      },
+    );
   });
 
   // Empty is not a path, so it means the same as not saying one. Left as it
   // was, the client would resolve it from its own default rather than from
   // this server's — the same silent mismatch an absent one would cause.
   it("carries the resolved path into a spec whose pathname is empty", () => {
-    expect(
+    assert.deepStrictEqual(
       clientQuery({ url: { port: 8080, pathname: "" } }, "/custom-hmr"),
-    ).toStrictEqual({ url: '{"port":8080,"pathname":"/custom-hmr"}' });
+      { url: '{"port":8080,"pathname":"/custom-hmr"}' },
+    );
   });
 
   it("leaves a pathname the spec named alone", () => {
-    expect(
+    assert.deepStrictEqual(
       clientQuery({ url: { port: 8080, pathname: "/mine" } }, "/custom-hmr"),
-    ).toStrictEqual({ url: '{"port":8080,"pathname":"/mine"}' });
+      { url: '{"port":8080,"pathname":"/mine"}' },
+    );
   });
 
   // The client decides which shape it was handed by what the json parses to,
@@ -870,20 +901,22 @@ describe("the browser options as a query", () => {
   it("serializes a spec as json a parser can find", () => {
     const query = clientQuery({ url: { port: 8080 } }, "/hmr");
 
-    expect(JSON.parse(query.url)).toStrictEqual({
+    assert.deepStrictEqual(JSON.parse(query.url), {
       port: 8080,
       pathname: "/hmr",
     });
   });
 
   it("does not reach into a path given as a string", () => {
-    expect(clientQuery({ url: "/plain" }, "/custom-hmr")).toStrictEqual({
+    assert.deepStrictEqual(clientQuery({ url: "/plain" }, "/custom-hmr"), {
       url: "/plain",
     });
   });
 
   it("keeps a boolean connect a boolean", () => {
-    expect(clientQuery({ connect: false })).toStrictEqual({ connect: "false" });
+    assert.deepStrictEqual(clientQuery({ connect: false }), {
+      connect: "false",
+    });
   });
 
   // The rule is the value's shape rather than the option's name, so an option
@@ -892,17 +925,17 @@ describe("the browser options as a query", () => {
     const query = clientQuery({ connect: { retries: 1 }, logging: "warn" });
 
     for (const [key, value] of Object.entries(query)) {
-      expect(value).not.toContain("[object Object]");
-      expect(typeof value).toBe("string");
-      expect(key).toBeTruthy();
+      assert.ok(!value.includes("[object Object]"));
+      assert.strictEqual(typeof value, "string");
+      assert.ok(key);
     }
   });
 });
 
 describe("what injectHotClient leaves alone", () => {
-  /** @type {EXPECTED_OBJECT[]} */
+  /** @type {Record<string, unknown>[]} */
   let compilers = [];
-  /** @type {EXPECTED_OBJECT} */
+  /** @type {Record<string, unknown>} */
   const logger = { warn: () => {}, log: () => {} };
 
   afterEach(() => {
@@ -914,8 +947,8 @@ describe("what injectHotClient leaves alone", () => {
   });
 
   /**
-   * @param {EXPECTED_OBJECT=} config extra webpack configuration
-   * @returns {EXPECTED_OBJECT} tracked compiler
+   * @param {import("webpack").Configuration=} config extra webpack configuration
+   * @returns {import("webpack").Compiler} tracked compiler
    */
   function compiler(config) {
     const created = makeCompiler(config);
@@ -934,8 +967,8 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(0);
-    expect(hasHmrPlugin(instance)).toBe(false);
+    assert.strictEqual((await addedEntries(instance)).length, 0);
+    assert.strictEqual(hasHmrPlugin(instance), false);
   });
 
   it("gives a compilation a browser does not run the plugin, not the client", async () => {
@@ -951,8 +984,8 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(0);
-    expect(hasHmrPlugin(instance)).toBe(true);
+    assert.strictEqual((await addedEntries(instance)).length, 0);
+    assert.strictEqual(hasHmrPlugin(instance), true);
   });
 
   it("gives that compilation no plugin either in a mode that never applies an update", () => {
@@ -968,7 +1001,7 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(hasHmrPlugin(instance)).toBe(false);
+    assert.strictEqual(hasHmrPlugin(instance), false);
   });
 
   it("adds no client but still the plugin when inject is plugin", async () => {
@@ -982,8 +1015,8 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(0);
-    expect(hasHmrPlugin(instance)).toBe(true);
+    assert.strictEqual((await addedEntries(instance)).length, 0);
+    assert.strictEqual(hasHmrPlugin(instance), true);
   });
 
   it("does not warn about a token it never had a client to hand to, when inject is plugin", () => {
@@ -997,7 +1030,7 @@ describe("what injectHotClient leaves alone", () => {
       { warn: (message) => warned.push(message), log: () => {} },
     );
 
-    expect(warned).toStrictEqual([]);
+    assert.deepStrictEqual(warned, []);
   });
 
   it("adds the plugin with inject plugin whatever the client's mode says", () => {
@@ -1015,7 +1048,7 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(hasHmrPlugin(instance)).toBe(true);
+    assert.strictEqual(hasHmrPlugin(instance), true);
   });
 
   it("does not say the plugin is applied for a transport of your own when inject is client", async () => {
@@ -1038,11 +1071,11 @@ describe("what injectHotClient leaves alone", () => {
       { warn: (message) => warned.push(message), log: () => {} },
     );
 
-    expect(hasHmrPlugin(instance)).toBe(false);
+    assert.strictEqual(hasHmrPlugin(instance), false);
     await addedEntries(instance);
 
-    expect(warned.join("\n")).toContain("no client was added");
-    expect(warned.join("\n")).not.toContain("still applied");
+    assert.ok(warned.join("\n").includes("no client was added"));
+    assert.ok(!warned.join("\n").includes("still applied"));
   });
 
   it("adds the client but not the plugin when inject is client", async () => {
@@ -1054,8 +1087,8 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(1);
-    expect(hasHmrPlugin(instance)).toBe(false);
+    assert.strictEqual((await addedEntries(instance)).length, 1);
+    assert.strictEqual(hasHmrPlugin(instance), false);
   });
 
   it("does not ask for a plugin of your own to be dropped when inject is client", () => {
@@ -1071,7 +1104,7 @@ describe("what injectHotClient leaves alone", () => {
       { warn: (message) => warned.push(message), log: () => {} },
     );
 
-    expect(warned).toStrictEqual([]);
+    assert.deepStrictEqual(warned, []);
   });
 
   it("reads the entries an entry function returns", async () => {
@@ -1085,7 +1118,7 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(1);
+    assert.strictEqual((await addedEntries(instance)).length, 1);
   });
 
   it("adds an entry every entry point gets to a build with none", async () => {
@@ -1100,8 +1133,8 @@ describe("what injectHotClient leaves alone", () => {
 
     const added = await addedEntries(instance);
 
-    expect(added).toHaveLength(1);
-    expect(added[0].name).toBeUndefined();
+    assert.strictEqual(added.length, 1);
+    assert.strictEqual(added[0].name, undefined);
   });
 
   it("adds nothing to a build with no entry point in Rspack", async () => {
@@ -1114,7 +1147,10 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(await addedEntries(instance, { rspack: true })).toHaveLength(0);
+    assert.strictEqual(
+      (await addedEntries(instance, { rspack: true })).length,
+      0,
+    );
   });
 
   it("sees the client an entry function returns", async () => {
@@ -1129,7 +1165,7 @@ describe("what injectHotClient leaves alone", () => {
       logger,
     );
 
-    expect(await addedEntries(instance)).toHaveLength(0);
+    assert.strictEqual((await addedEntries(instance)).length, 0);
   });
 });
 
@@ -1138,11 +1174,11 @@ describe("what injectHotClient leaves alone", () => {
 // and `name` are the ones the middleware knows a value for, so what matters
 // there is which of the two wins.
 describe("the entry query the client is given", () => {
-  /** @type {EXPECTED_OBJECT[]} */
+  /** @type {Record<string, unknown>[]} */
   let compilers = [];
   /** @type {string[]} */
   let warnings = [];
-  /** @type {EXPECTED_OBJECT} */
+  /** @type {Record<string, unknown>} */
   const logger = {
     warn: (message) => warnings.push(message),
     log: () => {},
@@ -1160,8 +1196,8 @@ describe("the entry query the client is given", () => {
   /**
    * Inject, run the step each build takes, and report the query each added
    * entry carries.
-   * @param {EXPECTED_OBJECT} options resolved hot options
-   * @param {EXPECTED_OBJECT=} config extra webpack configuration
+   * @param {Record<string, unknown>} options resolved hot options
+   * @param {import("webpack").Configuration=} config extra webpack configuration
    * @returns {Promise<Record<string, string>[]>} one parsed query per entry added
    */
   async function queries(options, config) {
@@ -1177,20 +1213,19 @@ describe("the entry query the client is given", () => {
   }
 
   it("carries the endpoint and the transport the middleware resolved", async () => {
-    expect(await queries({ path: "/__hmr", transport: "ws" })).toStrictEqual([
+    assert.deepStrictEqual(await queries({ path: "/__hmr", transport: "ws" }), [
       { url: "/__hmr", transport: "ws" },
     ]);
   });
 
   it("names the compilation, so a client ignores its siblings", async () => {
-    expect(
+    assert.deepStrictEqual(
       await queries(
         { path: "/__webpack_hmr", transport: "sse" },
         { name: "admin" },
       ),
-    ).toStrictEqual([
-      { url: "/__webpack_hmr", transport: "sse", name: "admin" },
-    ]);
+      [{ url: "/__webpack_hmr", transport: "sse", name: "admin" }],
+    );
   });
 
   it("carries every browser option set in node", async () => {
@@ -1208,7 +1243,7 @@ describe("the entry query the client is given", () => {
       },
     });
 
-    expect(query).toStrictEqual({
+    assert.deepStrictEqual(query, {
       url: "/__webpack_hmr",
       transport: "sse",
       apply: "reload",
@@ -1230,7 +1265,8 @@ describe("the entry query the client is given", () => {
       { name: "admin" },
     );
 
-    expect(query).toMatchObject({ url: "/__webpack_hmr", name: "admin" });
+    assert.strictEqual(query.url, "/__webpack_hmr");
+    assert.strictEqual(query.name, "admin");
 
     const [overridden] = await queries(
       {
@@ -1245,7 +1281,7 @@ describe("the entry query the client is given", () => {
       { name: "admin" },
     );
 
-    expect(overridden).toStrictEqual({
+    assert.deepStrictEqual(overridden, {
       url: "wss://dev.example.com/__hmr",
       transport: "ws",
       name: "",
@@ -1262,14 +1298,15 @@ describe("the entry query the client is given", () => {
       publishTo: () => {},
     });
 
-    expect(
+    assert.deepStrictEqual(
       await queries({
         path: "/__webpack_hmr",
         transport,
         client: { transport: "sse" },
       }),
-    ).toStrictEqual([{ url: "/__webpack_hmr", transport: "sse" }]);
-    expect(warnings).toStrictEqual([]);
+      [{ url: "/__webpack_hmr", transport: "sse" }],
+    );
+    assert.deepStrictEqual(warnings, []);
   });
 
   it("still adds none for one that speaks neither", async () => {
@@ -1280,10 +1317,11 @@ describe("the entry query the client is given", () => {
       publishTo: () => {},
     });
 
-    expect(await queries({ path: "/__webpack_hmr", transport })).toStrictEqual(
+    assert.deepStrictEqual(
+      await queries({ path: "/__webpack_hmr", transport }),
       [],
     );
-    expect(warnings.join("\n")).toContain("hot.client.transport");
+    assert.ok(warnings.join("\n").includes("hot.client.transport"));
   });
 });
 
@@ -1294,11 +1332,11 @@ describe("the entry query the client is given", () => {
 describe("a client transport of someone else's", () => {
   const CUSTOM = path.resolve(__dirname, "fixtures/custom-client-transport.js");
 
-  /** @type {EXPECTED_OBJECT[]} */
+  /** @type {Record<string, unknown>[]} */
   let compilers = [];
   /** @type {string[]} */
   let warnings = [];
-  /** @type {EXPECTED_OBJECT} */
+  /** @type {Record<string, unknown>} */
   const logger = {
     warn: (message) => warnings.push(message),
     log: () => {},
@@ -1316,8 +1354,8 @@ describe("a client transport of someone else's", () => {
   /**
    * Inject with a `ProvidePlugin` that records instead of applying, run the
    * step each build takes, and report what was added.
-   * @param {EXPECTED_OBJECT} options resolved hot options
-   * @param {EXPECTED_OBJECT=} config extra webpack configuration
+   * @param {Record<string, unknown>} options resolved hot options
+   * @param {import("webpack").Configuration=} config extra webpack configuration
    * @returns {Promise<{ queries: Record<string, string>[], provided: Record<string, string>[] }>} what was added
    */
   async function inject(options, config) {
@@ -1363,7 +1401,9 @@ describe("a client transport of someone else's", () => {
       client: { transport: CUSTOM },
     });
 
-    expect(provided).toStrictEqual([{ __webpack_dev_server_client__: CUSTOM }]);
+    assert.deepStrictEqual(provided, [
+      { __webpack_dev_server_client__: CUSTOM },
+    ]);
   });
 
   it("resolves a relative request from the compilation's context", async () => {
@@ -1376,7 +1416,9 @@ describe("a client transport of someone else's", () => {
       { context: path.resolve(__dirname, "fixtures") },
     );
 
-    expect(provided).toStrictEqual([{ __webpack_dev_server_client__: CUSTOM }]);
+    assert.deepStrictEqual(provided, [
+      { __webpack_dev_server_client__: CUSTOM },
+    ]);
   });
 
   it("puts the endpoint's wire on the query, not the module", async () => {
@@ -1388,7 +1430,7 @@ describe("a client transport of someone else's", () => {
       client: { transport: CUSTOM },
     });
 
-    expect(queries).toStrictEqual([
+    assert.deepStrictEqual(queries, [
       { url: "/__webpack_hmr", transport: "sse" },
     ]);
   });
@@ -1400,7 +1442,7 @@ describe("a client transport of someone else's", () => {
       client: { transport: CUSTOM },
     });
 
-    expect(warnings).toStrictEqual([]);
+    assert.deepStrictEqual(warnings, []);
   });
 
   it("adds a client to a transport of your own on the server as well", async () => {
@@ -1417,9 +1459,9 @@ describe("a client transport of someone else's", () => {
       client: { transport: CUSTOM },
     });
 
-    expect(queries).toStrictEqual([{ url: "/ws", transport: "ws" }]);
-    expect(provided).toHaveLength(1);
-    expect(warnings).toStrictEqual([]);
+    assert.deepStrictEqual(queries, [{ url: "/ws", transport: "ws" }]);
+    assert.strictEqual(provided.length, 1);
+    assert.deepStrictEqual(warnings, []);
   });
 
   it("provides nothing for a built-in transport", async () => {
@@ -1429,7 +1471,7 @@ describe("a client transport of someone else's", () => {
       client: { transport: "ws" },
     });
 
-    expect(provided).toStrictEqual([]);
+    assert.deepStrictEqual(provided, []);
   });
 
   it("provides nothing to a compilation a browser does not run", async () => {
@@ -1442,17 +1484,16 @@ describe("a client transport of someone else's", () => {
       { target: "node" },
     );
 
-    expect(provided).toStrictEqual([]);
+    assert.deepStrictEqual(provided, []);
   });
 
   it("says which module it could not find", async () => {
-    await expect(
+    await assert.rejects(
       inject({
         path: "/__webpack_hmr",
         transport: "ws",
         client: { transport: "./no-such-client.js" },
       }),
-    ).rejects.toThrow(
       /'hot\.client\.transport'.*'\.\/no-such-client\.js' could not be resolved/,
     );
   });
@@ -1460,7 +1501,7 @@ describe("a client transport of someone else's", () => {
   it("is accepted by the schema", () => {
     const client = schema.definitions.HotClient;
 
-    expect(client.properties.transport.anyOf).toStrictEqual([
+    assert.deepStrictEqual(client.properties.transport.anyOf, [
       { enum: ["sse", "ws"] },
       { type: "string", minLength: 1 },
     ]);
@@ -1471,11 +1512,11 @@ describe("a client transport of someone else's", () => {
 // pointing at this one it would ask for a protocol the endpoint does not
 // serve, and a page that never connects says nothing about why.
 describe("a client transport that disagrees with the endpoint", () => {
-  /** @type {EXPECTED_OBJECT[]} */
+  /** @type {Record<string, unknown>[]} */
   let compilers = [];
   /** @type {string[]} */
   let warnings = [];
-  /** @type {EXPECTED_OBJECT} */
+  /** @type {Record<string, unknown>} */
   const logger = {
     warn: (message) => warnings.push(message),
     log: () => {},
@@ -1491,7 +1532,7 @@ describe("a client transport that disagrees with the endpoint", () => {
   });
 
   /**
-   * @param {EXPECTED_OBJECT} client the `hot.client` option
+   * @param {Record<string, unknown>} client the `hot.client` option
    * @param {string=} transport the endpoint's transport
    * @returns {string[]} what was warned about
    */
@@ -1510,23 +1551,24 @@ describe("a client transport that disagrees with the endpoint", () => {
   }
 
   it("says so when there is no other endpoint to reach", () => {
-    expect(inject({ transport: "ws" }).join("\n")).toContain(
-      "will not connect",
+    assert.ok(
+      inject({ transport: "ws" }).join("\n").includes("will not connect"),
     );
   });
 
   it("says nothing when the client has an endpoint of its own", () => {
-    expect(
+    assert.deepStrictEqual(
       inject({ transport: "ws", url: "wss://dev.example.com/__hmr" }),
-    ).toStrictEqual([]);
+      [],
+    );
   });
 
   it("says nothing when the two agree", () => {
-    expect(inject({ transport: "sse" })).toStrictEqual([]);
+    assert.deepStrictEqual(inject({ transport: "sse" }), []);
   });
 
   it("says nothing when the client leaves the transport alone", () => {
-    expect(inject({ overlay: false })).toStrictEqual([]);
+    assert.deepStrictEqual(inject({ overlay: false }), []);
   });
 });
 
@@ -1568,10 +1610,10 @@ describe("node and the query take the same names", () => {
   it("reads something from the query at all", () => {
     // The extraction above is regex over source; if it ever stops matching it
     // would compare two empty lists and pass while saying nothing.
-    expect(readByClient.length).toBeGreaterThan(10);
+    assert.ok(readByClient.length > 10);
     // If the list extraction ever stops matching, the deprecated names would
     // silently drop out of the comparison.
-    expect(legacy).toHaveLength(6);
+    assert.strictEqual(legacy.length, 6);
   });
 
   // The names only the query has: `path`, which is what it called `url` first;
@@ -1581,12 +1623,14 @@ describe("node and the query take the same names", () => {
   const queryOnly = ["path", "token", ...legacy];
 
   it("is one set of names, with nothing on one side only", () => {
-    expect(
+    assert.deepStrictEqual(
       readByClient.filter((name) => !queryOnly.includes(name)).toSorted(),
-    ).toStrictEqual(takenInNode.toSorted());
-    expect(
+      takenInNode.toSorted(),
+    );
+    assert.deepStrictEqual(
       takenInNode.filter((name) => queryOnly.includes(name)),
-    ).toStrictEqual([]);
+      [],
+    );
   });
 
   // The third place, and the one that is easiest to forget: the typedef the
@@ -1607,6 +1651,6 @@ describe("node and the query take the same names", () => {
       ...typedef.matchAll(/@property \{(?:[^{}]|\{[^{}]*\})+\} ([A-Za-z]+)/g),
     ].map((found) => found[1]);
 
-    expect(declared.toSorted()).toStrictEqual(takenInNode.toSorted());
+    assert.deepStrictEqual(declared.toSorted(), takenInNode.toSorted());
   });
 });

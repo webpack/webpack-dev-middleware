@@ -1,7 +1,7 @@
 /**
  * @returns {boolean} whether the page is on its way out
  */
-export function isUnloading(): boolean;
+export declare function isUnloading(): boolean;
 /**
  * Reload the page. While it looks like the page is leaving, the reload is held
  * until that turns out to be wrong rather than performed or thrown away.
@@ -14,4 +14,6 @@ export default function reloadPage(): void;
  * not apply needs the page loaded again.
  * @param {() => boolean} shouldReload whether this page's client reloads when an update cannot be applied
  */
-export function listenForWorkerReloads(shouldReload: () => boolean): void;
+export declare function listenForWorkerReloads(
+  shouldReload: () => boolean,
+): void;

@@ -1,9 +1,10 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
 import collectConsole from "../helpers/console-collector";
 import { acceptedApp, closeE2e, waitForAppText } from "../helpers/e2e";
 import createHotApp from "../helpers/hot-app";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
 
 // Long enough for a build to finish and a reload to have happened, so a page
 // that is still showing the old code is one that was left alone rather than
@@ -74,7 +75,7 @@ describe("live reload (browser)", () => {
 
     // The marker is gone, so the new code arrived by loading the page again
     // rather than through an update.
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   it("leaves the page alone when live reload is off as well", async () => {
@@ -92,8 +93,8 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await settle();
 
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("ignores a value that is not one of the modes", async () => {
@@ -116,7 +117,7 @@ describe("live reload (browser)", () => {
     await waitForAppText(page, "v2");
 
     // Still there: nothing reloaded the page out from under it.
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("does not reload for a build that changed nothing", async () => {
@@ -138,7 +139,7 @@ describe("live reload (browser)", () => {
     });
     await settle();
 
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("lets one page opt out through its own url", async () => {
@@ -159,8 +160,8 @@ describe("live reload (browser)", () => {
     await settle();
 
     // Everything else still reloads; this tab asked not to.
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   // A page can ask for `hmr` where the project's own mode was one that leaves
@@ -181,7 +182,7 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   // `apply` is the only option a page's own url can set, which the README says
@@ -206,7 +207,7 @@ describe("live reload (browser)", () => {
 
     // Connected regardless of what the url asked for, so the build arrived —
     // and as a reload, which is what `apply` is set to.
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   // `?<prefix>-hot=false` and `?<prefix>-live-reload=false` are what a page's
@@ -228,7 +229,7 @@ describe("live reload (browser)", () => {
 
     // Not applied in place, which would have left the marker: the page was
     // reloaded, the half of `hmr` that stays.
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   it("turns the reload off for a page that asks", async () => {
@@ -247,8 +248,8 @@ describe("live reload (browser)", () => {
     await settle();
 
     // Every other page reloads in this mode; this one asked it not to.
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("does nothing for a page that turns both off", async () => {
@@ -267,8 +268,8 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await settle();
 
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("lets `apply` in the url win over the two it replaced", async () => {
@@ -288,7 +289,7 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   it("reads the parameter, not the text of the url", async () => {
@@ -312,7 +313,7 @@ describe("live reload (browser)", () => {
     await waitForAppText(page, "v2");
 
     // Neither turned anything off, so the page reloaded as it should.
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   it("reads a page url without writing a property named by it", async () => {
@@ -352,10 +353,13 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await settle();
 
-    expect(await page.evaluate(() => globalThis.probeWrites)).toEqual([]);
+    assert.deepStrictEqual(
+      await page.evaluate(() => globalThis.probeWrites),
+      [],
+    );
     // And the opt-out among them is still read.
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("matches a prefix with capitals in it", async () => {
@@ -373,8 +377,8 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await settle();
 
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("turns a page's hot updates into a reload through its own url", async () => {
@@ -390,7 +394,7 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
   });
 
   it("names those url parameters after whoever is serving", async () => {
@@ -408,8 +412,8 @@ describe("live reload (browser)", () => {
     app.edit(acceptedApp("v2"));
     await settle();
 
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("reloads the page when a file copied to the output changes", async () => {
@@ -435,8 +439,10 @@ describe("live reload (browser)", () => {
       timeout: 30000,
     });
 
-    expect(console_.messages.join("\n")).toContain(
-      '"notes.txt" changed. Reloading...',
+    assert.ok(
+      console_.messages
+        .join("\n")
+        .includes('"notes.txt" changed. Reloading...'),
     );
   });
 
@@ -474,8 +480,8 @@ describe("live reload (browser)", () => {
     await plantReloadMarker(page);
     await settle();
 
-    expect(await readReloadMarker(page)).toBe(true);
-    expect(loads - before).toBe(1);
+    assert.strictEqual(await readReloadMarker(page), true);
+    assert.strictEqual(loads - before, 1);
   });
 
   it("leaves the page alone for a copied file when `copied` is `false`", async () => {
@@ -497,8 +503,8 @@ describe("live reload (browser)", () => {
     await console_.waitFor("rebuilt in");
     await settle();
 
-    expect(await readReloadMarker(page)).toBe(true);
-    expect(console_.messages.join("\n")).not.toContain("changed. Reloading");
+    assert.strictEqual(await readReloadMarker(page), true);
+    assert.ok(!console_.messages.join("\n").includes("changed. Reloading"));
   });
 
   it("only says a copied file changed to a page that never reloads", async () => {
@@ -519,7 +525,7 @@ describe("live reload (browser)", () => {
     app.editFile("notes.txt", "v2");
     await console_.waitFor("which no update can apply");
 
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("reloads when the server asks, whatever the build settings say", async () => {
@@ -549,8 +555,10 @@ describe("live reload (browser)", () => {
       timeout: 30000,
     });
 
-    expect(console_.messages.join("\n")).toContain(
-      '"static/index.html" changed. Reloading...',
+    assert.ok(
+      console_.messages
+        .join("\n")
+        .includes('"static/index.html" changed. Reloading...'),
     );
   });
 });
@@ -582,10 +590,10 @@ describe("the deprecated browser options (browser)", () => {
     await waitForAppText(page, "v2");
 
     // Gone, so the page was loaded again rather than updated in place.
-    expect(await readReloadMarker(page)).toBeUndefined();
+    assert.strictEqual(await readReloadMarker(page), undefined);
     // webpack-dev-server's spelling, which this client never offered under
     // its own name, so there is nothing to warn about.
-    expect(console_.messages.join("\n")).not.toContain("deprecated");
+    assert.ok(!console_.messages.join("\n").includes("deprecated"));
   });
 
   it("takes `hot=false&liveReload=false` as asking for nothing", async () => {
@@ -603,8 +611,8 @@ describe("the deprecated browser options (browser)", () => {
     await settle();
 
     // Neither applied nor reloaded.
-    expect(await appText(page)).toBe("v1");
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await appText(page), "v1");
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("lets `apply` win when both spellings are given", async () => {
@@ -624,7 +632,7 @@ describe("the deprecated browser options (browser)", () => {
     await waitForAppText(page, "v2");
 
     // `apply: "hmr"` updated in place, so the marker survived.
-    expect(await readReloadMarker(page)).toBe(true);
+    assert.strictEqual(await readReloadMarker(page), true);
   });
 
   it("takes `autoConnect=false` as not connecting", async () => {
@@ -638,8 +646,8 @@ describe("the deprecated browser options (browser)", () => {
     await page.goto(app.url);
     await waitForAppText(page, "v1");
 
-    expect(console_.messages.join("\n")).not.toContain("connected");
-    expect(console_.messages.join("\n")).toContain("deprecated");
+    assert.ok(!console_.messages.join("\n").includes("connected"));
+    assert.ok(console_.messages.join("\n").includes("deprecated"));
   });
 
   it("says which deprecated names it found", async () => {
@@ -656,10 +664,10 @@ describe("the deprecated browser options (browser)", () => {
 
     const said = console_.messages.find((text) => text.includes("deprecated"));
 
-    expect(said).toContain("reload, timeout are deprecated");
+    assert.ok(said.includes("reload, timeout are deprecated"));
     // webpack-dev-server's spelling, read as it always was.
-    expect(said).not.toContain("reconnect");
-    expect(said).toContain("'apply' and 'connect'");
+    assert.ok(!said.includes("reconnect"));
+    assert.ok(said.includes("'apply' and 'connect'"));
   });
 
   it("reads webpack-dev-server's own spelling without a warning", async () => {
@@ -679,7 +687,7 @@ describe("the deprecated browser options (browser)", () => {
     app.edit(acceptedApp("v2"));
     await waitForAppText(page, "v2");
 
-    expect(await readReloadMarker(page)).toBe(true);
-    expect(console_.messages.join("\n")).not.toContain("deprecated");
+    assert.strictEqual(await readReloadMarker(page), true);
+    assert.ok(!console_.messages.join("\n").includes("deprecated"));
   });
 });

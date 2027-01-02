@@ -6,7 +6,7 @@
  * @param {string=} hash its hash
  * @returns {boolean | undefined} whether it is, or undefined when not yet known
  */
-export function isOwnBundle(
+export declare function isOwnBundle(
   name?: string | undefined,
   hash?: string | undefined,
 ): boolean | undefined;

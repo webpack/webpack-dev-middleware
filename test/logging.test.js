@@ -1,11 +1,10 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { describe, it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
-
-// Every test boots webpack from scratch in a child process; the first, cold
-// one can exceed the global 20s limit on a loaded machine.
-jest.setTimeout(60000);
 
 function extractErrorEntry(string) {
   const matches = string.match(/error:\s\D[^:||\n||\r]+/gim);
@@ -67,6 +66,45 @@ function stderrToSnapshot(stderr) {
 
 const runner = path.resolve(__dirname, "./helpers/runner.js");
 
+/**
+ * Runs `runner`.
+ * @param {string[]} args arguments
+ * @param {Record<string, string | boolean>} env environment variables
+ * @param {{ canFail?: boolean }=} options `canFail` accepts an unsuccessful exit
+ * @returns {{ proc: import("node:child_process").ChildProcess, result: Promise<{ stdout: string, stderr: string }> }} process, and what it printed once it exits
+ */
+function run(args, env, { canFail = false } = {}) {
+  const proc = spawn(process.execPath, [runner, ...args], {
+    env: { ...process.env, ...env },
+  });
+  const output = { stdout: "", stderr: "" };
+
+  for (const name of ["stdout", "stderr"]) {
+    proc[name].setEncoding("utf8");
+    proc[name].on("data", (chunk) => {
+      output[name] += chunk;
+    });
+  }
+
+  return {
+    proc,
+    result: new Promise((resolve, reject) => {
+      proc.on("error", reject);
+      proc.on("close", (code, signal) => {
+        if (code === 0 || canFail) {
+          resolve(output);
+        } else {
+          reject(
+            new Error(
+              `Exited with code ${code}, signal ${signal}\n${output.stderr}`,
+            ),
+          );
+        }
+      });
+    }),
+  };
+}
+
 const scenarios = [
   {
     name: "standalone",
@@ -78,1123 +116,1011 @@ const scenarios = [
   },
 ];
 
-let execa;
-
-describe.each(scenarios)("logging $name", ({ args }) => {
-  beforeAll(async () => {
-    ({ execa } = await import("execa"));
-  });
-
-  it("should logging on successfully build", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+for (const { name, args } of scenarios) {
+  describe(`logging ${name}`, () => {
+    it("should logging on successfully build", async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging on successfully build and respect colors", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-colors-true.config.js",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging on successfully build and respect colors #2", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-colors-false.config.js",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).not.toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging on successfully build when the 'stats' doesn't exist", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.no-stats.config.js",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build and respect the "stats" option from configuration with the "none" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-none.config.js",
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build and respect the "stats" option from configuration with the "minimal" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-minimal.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build and respect the "stats" option from configuration with the "verbose" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-verbose.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build and respect the "stats" option from configuration with the "true" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-true.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build and respect the "stats" option from configuration with the "false" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-false.config",
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build and respect the "stats" option from configuration with custom object value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.stats-object.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging on successfully build in multi-compiler mode", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.array.logging.config.js",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging on unsuccessful build", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.error.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging on unsuccessful build in multi-compiler", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.array.error.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging an warning", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.warning.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it("should logging warnings in multi-compiler mode", async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.array.warning.config",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging in multi-compiler and respect the "stats" option from configuration', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.array.one-error-one-warning-one-success",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging in multi-compiler and respect the "stats" option from configuration #2', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG:
-          "webpack.array.one-error-one-warning-one-success-with-names",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging in multi-compiler and respect the "stats" option from configuration #3', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.array.one-error-one-warning-one-no",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging in multi-compiler and respect the "stats" option from configuration #4', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.array.one-error-one-warning-one-object",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging in multi-compiler and respect the "stats" option from configuration #5', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
-        WEBPACK_CONFIG: "webpack.array.dev-server-false-logging",
-        FORCE_COLOR: true,
-      },
-    });
-
-    let data = "";
-
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
-
-      if (/compiled-for-tests/gi.test(data)) {
-        proc.stdin.write("|exit|");
-      }
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging an error in "watch" method', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      reject: false,
-      env: {
-        WEBPACK_BREAK_WATCH: true,
-      },
-    });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const result = await proc;
-
-    expect(stderrToSnapshot(result.stderr)).toMatchSnapshot("stderr");
-  });
-
-  if (os.platform() !== "win32") {
-    it('should logging an error from the fs error when the "writeToDisk" option is "true"', async () => {
-      const outputDir = path.resolve(
-        __dirname,
-        "./outputs/write-to-disk-mkdir-error",
-      );
-
-      fs.mkdirSync(outputDir, { recursive: true });
-      fs.chmodSync(outputDir, 0o400);
-
-      const proc = execa(runner, args, {
-        all: true,
-        reject: false,
-        stdio: "pipe",
-        env: {
-          WEBPACK_CONFIG: "webpack.simple.config",
-          WCF_output_filename: "bundle.js",
-          WCF_output_path: outputDir,
-          WCF_infrastructureLogging_level: "log",
-          WMC_writeToDisk: true,
-        },
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
       });
 
       proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
       });
 
-      const { all } = await proc;
+      const { stdout, stderr } = await result;
 
-      expect(extractErrorEntry(all)).toMatch("Error: EACCES");
-
-      fs.chmodSync(outputDir, 0o700);
-      fs.rmSync(outputDir, { recursive: true, force: true });
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
-  }
 
-  it('should logging on successfully build using the "stats" option for middleware with the "true" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it("should logging on successfully build and respect colors", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-colors-true.config.js",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it("should logging on successfully build and respect colors #2", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-colors-false.config.js",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(!stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it("should logging on successfully build when the 'stats' doesn't exist", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.no-stats.config.js",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging on successfully build and respect the "stats" option from configuration with the "none" value', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-none.config.js",
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging on successfully build and respect the "stats" option from configuration with the "minimal" value', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-minimal.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging on successfully build and respect the "stats" option from configuration with the "verbose" value', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-verbose.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging on successfully build and respect the "stats" option from configuration with the "true" value', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-true.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging on successfully build and respect the "stats" option from configuration with the "false" value', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-false.config",
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging on successfully build and respect the "stats" option from configuration with custom object value', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.stats-object.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it("should logging on successfully build in multi-compiler mode", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.array.logging.config.js",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it("should logging on unsuccessful build", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.error.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it("should logging on unsuccessful build in multi-compiler", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.array.error.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it("should logging an warning", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.warning.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it("should logging warnings in multi-compiler mode", async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.array.warning.config",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging in multi-compiler and respect the "stats" option from configuration', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.array.one-error-one-warning-one-success",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging in multi-compiler and respect the "stats" option from configuration #2', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG:
+          "webpack.array.one-error-one-warning-one-success-with-names",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging in multi-compiler and respect the "stats" option from configuration #3', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.array.one-error-one-warning-one-no",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging in multi-compiler and respect the "stats" option from configuration #4', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.array.one-error-one-warning-one-object",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging in multi-compiler and respect the "stats" option from configuration #5', async (t) => {
+      const { proc, result } = run(args, {
+        WEBPACK_CONFIG: "webpack.array.dev-server-false-logging",
+        FORCE_COLOR: true,
+      });
+
+      let data = "";
+
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
+
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    it('should logging an error in "watch" method', async (t) => {
+      const { proc, result } = run(
+        args,
+        { WEBPACK_BREAK_WATCH: true },
+        { canFail: true },
+      );
+
+      proc.stderr.on("data", () => {
+        proc.stdin.write("|exit|");
+      });
+
+      const { stderr } = await result;
+
+      t.assert.snapshot(stderrToSnapshot(stderr));
+    });
+
+    if (os.platform() !== "win32") {
+      it('should logging an error from the fs error when the "writeToDisk" option is "true"', async () => {
+        const outputDir = path.resolve(
+          __dirname,
+          "./outputs/write-to-disk-mkdir-error",
+        );
+
+        fs.mkdirSync(outputDir, { recursive: true });
+        fs.chmodSync(outputDir, 0o400);
+
+        const { proc, result } = run(
+          args,
+          {
+            WEBPACK_CONFIG: "webpack.simple.config",
+            WCF_output_filename: "bundle.js",
+            WCF_output_path: outputDir,
+            WCF_infrastructureLogging_level: "log",
+            WMC_writeToDisk: true,
+          },
+          { canFail: true },
+        );
+
+        proc.stderr.on("data", () => {
+          proc.stdin.write("|exit|");
+        });
+
+        const { stdout, stderr } = await result;
+
+        assert.ok(extractErrorEntry(stdout + stderr).includes("Error: EACCES"));
+
+        fs.chmodSync(outputDir, 0o700);
+        fs.rmSync(outputDir, { recursive: true, force: true });
+      });
+    }
+
+    it('should logging on successfully build using the "stats" option for middleware with the "true" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WMC_stats: true,
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build using the "stats" option for middleware with the "false" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build using the "stats" option for middleware with the "false" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WMC_stats: false,
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build using the "stats" option for middleware with the "none" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build using the "stats" option for middleware with the "none" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WMC_stats: "none",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build using the "stats" option for middleware with the "normal" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build using the "stats" option for middleware with the "normal" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WMC_stats: "normal",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build using the "stats" option for middleware with the "verbose" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build using the "stats" option for middleware with the "verbose" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WMC_stats: "verbose",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build using the "stats" option for middleware with object value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build using the "stats" option for middleware with object value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WEBPACK_DEV_MIDDLEWARE_STATS: "object",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build using the "stats" option for middleware with the object value and colors', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build using the "stats" option for middleware with the object value and colors', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WEBPACK_DEV_MIDDLEWARE_STATS: "object_colors_true",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build using the "stats" option for middleware with object value and no colors', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build using the "stats" option for middleware with object value and no colors', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         WEBPACK_DEV_MIDDLEWARE_STATS: "object_colors_false",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(!stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).not.toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully multi-compiler build using the "stats" option for middleware with the "true" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.array.logging.config.js",
         WMC_stats: true,
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully multi-compiler build using the "stats" option for middleware with the "false" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.array.logging.config.js",
         WMC_stats: false,
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully multi-compiler build using the "stats" option for middleware with the "normal" value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.array.logging.config.js",
         WMC_stats: "normal",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully multi-compiler build using the "stats" option for middleware with the object value', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully multi-compiler build using the "stats" option for middleware with the object value', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.array.logging.config.js",
         WEBPACK_DEV_MIDDLEWARE_STATS: "object",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully multi-compiler build using the "stats" option for middleware with object value and colors', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.array.logging.config.js",
         WEBPACK_DEV_MIDDLEWARE_STATS: "object_colors_true",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully multi-compiler build using the "stats" option for middleware with object value and no colors', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.array.logging.config.js",
         WEBPACK_DEV_MIDDLEWARE_STATS: "object_colors_false",
         FORCE_COLOR: true,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(!stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
 
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).not.toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
-  });
-
-  it('should logging on successfully build and respect the "NO_COLOR" env', async () => {
-    const proc = execa(runner, args, {
-      stdio: "pipe",
-      env: {
+    it('should logging on successfully build and respect the "NO_COLOR" env', async (t) => {
+      const { proc, result } = run(args, {
         WEBPACK_CONFIG: "webpack.config",
         NO_COLOR: true,
         NODE_NO_WARNINGS: 1,
-      },
-    });
+      });
 
-    let data = "";
+      let data = "";
 
-    proc.stdout.on("data", (chunk) => {
-      data += chunk.toString();
+      proc.stdout.on("data", (chunk) => {
+        data += chunk.toString();
 
-      if (/compiled-for-tests/gi.test(data)) {
+        if (/compiled-for-tests/gi.test(data)) {
+          proc.stdin.write("|exit|");
+        }
+      });
+
+      proc.stderr.on("data", () => {
         proc.stdin.write("|exit|");
-      }
+      });
+
+      const { stdout, stderr } = await result;
+
+      assert.ok(!stdout.includes("\u001B[1m"));
+      t.assert.snapshot(stdoutToSnapshot(stdout));
+      t.assert.snapshot(stderrToSnapshot(stderr));
     });
-
-    proc.stderr.on("data", () => {
-      proc.stdin.write("|exit|");
-    });
-
-    const { stdout, stderr } = await proc;
-
-    expect(stdout).not.toContain("\u001B[1m");
-    expect(stdoutToSnapshot(stdout)).toMatchSnapshot("stdout");
-    expect(stderrToSnapshot(stderr)).toMatchSnapshot("stderr");
   });
-});
+}

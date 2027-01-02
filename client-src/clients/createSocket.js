@@ -18,11 +18,8 @@ import { log } from "../utils/log.js";
  */
 
 /**
- * @typedef {new (url: string, options?: EXPECTED_ANY) => CommunicationClient} CommunicationClientConstructor
+ * @typedef {new (url: string, options?: { timeout?: number }) => CommunicationClient} CommunicationClientConstructor
  */
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 /**
  * @typedef {object} SocketOptions
@@ -30,7 +27,7 @@ import { log } from "../utils/log.js";
  * @property {((attempt: number) => number)=} retryDelay how long to wait before the attempt, in milliseconds
  * @property {boolean=} logRetries say so before each attempt, which only a bounded number of them can afford to do
  * @property {(() => void)=} onDisconnect called once per outage — on the first drop, whether or not that connection ever opened
- * @property {EXPECTED_ANY=} clientOptions passed to the client's constructor
+ * @property {{ timeout?: number }=} clientOptions passed to the client's constructor
  */
 
 /**

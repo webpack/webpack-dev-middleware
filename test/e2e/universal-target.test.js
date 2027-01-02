@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { afterEach, describe, it } from "node:test";
 
 import express from "express";
 import webpack from "webpack";
@@ -8,11 +10,6 @@ import webpack from "webpack";
 import middleware from "../../src";
 import { closeE2e, waitForAppText } from "../helpers/e2e";
 import runBrowser from "../helpers/run-browser";
-
-jest.setTimeout(400000);
-
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
 
 /**
  * An app that runs anywhere: it renders only where there is a page.
@@ -33,8 +30,8 @@ if (import.meta.webpackHot) {
 /**
  * A universal build is an ES module, so the page loads it as one.
  * @param {string | string[]} target webpack target
- * @param {EXPECTED_ANY} hot `hot` option
- * @returns {Promise<EXPECTED_ANY>} the running app
+ * @param {import("../../src/hot").HotOptions} hot `hot` option
+ * @returns {Promise<Record<string, unknown>>} the running app
  */
 async function serve(target, hot) {
   const dir = fs.mkdtempSync(
@@ -103,7 +100,7 @@ async function serve(target, hot) {
 // runs in Node: the client the bundle carries for a page works there as it
 // does in a `web` build.
 describe("a universal build (browser)", () => {
-  /** @type {[string, EXPECTED_ANY, string][]} */
+  /** @type {[string, Record<string, unknown>, string][]} */
   const clients = [
     [
       "the client over Server-Sent Events",
@@ -129,9 +126,8 @@ describe("a universal build (browser)", () => {
     ({ browser, app: served } = await closeE2e(browser, served));
   });
 
-  it.each(cases)(
-    "updates the page and shows the overlay with %s, built for %j",
-    async (_title, target, hot, overlayId) => {
+  for (const [title, target, hot, overlayId] of cases) {
+    it(`updates the page and shows the overlay with ${title}, built for ${JSON.stringify(target)}`, async () => {
       served = await serve(target, hot);
       ({ page, browser } = await runBrowser());
 
@@ -152,7 +148,10 @@ describe("a universal build (browser)", () => {
       served.edit(universalApp("v2"));
       await waitForAppText(page, "v2");
 
-      expect(await page.evaluate(() => globalThis.notReloaded)).toBe(true);
+      assert.strictEqual(
+        await page.evaluate(() => globalThis.notReloaded),
+        true,
+      );
 
       served.edit("export const broken = ;");
       await page.waitForSelector(`#${overlayId}`, { timeout: 30000 });
@@ -165,7 +164,7 @@ describe("a universal build (browser)", () => {
         overlayId,
       );
 
-      expect(pageErrors).toEqual([]);
-    },
-  );
+      assert.deepStrictEqual(pageErrors, []);
+    });
+  }
 });

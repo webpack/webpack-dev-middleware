@@ -1,3 +1,8 @@
+/** @typedef {import("./createSocket.js").CommunicationClient} CommunicationClient */
+/** @typedef {import("./createSocket.js").ClientHandler} ClientHandler */
+export type CommunicationClient =
+  import("./createSocket.js").CommunicationClient;
+export type ClientHandler = import("./createSocket.js").ClientHandler;
 /**
  * Server-Sent Events. A connection can die without the browser firing `error`
  * — a proxy that stops forwarding, a laptop that slept — so this one watches
@@ -9,6 +14,17 @@
  * @implements {CommunicationClient}
  */
 export default class EventSourceClient implements CommunicationClient {
+  timeout: number;
+  /** @type {ClientHandler | undefined} */
+  openHandler: ClientHandler | undefined;
+  /** @type {ClientHandler | undefined} */
+  closeHandler: ClientHandler | undefined;
+  /** @type {ClientHandler | undefined} */
+  messageHandler: ClientHandler | undefined;
+  closed: boolean;
+  lastActivity: number;
+  client: EventSource;
+  timer: number;
   /**
    * @param {string} url url to connect to
    * @param {{ timeout?: number }=} options how long silence is tolerated
@@ -21,17 +37,6 @@ export default class EventSourceClient implements CommunicationClient {
         }
       | undefined,
   );
-  timeout: number;
-  /** @type {ClientHandler | undefined} */
-  openHandler: ClientHandler | undefined;
-  /** @type {ClientHandler | undefined} */
-  closeHandler: ClientHandler | undefined;
-  /** @type {ClientHandler | undefined} */
-  messageHandler: ClientHandler | undefined;
-  closed: boolean;
-  lastActivity: number;
-  client: EventSource;
-  timer: number;
   /**
    * End this connection and report it, once.
    */
@@ -53,6 +58,3 @@ export default class EventSourceClient implements CommunicationClient {
    */
   close(): void;
 }
-export type CommunicationClient =
-  import("./createSocket.js").CommunicationClient;
-export type ClientHandler = import("./createSocket.js").ClientHandler;

@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { Volume, createFsFromVolume } from "memfs";
 import webpack from "webpack";
@@ -10,9 +12,6 @@ import { injectHotClient } from "../src/utils";
 import RuntimeEntryPluginStandIn from "./helpers/runtime-entry-plugin";
 import webpackSince from "./helpers/webpack-since";
 
-// eslint-disable-next-line jsdoc/reject-any-type
-/** @typedef {any} EXPECTED_ANY */
-
 const CLIENT = path.resolve(__dirname, "../client/index.js");
 
 const HOT = { path: "/__webpack_hmr", transport: "sse" };
@@ -21,7 +20,7 @@ const HOT = { path: "/__webpack_hmr", transport: "sse" };
 // with no script of its own a script running it.
 const hasRuntimeEntryPlugin = Boolean(webpack.RuntimeEntryPlugin);
 
-/** @type {EXPECTED_ANY} */
+/** @type {Record<string, unknown>} */
 const logger = { warn: () => {}, log: () => {} };
 
 const FILES = {
@@ -71,7 +70,7 @@ const ASSET_RULES = [
 // asset or a script, alone or depending on one another. Each runs twice, with
 // the client and with `HotModuleReplacementPlugin` alone, so whatever the
 // client changes beyond itself shows up as a difference.
-/** @type {[string, EXPECTED_ANY, { runtimeOnlyWithClient?: boolean, scriptOnlyWithClient?: boolean, withoutRuntime?: string[] }?][]} */
+/** @type {[string, Record<string, unknown>, { runtimeOnlyWithClient?: boolean, scriptOnlyWithClient?: boolean, withoutRuntime?: string[] }?][]} */
 const SCENARIOS = [
   ["a script", { entry: "./a.js" }],
   ["scripts", { entry: { a: "./a.js", b: "./b.js" } }],
@@ -221,7 +220,7 @@ const SCENARIOS = [
       entry: { style: "./style.css" },
       plugins: [
         {
-          apply(/** @type {EXPECTED_ANY} */ compiler) {
+          apply(/** @type {import("webpack").Compiler} */ compiler) {
             new webpack.EntryPlugin(compiler.context, "./a.js", {
               name: undefined,
             }).apply(compiler);
@@ -294,8 +293,8 @@ const SCENARIOS = [
 ];
 
 /**
- * @param {EXPECTED_ANY} compilation compilation
- * @param {EXPECTED_ANY} chunk chunk
+ * @param {import("webpack").Compilation} compilation compilation
+ * @param {import("webpack").Chunk} chunk chunk
  * @returns {boolean} true when the chunk holds the client
  */
 function hasClient(compilation, chunk) {
@@ -309,8 +308,8 @@ function hasClient(compilation, chunk) {
 }
 
 /**
- * @param {EXPECTED_ANY} compilation compilation
- * @param {EXPECTED_ANY} chunk chunk
+ * @param {import("webpack").Compilation} compilation compilation
+ * @param {import("webpack").Chunk} chunk chunk
  * @returns {boolean} true when the chunk's runtime can apply a hot update
  */
 function hasHotRuntime(compilation, chunk) {
@@ -326,7 +325,7 @@ function hasHotRuntime(compilation, chunk) {
 }
 
 /**
- * @param {EXPECTED_ANY} chunk chunk
+ * @param {import("webpack").Chunk} chunk chunk
  * @returns {boolean} true when the chunk emits a script
  */
 function emitsScript(chunk) {
@@ -339,13 +338,13 @@ function emitsScript(chunk) {
 /**
  * The chunks a page runs: every chunk an entry point depends on loads first,
  * so its own and those of the entry points it depends on.
- * @param {EXPECTED_ANY} entrypoint entry point
- * @returns {Set<EXPECTED_ANY>} its chunks and its parents'
+ * @param {Record<string, unknown>} entrypoint entry point
+ * @returns {Set<Record<string, unknown>>} its chunks and its parents'
  */
 function loadedChunks(entrypoint) {
-  /** @type {Set<EXPECTED_ANY>} */
+  /** @type {Set<Record<string, unknown>>} */
   const chunks = new Set();
-  /** @type {Set<EXPECTED_ANY>} */
+  /** @type {Set<Record<string, unknown>>} */
   const seen = new Set();
   const queue = [entrypoint];
 
@@ -371,13 +370,13 @@ function loadedChunks(entrypoint) {
 /**
  * What a browser would get from a build: for each emitted page, the scripts it
  * loads; for each entry point that emits a script, the chunks that run with it.
- * @param {EXPECTED_ANY} compilation compilation
- * @param {EXPECTED_ANY} outputFileSystem where the build was written
+ * @param {import("webpack").Compilation} compilation compilation
+ * @param {Record<string, unknown>} outputFileSystem where the build was written
  * @param {string} outputPath output directory
  * @returns {{ pages: Record<string, { scripts: number, clients: number, hot: boolean }>, entrypoints: Record<string, { scripts: boolean, clients: number, ownClients: number, hot: boolean, runtime: boolean }> }} the clients each one runs
  */
 function inspect(compilation, outputFileSystem, outputPath) {
-  /** @type {Map<string, EXPECTED_ANY>} */
+  /** @type {Map<string, Record<string, unknown>>} */
   const chunkByFile = new Map();
 
   for (const chunk of compilation.chunks) {
@@ -416,15 +415,17 @@ function inspect(compilation, outputFileSystem, outputPath) {
     // chunk emits holds the runtime of entry points depending on it.
     const isPage = compilation.entries
       .get(name)
-      .dependencies.some((/** @type {EXPECTED_ANY} */ dependency) => {
-        const module = compilation.moduleGraph.getModule(dependency);
+      .dependencies.some(
+        (/** @type {import("webpack").Dependency} */ dependency) => {
+          const module = compilation.moduleGraph.getModule(dependency);
 
-        return (
-          Boolean(module) &&
-          typeof module.type === "string" &&
-          module.type.startsWith("html")
-        );
-      });
+          return (
+            Boolean(module) &&
+            typeof module.type === "string" &&
+            module.type.startsWith("html")
+          );
+        },
+      );
 
     if (isPage) {
       continue;
@@ -487,9 +488,9 @@ describe("adding the client to each kind of entry point", () => {
   });
 
   /**
-   * @param {EXPECTED_ANY} config webpack configuration
-   * @param {{ client?: boolean, hot?: EXPECTED_ANY, log?: EXPECTED_ANY, legacy?: boolean, standIn?: boolean }=} options with the client injected, or `HotModuleReplacementPlugin` alone; `legacy` as webpack before `RuntimeEntryPlugin`; `standIn` with a stand-in for it
-   * @returns {EXPECTED_ANY} a compiler writing to memory
+   * @param {import("webpack").Configuration} config webpack configuration
+   * @param {{ client?: boolean, hot?: Record<string, unknown>, log?: Record<string, unknown>, legacy?: boolean, standIn?: boolean }=} options with the client injected, or `HotModuleReplacementPlugin` alone; `legacy` as webpack before `RuntimeEntryPlugin`; `standIn` with a stand-in for it
+   * @returns {import("webpack").Compiler} a compiler writing to memory
    */
   function create(
     config,
@@ -544,8 +545,8 @@ describe("adding the client to each kind of entry point", () => {
   }
 
   /**
-   * @param {EXPECTED_ANY} compiler compiler
-   * @returns {Promise<EXPECTED_ANY>} the compilation built
+   * @param {import("webpack").Compiler} compiler compiler
+   * @returns {Promise<import("webpack").Compilation>} the compilation built
    */
   function build(compiler) {
     return new Promise((resolve, reject) => {
@@ -565,8 +566,8 @@ describe("adding the client to each kind of entry point", () => {
    * Every page that loads a script, and every entry point that emits one,
    * runs exactly one client and a runtime that applies its updates; anything
    * that loads no script has none.
-   * @param {EXPECTED_ANY} compiler the compiler that built it
-   * @param {EXPECTED_ANY} compilation compilation
+   * @param {import("webpack").Compiler} compiler the compiler that built it
+   * @param {import("webpack").Compilation} compilation compilation
    * @param {string[]=} withoutRuntime entry points webpack emits no runtime for
    */
   function expectOneClientWhereScriptsRun(
@@ -587,7 +588,7 @@ describe("adding the client to each kind of entry point", () => {
           : // Its chunks hold a runtime it never emits, as a script would.
             { scripts: 0, clients: 0, hot: page.hot };
 
-      expect({ file, ...page }).toStrictEqual({ file, ...expected });
+      assert.deepStrictEqual({ file, ...page }, { file, ...expected });
     }
 
     for (const [name, entrypoint] of Object.entries(entrypoints)) {
@@ -609,126 +610,139 @@ describe("adding the client to each kind of entry point", () => {
             runtime: entrypoint.runtime,
           };
 
-      expect({ name, ...entrypoint }).toStrictEqual({ name, ...expected });
+      assert.deepStrictEqual({ name, ...entrypoint }, { name, ...expected });
     }
   }
 
-  describe.each(SCENARIOS)("%s", (_title, config, known = {}) => {
-    it("builds without an error or a warning", async () => {
-      const compilation = await build(create(config));
+  for (const [title, config, known = {}] of SCENARIOS) {
+    describe(`${title}`, () => {
+      it("builds without an error or a warning", async () => {
+        const compilation = await build(create(config));
 
-      expect(compilation.errors).toStrictEqual([]);
-      expect(compilation.warnings).toStrictEqual([]);
+        assert.deepStrictEqual(compilation.errors, []);
+        assert.deepStrictEqual(compilation.warnings, []);
+      });
+
+      // eslint-disable-next-line node-test/require-assertion -- the helper asserts
+      it("runs one client wherever a script runs, and none elsewhere", async () => {
+        const compiler = create(config);
+        const compilation = await build(compiler);
+
+        expectOneClientWhereScriptsRun(
+          compiler,
+          compilation,
+          known.withoutRuntime,
+        );
+      });
     });
-
-    it("runs one client wherever a script runs, and none elsewhere", async () => {
-      const compiler = create(config);
-      const compilation = await build(compiler);
-
-      expectOneClientWhereScriptsRun(
-        compiler,
-        compilation,
-        known.withoutRuntime,
-      );
-    });
-  });
+  }
 
   // Webpack before 5.106 has neither method: hiding them from each module
   // while the client is added emulates it.
-  describe.each(
-    SCENARIOS.filter(([title]) => / (shared|remote) module$/.test(title)),
-  )("%s, without basic or fresh source types", (_title, config) => {
-    it("runs one client wherever a script runs, and none elsewhere", async () => {
-      const methods = ["getSourceBasicTypes", "getReferencedSourceTypes"];
-      const hideTypes = {
-        apply(/** @type {EXPECTED_ANY} */ compiler) {
-          compiler.hooks.thisCompilation.tap(
-            "test",
-            (/** @type {EXPECTED_ANY} */ compilation) => {
-              compilation.hooks.succeedModule.tap(
-                "test",
-                (/** @type {EXPECTED_ANY} */ module) => {
-                  for (const method of methods) module[method] = undefined;
-                },
-              );
-            },
-          );
-          compiler.hooks.finishMake.tap(
-            { name: "test", stage: 1000 },
-            (/** @type {EXPECTED_ANY} */ compilation) => {
-              for (const module of compilation.modules) {
-                for (const method of methods) delete module[method];
-              }
-            },
-          );
-        },
-      };
-      // Such a webpack has no `RuntimeEntryPlugin` either.
-      const compiler = create(
-        { ...config, plugins: [...config.plugins, hideTypes] },
-        { legacy: true },
-      );
-      const compilation = await build(compiler);
+  const sharedOrRemote = SCENARIOS.filter(([title]) =>
+    / (shared|remote) module$/.test(title),
+  );
 
-      expect(compilation.errors).toStrictEqual([]);
-      expectOneClientWhereScriptsRun(compiler, compilation);
+  for (const [title, config] of sharedOrRemote) {
+    describe(`${title}, without basic or fresh source types`, () => {
+      it("runs one client wherever a script runs, and none elsewhere", async () => {
+        const methods = ["getSourceBasicTypes", "getReferencedSourceTypes"];
+        const hideTypes = {
+          apply(/** @type {import("webpack").Compiler} */ compiler) {
+            compiler.hooks.thisCompilation.tap(
+              "test",
+              (/** @type {import("webpack").Compilation} */ compilation) => {
+                compilation.hooks.succeedModule.tap(
+                  "test",
+                  (/** @type {import("webpack").Module} */ module) => {
+                    for (const method of methods) module[method] = undefined;
+                  },
+                );
+              },
+            );
+            compiler.hooks.finishMake.tap(
+              { name: "test", stage: 1000 },
+              (/** @type {import("webpack").Compilation} */ compilation) => {
+                for (const module of compilation.modules) {
+                  for (const method of methods) delete module[method];
+                }
+              },
+            );
+          },
+        };
+        // Such a webpack has no `RuntimeEntryPlugin` either.
+        const compiler = create(
+          { ...config, plugins: [...config.plugins, hideTypes] },
+          { legacy: true },
+        );
+        const compilation = await build(compiler);
+
+        assert.deepStrictEqual(compilation.errors, []);
+        expectOneClientWhereScriptsRun(compiler, compilation);
+      });
     });
-  });
+  }
 
   // Without the one whose runtime webpack alone does not emit.
-  describe.each(
-    SCENARIOS.filter(
-      ([, , known = {}]) =>
-        !known.runtimeOnlyWithClient && !known.scriptOnlyWithClient,
-    ),
-  )("%s", (_title, config) => {
-    it("emits no file the build would not emit without the client", async () => {
-      const withClient = await build(create(config));
-      const without = await build(create(config, { client: false }));
+  const emittedWithoutClient = SCENARIOS.filter(
+    ([, , known = {}]) =>
+      !known.runtimeOnlyWithClient && !known.scriptOnlyWithClient,
+  );
 
-      // By extension, not by name: a chunk split out of shared modules is
-      // named after them, and the client is one of them.
-      expect(byExtension(Object.keys(withClient.assets))).toStrictEqual(
-        byExtension(Object.keys(without.assets)),
-      );
+  for (const [title, config] of emittedWithoutClient) {
+    describe(`${title}`, () => {
+      it("emits no file the build would not emit without the client", async () => {
+        const withClient = await build(create(config));
+        const without = await build(create(config, { client: false }));
+
+        // By extension, not by name: a chunk split out of shared modules is
+        // named after them, and the client is one of them.
+        assert.deepStrictEqual(
+          byExtension(Object.keys(withClient.assets)),
+          byExtension(Object.keys(without.assets)),
+        );
+      });
     });
-  });
+  }
 
   (hasRuntimeEntryPlugin ? describe : describe.skip)(
     "a page with no script of its own",
     () => {
-      it.each([
+      for (const [title, page] of [
         ["of markup only", "markup.html"],
         ["linking only a stylesheet", "style-only.html"],
-      ])("gets a script running the client, %s", async (_title, page) => {
-        const compiler = create({ entry: { main: `./${page}` } });
-        const compilation = await build(compiler);
-        const read = (/** @type {string} */ file) =>
-          compiler.outputFileSystem
-            .readFileSync(path.join(context, "dist", file))
-            .toString();
-        const html = read(page);
-        const scripts = [
-          ...html.matchAll(/<script\b[^>]*\bsrc="?([^"\s>]+)/g),
-        ].map(([, src]) => src);
+      ]) {
+        it(`gets a script running the client, ${title}`, async () => {
+          const compiler = create({ entry: { main: `./${page}` } });
+          const compilation = await build(compiler);
+          const read = (/** @type {string} */ file) =>
+            compiler.outputFileSystem
+              .readFileSync(path.join(context, "dist", file))
+              .toString();
+          const html = read(page);
+          const scripts = [
+            ...html.matchAll(/<script\b[^>]*\bsrc="?([^"\s>]+)/g),
+          ].map(([, src]) => src);
 
-        expect(compilation.errors).toStrictEqual([]);
-        expect(scripts).toHaveLength(1);
-        // The chunk that script is, holding the client.
-        const chunk = [...compilation.chunks].find((item) =>
-          item.files.has(scripts[0]),
-        );
-        const modules = compilation.chunkGraph.getChunkModules(chunk);
+          assert.deepStrictEqual(compilation.errors, []);
+          assert.strictEqual(scripts.length, 1);
+          // The chunk that script is, holding the client.
+          const chunk = [...compilation.chunks].find((item) =>
+            item.files.has(scripts[0]),
+          );
+          const modules = compilation.chunkGraph.getChunkModules(chunk);
 
-        expect(
-          modules.some(
-            (module) =>
-              typeof module.resource === "string" &&
-              module.resource.split("?", 1)[0] === CLIENT,
-          ),
-        ).toBe(true);
-        expectOneClientWhereScriptsRun(compiler, compilation);
-      });
+          assert.strictEqual(
+            modules.some(
+              (module) =>
+                typeof module.resource === "string" &&
+                module.resource.split("?", 1)[0] === CLIENT,
+            ),
+            true,
+          );
+          expectOneClientWhereScriptsRun(compiler, compilation);
+        });
+      }
 
       it("gets none when 'hot.entries' leaves it out", async () => {
         const compiler = create(
@@ -740,8 +754,8 @@ describe("adding the client to each kind of entry point", () => {
           .readFileSync(path.join(context, "dist", "markup.html"))
           .toString();
 
-        expect(compilation.errors).toStrictEqual([]);
-        expect(html).not.toMatch(/<script/);
+        assert.deepStrictEqual(compilation.errors, []);
+        assert.doesNotMatch(html, /<script/);
       });
     },
   );
@@ -753,8 +767,8 @@ describe("adding the client to each kind of entry point", () => {
     );
     const compilation = await build(compiler);
 
-    expect(compilation.errors).toStrictEqual([]);
-    expect(compilation.getAsset("style.js")).toBeUndefined();
+    assert.deepStrictEqual(compilation.errors, []);
+    assert.strictEqual(compilation.getAsset("style.js"), undefined);
     expectOneClientWhereScriptsRun(compiler, compilation);
   });
 
@@ -779,8 +793,8 @@ describe("adding the client to each kind of entry point", () => {
           module.resource.split("?", 1)[0] === CLIENT,
       );
 
-    expect(compilation.errors).toStrictEqual([]);
-    expect(clients).toHaveLength(1);
+    assert.deepStrictEqual(compilation.errors, []);
+    assert.strictEqual(clients.length, 1);
   });
 
   it("says a token went to no client when only a stylesheet sits beside a client every entry point gets", async () => {
@@ -800,18 +814,18 @@ describe("adding the client to each kind of entry point", () => {
     );
     const compilation = await build(compiler);
 
-    expect(compilation.errors).toStrictEqual([]);
-    expect(
-      warnings.filter((message) => message.includes("'hot.token'")),
-    ).toHaveLength(1);
+    assert.deepStrictEqual(compilation.errors, []);
+    assert.strictEqual(
+      warnings.filter((message) => message.includes("'hot.token'")).length,
+      1,
+    );
   });
 
-  it.each([
+  for (const [title, entry, count] of [
     ["says", { app: [CLIENT, "./a.js"] }, 1],
     ["says nothing", { app: "./a.js" }, 0],
-  ])(
-    "%s a token went to no client when every entry point already had one",
-    async (_title, entry, count) => {
+  ]) {
+    it(`${title} a token went to no client when every entry point already had one`, async () => {
       /** @type {string[]} */
       const warnings = [];
       const compiler = create(
@@ -823,12 +837,13 @@ describe("adding the client to each kind of entry point", () => {
       );
       const compilation = await build(compiler);
 
-      expect(compilation.errors).toStrictEqual([]);
-      expect(
-        warnings.filter((message) => message.includes("'hot.token'")),
-      ).toHaveLength(count);
-    },
-  );
+      assert.deepStrictEqual(compilation.errors, []);
+      assert.strictEqual(
+        warnings.filter((message) => message.includes("'hot.token'")).length,
+        count,
+      );
+    });
+  }
 
   // No client is left without the token: none was meant to be there.
   it("says nothing about a token when only stylesheets and assets are built", async () => {
@@ -843,8 +858,8 @@ describe("adding the client to each kind of entry point", () => {
     );
     const compilation = await build(compiler);
 
-    expect(compilation.errors).toStrictEqual([]);
-    expect(warnings).toStrictEqual([]);
+    assert.deepStrictEqual(compilation.errors, []);
+    assert.deepStrictEqual(warnings, []);
   });
 
   it("gives a stylesheet a script depending on holds the runtime its script", async () => {
@@ -859,16 +874,17 @@ describe("adding the client to each kind of entry point", () => {
 
     // The runtime both share is in the stylesheet's chunk, which webpack
     // emits a script for, with the client or without it.
-    expect(withClient.errors).toStrictEqual([]);
-    expect(withClient.entrypoints.get("app").getRuntimeChunk().name).toBe(
+    assert.deepStrictEqual(withClient.errors, []);
+    assert.strictEqual(
+      withClient.entrypoints.get("app").getRuntimeChunk().name,
       "style",
     );
-    expect(Object.keys(withClient.assets).toSorted()).toStrictEqual([
+    assert.deepStrictEqual(Object.keys(withClient.assets).toSorted(), [
       "app.js",
       "style.css",
       "style.js",
     ]);
-    expect(Object.keys(without.assets).toSorted()).toStrictEqual([
+    assert.deepStrictEqual(Object.keys(without.assets).toSorted(), [
       "app.js",
       "style.css",
       "style.js",
@@ -887,11 +903,11 @@ describe("adding the client to each kind of entry point", () => {
 
   /**
    * Builds in watch mode, writes `source` to `file`, and waits for the rebuild.
-   * @param {EXPECTED_ANY} config webpack configuration
+   * @param {import("webpack").Configuration} config webpack configuration
    * @param {string} file the file to change
    * @param {string} source its new content
    * @param {{ legacy?: boolean }=} options as for `create`
-   * @returns {Promise<{ compiler: EXPECTED_ANY, compilation: EXPECTED_ANY }>} the compiler and its rebuild
+   * @returns {Promise<{ compiler: Record<string, unknown>, compilation: Record<string, unknown> }>} the compiler and its rebuild
    */
   function rebuild(config, file, source, options = {}) {
     const compiler = create(config, options);
@@ -917,7 +933,7 @@ describe("adding the client to each kind of entry point", () => {
         {},
         (
           /** @type {Error | null} */ error,
-          /** @type {EXPECTED_ANY} */ stats,
+          /** @type {import("webpack").Stats} */ stats,
         ) => {
           if (error) {
             watching.close(() => reject(error));
@@ -946,7 +962,7 @@ describe("adding the client to each kind of entry point", () => {
   }
 
   // What editing each file a build reads does across a rebuild.
-  describe.each([
+  for (const [title, config, files] of [
     [
       "a page linking a stylesheet",
       { entry: "./styled.html" },
@@ -977,29 +993,29 @@ describe("adding the client to each kind of entry point", () => {
       { entry: { main: ["./a.js", "./style.css"] }, output: { html: true } },
       ["a.js", "style.css"],
     ],
-  ])("across rebuilds: %s", (_title, config, files) => {
-    it.each(
-      /** @type {string[]} */ (files).map((file) => [
-        file,
-        /** @type {Record<string, string>} */ (EDITS)[file],
-      ]),
-    )("keeps one client after %s changes", async (file, source) => {
-      const { compiler, compilation } = await rebuild(config, file, source);
+  ]) {
+    describe(`across rebuilds: ${title}`, () => {
+      for (const file of files) {
+        const source = /** @type {Record<string, string>} */ (EDITS)[file];
 
-      expect(compilation.errors).toStrictEqual([]);
-      expectOneClientWhereScriptsRun(compiler, compilation);
+        it(`keeps one client after ${file} changes`, async () => {
+          const { compiler, compilation } = await rebuild(config, file, source);
+
+          assert.deepStrictEqual(compilation.errors, []);
+          expectOneClientWhereScriptsRun(compiler, compilation);
+        });
+      }
     });
-  });
+  }
 
   // A stylesheet's source types follow the modules importing it, and webpack
   // keeps them cached while the stylesheet itself is unchanged.
   // Webpack before 5.108 has no fresh types to read: hiding them emulates it.
-  it.each([
+  for (const [title, hideFreshTypes] of [
     ["", false],
     [", without fresh source types", true],
-  ])(
-    "gives a stylesheet's entry point the client once a script imports its exports%s",
-    async (_title, hideFreshTypes) => {
+  ]) {
+    it(`gives a stylesheet's entry point the client once a script imports its exports${title}`, async () => {
       const { prototype } = webpack.NormalModule;
       const own = Object.getOwnPropertyDescriptor(
         prototype,
@@ -1019,8 +1035,8 @@ describe("adding the client to each kind of entry point", () => {
           { legacy: hideFreshTypes },
         );
 
-        expect(compilation.errors).toStrictEqual([]);
-        expect(Object.keys(compilation.assets)).toContain("style.js");
+        assert.deepStrictEqual(compilation.errors, []);
+        assert.ok(Object.keys(compilation.assets).includes("style.js"));
         expectOneClientWhereScriptsRun(compiler, compilation);
       } finally {
         if (own) {
@@ -1029,13 +1045,13 @@ describe("adding the client to each kind of entry point", () => {
           delete prototype.getReferencedSourceTypes;
         }
       }
-    },
-  );
+    });
+  }
 
   // The path taken on webpack with `RuntimeEntryPlugin`, run on any webpack.
   describe("through a stand-in for webpack's 'RuntimeEntryPlugin'", () => {
     /**
-     * @param {EXPECTED_ANY} compilation compilation
+     * @param {import("webpack").Compilation} compilation compilation
      * @param {string} name entry point
      * @returns {number} how many clients its chunks and runtime chunk hold
      */
@@ -1052,9 +1068,9 @@ describe("adding the client to each kind of entry point", () => {
     }
 
     /**
-     * @param {EXPECTED_ANY} config webpack configuration
-     * @param {EXPECTED_ANY=} hot hot options
-     * @returns {Promise<{ compilation: EXPECTED_ANY, warnings: string[] }>} the build and what it warned
+     * @param {import("webpack").Configuration} config webpack configuration
+     * @param {import("../src/hot").HotOptions=} hot hot options
+     * @returns {Promise<{ compilation: Record<string, unknown>, warnings: string[] }>} the build and what it warned
      */
     async function buildWith(config, hot = HOT) {
       /** @type {string[]} */
@@ -1067,7 +1083,7 @@ describe("adding the client to each kind of entry point", () => {
         }),
       );
 
-      expect(compilation.errors).toStrictEqual([]);
+      assert.deepStrictEqual(compilation.errors, []);
 
       return { compilation, warnings };
     }
@@ -1077,25 +1093,24 @@ describe("adding the client to each kind of entry point", () => {
         entry: { app: "./a.js", other: "./b.js" },
       });
 
-      expect(clients(compilation, "app")).toBe(1);
-      expect(clients(compilation, "other")).toBe(1);
+      assert.strictEqual(clients(compilation, "app"), 1);
+      assert.strictEqual(clients(compilation, "other"), 1);
     });
 
-    it.each([
+    for (const [title, entries] of [
       ["a list", ["app"]],
       ["a function", (/** @type {string} */ name) => name === "app"],
-    ])(
-      "gives it only to those 'hot.entries' names, as %s",
-      async (_title, entries) => {
+    ]) {
+      it(`gives it only to those 'hot.entries' names, as ${title}`, async () => {
         const { compilation } = await buildWith(
           { entry: { app: "./a.js", other: "./b.js" } },
           { ...HOT, entries },
         );
 
-        expect(clients(compilation, "app")).toBe(1);
-        expect(clients(compilation, "other")).toBe(0);
-      },
-    );
+        assert.strictEqual(clients(compilation, "app"), 1);
+        assert.strictEqual(clients(compilation, "other"), 0);
+      });
+    }
 
     it("gives it to the entry point holding the runtime of one 'hot.entries' names", async () => {
       const { compilation } = await buildWith(
@@ -1108,7 +1123,7 @@ describe("adding the client to each kind of entry point", () => {
         { ...HOT, entries: ["app"] },
       );
 
-      expect(clients(compilation, "app")).toBe(1);
+      assert.strictEqual(clients(compilation, "app"), 1);
     });
 
     it("gives none to the entry point a stylesheet 'hot.entries' names depends on", async () => {
@@ -1122,7 +1137,7 @@ describe("adding the client to each kind of entry point", () => {
         { ...HOT, entries: ["style"] },
       );
 
-      expect(clients(compilation, "app")).toBe(0);
+      assert.strictEqual(clients(compilation, "app"), 0);
     });
 
     it("gives one to the entry point such a stylesheet depends on when every entry point gets a script", async () => {
@@ -1134,7 +1149,7 @@ describe("adding the client to each kind of entry point", () => {
           },
           plugins: [
             {
-              apply(/** @type {EXPECTED_ANY} */ compiler) {
+              apply(/** @type {import("webpack").Compiler} */ compiler) {
                 new webpack.EntryPlugin(compiler.context, "./b.js", {
                   name: undefined,
                 }).apply(compiler);
@@ -1145,7 +1160,7 @@ describe("adding the client to each kind of entry point", () => {
         { ...HOT, entries: ["style"] },
       );
 
-      expect(clients(compilation, "app")).toBe(1);
+      assert.strictEqual(clients(compilation, "app"), 1);
     });
 
     it("follows 'dependOn' through entry points to the one holding the runtime", async () => {
@@ -1161,11 +1176,12 @@ describe("adding the client to each kind of entry point", () => {
         { ...HOT, entries: ["app", "other"] },
       );
 
-      expect(compilation.entrypoints.get("app").getRuntimeChunk().name).toBe(
+      assert.strictEqual(
+        compilation.entrypoints.get("app").getRuntimeChunk().name,
         "base",
       );
-      expect(clients(compilation, "app")).toBe(1);
-      expect(clients(compilation, "other")).toBe(1);
+      assert.strictEqual(clients(compilation, "app"), 1);
+      assert.strictEqual(clients(compilation, "other"), 1);
     });
 
     it("gives it to the script of a page 'hot.entries' names", async () => {
@@ -1177,12 +1193,13 @@ describe("adding the client to each kind of entry point", () => {
         (name) => name !== "page",
       );
 
-      expect(
+      assert.strictEqual(
         scripts.reduce((sum, name) => sum + clients(compilation, name), 0),
-      ).toBe(1);
+        1,
+      );
     });
 
-    it.each([
+    for (const [title, entry, plugins, count] of [
       ["every entry point already had one", { app: [CLIENT, "./a.js"] }, [], 1],
       ["none was added", { app: "./a.js" }, [], 0],
       [
@@ -1197,18 +1214,18 @@ describe("adding the client to each kind of entry point", () => {
         [],
         0,
       ],
-    ])(
-      "warns about a token that went to no client when %s",
-      async (_title, entry, plugins, count) => {
+    ]) {
+      it(`warns about a token that went to no client when ${title}`, async () => {
         const { warnings } = await buildWith(
           { entry, plugins },
           { ...HOT, token: "a-token" },
         );
 
-        expect(
-          warnings.filter((message) => message.includes("'hot.token'")),
-        ).toHaveLength(count);
-      },
-    );
+        assert.strictEqual(
+          warnings.filter((message) => message.includes("'hot.token'")).length,
+          count,
+        );
+      });
+    }
   });
 });

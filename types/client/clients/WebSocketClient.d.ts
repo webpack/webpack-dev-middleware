@@ -1,3 +1,8 @@
+/** @typedef {import("./createSocket.js").CommunicationClient} CommunicationClient */
+/** @typedef {import("./createSocket.js").ClientHandler} ClientHandler */
+export type CommunicationClient =
+  import("./createSocket.js").CommunicationClient;
+export type ClientHandler = import("./createSocket.js").ClientHandler;
 /**
  * A WebSocket. The browser reports a dropped connection itself, and the server
  * pings to find a half-open one, so unlike Server-Sent Events this needs no
@@ -10,10 +15,6 @@
  * @implements {CommunicationClient}
  */
 export default class WebSocketClient implements CommunicationClient {
-  /**
-   * @param {string} url url to connect to
-   */
-  constructor(url: string);
   /** @type {ClientHandler | undefined} */
   openHandler: ClientHandler | undefined;
   /** @type {ClientHandler | undefined} */
@@ -22,6 +23,10 @@ export default class WebSocketClient implements CommunicationClient {
   messageHandler: ClientHandler | undefined;
   closed: boolean;
   client: WebSocket;
+  /**
+   * @param {string} url url to connect to
+   */
+  constructor(url: string);
   /**
    * @param {ClientHandler} fn called once the connection is open
    */
@@ -39,6 +44,3 @@ export default class WebSocketClient implements CommunicationClient {
    */
   close(): void;
 }
-export type CommunicationClient =
-  import("./createSocket.js").CommunicationClient;
-export type ClientHandler = import("./createSocket.js").ClientHandler;
